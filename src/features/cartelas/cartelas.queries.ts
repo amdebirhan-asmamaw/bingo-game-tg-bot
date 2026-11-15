@@ -1,0 +1,38 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { cartelasApi } from "./cartelas.api";
+
+export const cartelaKeys = {
+  all: ["cartelas"] as const,
+  myCartelas: (sessionId: string) => [...cartelaKeys.all, "my", sessionId] as const,
+  available: (sessionId?: string) => [...cartelaKeys.all, "available", sessionId] as const,
+};
+
+export function useMyCartelas(sessionId?: string) {
+  return useQuery({
+    queryKey: cartelaKeys.myCartelas(sessionId || ""),
+    queryFn: () => cartelasApi.getMyCartelas(sessionId!),
+    enabled: Boolean(sessionId),
+    staleTime: 2000,
+  });
+}
+
+export function useAvailableCartelas(sessionId?: string) {
+  return useQuery({
+    queryKey: cartelaKeys.available(sessionId),
+    queryFn: () => cartelasApi.getAvailableCartelas(sessionId),
+    staleTime: 5000,
+  });
+}
+
+export function useRegisterCartelaMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ sessionId, cartelaId }: { sessionId: string; cartelaId: string }) =>
+      cartelasApi.registerCartela(sessionId, cartelaId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: cartelaKeys.myCartelas(variables.sessionId) });
+      queryClient.invalidateQueries({ queryKey: ["wallet"] });
+    },
+  });
+}
