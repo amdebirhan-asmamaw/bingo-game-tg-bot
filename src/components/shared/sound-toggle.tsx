@@ -1,14 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { soundEffects } from "@/lib/audio/sound-effects";
 
 export function SoundToggle() {
-  const [muted, setMuted] = useState(false);
-
-  useEffect(() => {
-    setMuted(soundEffects.getMuted());
-  }, []);
+  const [muted, setMuted] = useState(() => soundEffects.getMuted());
 
   const toggle = () => {
     const next = !muted;

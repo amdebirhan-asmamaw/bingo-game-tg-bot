@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useCreateDepositMutation, PaymentProvider } from "@/features/wallet";
 import { parseEthiopianSmsReceipt } from "@/features/wallet/smart-sms-parser";
 import { useRouter } from "@/i18n/navigation";
@@ -63,15 +63,10 @@ export default function DepositPage() {
 
   // Manual form state
   const [manualAmount, setManualAmount] = useState("");
-  const [manualRef, setManualRef] = useState("");
-
-  // Restore pending attempt from localStorage if present
-  useEffect(() => {
-    const saved = localStorage.getItem("fb_pending_deposit_ref");
-    if (saved) {
-      setManualRef(saved);
-    }
-  }, []);
+  const [manualRef, setManualRef] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return localStorage.getItem("fb_pending_deposit_ref") || "";
+  });
 
   const handleSmsChange = (text: string) => {
     setSmsText(text);

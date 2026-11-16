@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useWalletQuery, useCreateWithdrawalMutation, PaymentProvider } from "@/features/wallet";
 import { useRouter } from "@/i18n/navigation";
 import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
@@ -21,16 +21,11 @@ export default function WithdrawPage() {
 
   const [provider, setProvider] = useState<PaymentProvider>("TELEBIRR");
   const [amount, setAmount] = useState("");
-  const [accountNumber, setAccountNumber] = useState("");
+  const [accountNumber, setAccountNumber] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return localStorage.getItem("fb_saved_payout_account") || "";
+  });
   const [accountHolder, setAccountHolder] = useState("");
-
-  // Restore saved payout account
-  useEffect(() => {
-    const saved = localStorage.getItem("fb_saved_payout_account");
-    if (saved) {
-      setAccountNumber(saved);
-    }
-  }, []);
 
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

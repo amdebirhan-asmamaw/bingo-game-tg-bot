@@ -60,6 +60,7 @@ export default async function LocaleLayout({
   return (
     <html
       lang={locale}
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} ${notoSansEthiopic.variable} h-full dark antialiased`}
     >
       <head>

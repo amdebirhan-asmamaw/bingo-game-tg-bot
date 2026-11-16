@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { flattenCartelaMatrix, FREE_CELL_INDEX, evaluateCartelaPatterns } from "../cartela-evaluator";
 import { haptics } from "@/lib/telegram/haptics";
 import { getSelectedDabber, type DabberOption } from "@/lib/theme/dabber-theme";
@@ -32,11 +32,7 @@ export function CartelaCard({
 }: CartelaCardProps) {
   const cells = flattenCartelaMatrix(matrix);
   const evaluation = evaluateCartelaPatterns(markedIndices);
-  const [dabber, setDabber] = useState<DabberOption | null>(null);
-
-  useEffect(() => {
-    setDabber(getSelectedDabber());
-  }, []);
+  const [dabber] = useState<DabberOption>(() => getSelectedDabber());
 
   const handleCellClick = (index: number) => {
     if (!isInteractive || index === FREE_CELL_INDEX) return;

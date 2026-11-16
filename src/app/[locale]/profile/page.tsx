@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useRouter, usePathname, Link } from "@/i18n/navigation";
 import { useTma } from "@/lib/telegram/tma-provider";
@@ -24,13 +24,8 @@ export default function ProfilePage() {
   const { user: tgUser } = useTma();
   const { data: user } = useCurrentUser();
 
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(DABBER_OPTIONS[0]);
-
-  useEffect(() => {
-    setSoundEnabled(!soundEffects.getMuted());
-    setSelectedDabberState(getSelectedDabber());
-  }, []);
+  const [soundEnabled, setSoundEnabled] = useState(() => !soundEffects.getMuted());
+  const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(() => getSelectedDabber());
 
   const handleSoundToggle = () => {
     const next = !soundEnabled;

@@ -19,9 +19,7 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
   const { initData, isReady, isMock, user: tgUser, startParam } = useTma();
   const [needsPhoneTicket, setNeedsPhoneTicket] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [banInfo, setBanInfo] = useState<{ isBanned: boolean; reason?: string }>({
-    isBanned: false,
-  });
+  const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(null);
 
   const currentLocale = useLocale();
   const router = useRouter();
@@ -29,6 +27,18 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
 
   const telegramAuthMutation = useTelegramAuthMutation();
   const { data: currentUser, refetch: refetchUser } = useCurrentUser();
+
+  // Derived ban status: immediately reflects initial user profile without extra effect/render cycles
+  const isInitialBlocked = currentUser?.status === "BLOCKED";
+  const isBanned = realtimeBan !== null ? realtimeBan.isBanned : isInitialBlocked;
+  const banReason =
+    realtimeBan?.reason || (isInitialBlocked ? "Account is blocked by administrator." : undefined);
+
+  const authAttemptedRef = React.useRef(false);
+  const mutateRef = React.useRef(telegramAuthMutation.mutate);
+  React.useEffect(() => {
+    mutateRef.current = telegramAuthMutation.mutate;
+  });
 
   // Listen to realtime account status changes (e.g. user banned or suspended)
   useEffect(() => {
@@ -38,9 +48,9 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
         const data = raw as { userId: string; status: string; reason?: string };
         if (currentUser && data.userId === currentUser.id) {
           if (data.status === "BLOCKED" || data.status === "BANNED" || data.status === "SUSPENDED") {
-            setBanInfo({ isBanned: true, reason: data.reason });
+            setRealtimeBan({ isBanned: true, reason: data.reason });
           } else {
-            setBanInfo({ isBanned: false });
+            setRealtimeBan({ isBanned: false });
           }
         }
       }
@@ -49,13 +59,6 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
     return () => {
       unsub();
     };
-  }, [currentUser]);
-
-  // Sync initial user status if already blocked
-  useEffect(() => {
-    if (currentUser?.status === "BLOCKED") {
-      setBanInfo({ isBanned: true, reason: "Account is blocked by administrator." });
-    }
   }, [currentUser]);
 
   // Deep linking: Handle start_param room joins (e.g. join_<sessionId>)
@@ -86,7 +89,7 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
 
   const runAuth = useCallback(() => {
     setAuthError(null);
-    telegramAuthMutation.mutate(initData, {
+    mutateRef.current(initData, {
       onSuccess: (data) => {
         if (data.status === "needs_phone") {
           setNeedsPhoneTicket(data.ticket);
@@ -97,18 +100,24 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
       onError: (err: unknown) => {
         const message =
           (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-          "Failed to authenticate with Telegram. Please try again.";
+          "Failed to authenticate with Telegram. Please check backend connection and retry.";
         setAuthError(message);
         toast.error(message);
       },
     });
-  }, [initData, refetchUser, telegramAuthMutation]);
+  }, [initData, refetchUser]);
 
   useEffect(() => {
-    if (isReady && (initData || isMock) && !tokenStorage.getAccessToken()) {
+    if (isReady && (initData || isMock) && !tokenStorage.getAccessToken() && !authAttemptedRef.current) {
+      authAttemptedRef.current = true;
       runAuth();
     }
   }, [isReady, initData, isMock, runAuth]);
+
+  const handleRetry = () => {
+    authAttemptedRef.current = false;
+    runAuth();
+  };
 
   // Dev bypass helper to immediately test screens in a normal desktop browser
   const handleDevBypass = () => {
@@ -151,7 +160,7 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
           <p className="mt-2 text-xs text-slate-400">{authError}</p>
 
           <Button
-            onClick={runAuth}
+            onClick={handleRetry}
             disabled={telegramAuthMutation.isPending}
             className="mt-6 w-full rounded-xl bg-blue-600 font-semibold text-white hover:bg-blue-500"
           >
@@ -181,7 +190,7 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
       <BottomNav />
 
       {/* Account Ban Modal Overlay */}
-      <AccountBanOverlay isBanned={banInfo.isBanned} reason={banInfo.reason} />
+      <AccountBanOverlay isBanned={isBanned} reason={banReason} />
 
       {needsPhoneTicket && (
         <PhoneLinkModal
