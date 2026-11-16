@@ -23,7 +23,7 @@ export function useTelegramAuthMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (initData: string) => authApi.telegramStart(initData),
+    mutationFn: (initData?: string) => authApi.telegramStart(initData),
     onSuccess: (data) => {
       if (data.status === "authenticated") {
         queryClient.setQueryData(authKeys.currentUser(), data.user);

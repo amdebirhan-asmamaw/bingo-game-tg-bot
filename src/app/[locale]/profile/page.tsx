@@ -1,18 +1,22 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useTranslations, useLocale } from "next-intl";
+import { useRouter, usePathname } from "@/i18n/navigation";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { useCurrentUser } from "@/features/auth";
-import { useI18n } from "@/lib/i18n/i18n-provider";
-import { Locale } from "@/lib/i18n/translations";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 
 export default function ProfilePage() {
+  const t = useTranslations();
+  const currentLocale = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+
   const { user: tgUser } = useTma();
   const { data: user } = useCurrentUser();
-  const { locale, setLocale, t } = useI18n();
 
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -27,10 +31,11 @@ export default function ProfilePage() {
     haptics.selection();
   };
 
-  const handleLanguageChange = (loc: Locale) => {
+  const handleLanguageChange = (newLocale: "en" | "am" | "om" | "ti") => {
     haptics.selection();
-    setLocale(loc);
-    toast.success(`Language set to ${loc.toUpperCase()}`);
+    const successMsg = `Language set to ${newLocale.toUpperCase()}`;
+    toast.success(successMsg);
+    router.replace(pathname, { locale: newLocale });
   };
 
   return (
@@ -67,7 +72,7 @@ export default function ProfilePage() {
               { code: "ti", name: "ትግርኛ (Tigrinya)" },
             ] as const
           ).map((lang) => {
-            const isSelected = locale === lang.code;
+            const isSelected = currentLocale === lang.code;
             return (
               <button
                 key={lang.code}

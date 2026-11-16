@@ -1,14 +1,13 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useI18n } from "@/lib/i18n/i18n-provider";
+import { Link, usePathname } from "@/i18n/navigation";
+import { useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
 
 export function BottomNav() {
   const pathname = usePathname();
-  const { t } = useI18n();
+  const t = useTranslations();
 
   const navItems = [
     { href: "/", label: t("lobby"), icon: "🏠" },

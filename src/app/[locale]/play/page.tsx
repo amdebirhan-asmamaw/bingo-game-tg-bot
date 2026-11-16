@@ -17,7 +17,7 @@ import { ClaimButton } from "@/features/claims";
 import { useSocket } from "@/lib/socket/socket-provider";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { useCurrentUser } from "@/features/auth";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 
 interface CalledBall {
   number: number;
@@ -66,11 +66,12 @@ export default function PlayArenaPage() {
     joinSession(sessionId);
 
     // Socket listeners
-    const unsubCalled = on("game:number_called", (payload: any) => {
+    const unsubCalled = on("game:number_called", (payload: unknown) => {
+      const p = payload as { number: number; letter: string; order?: number };
       const ball: CalledBall = {
-        number: payload.number,
-        letter: payload.letter,
-        order: payload.order ?? calledBalls.length + 1,
+        number: p.number,
+        letter: p.letter,
+        order: p.order ?? calledBalls.length + 1,
       };
 
       setCalledBalls((prev) => {
@@ -81,12 +82,13 @@ export default function PlayArenaPage() {
       soundEffects.announceBall(ball.letter, ball.number);
     });
 
-    const unsubResolved = on("bingo:claim_resolved", (payload: any) => {
-      if (payload.status === "VALID") {
+    const unsubResolved = on("bingo:claim_resolved", (payload: unknown) => {
+      const p = payload as { status: string; winnerName?: string; prizeAmount?: number };
+      if (p.status === "VALID") {
         setWinnerInfo({
           isOpen: true,
-          name: payload.winnerName || "Player",
-          prize: payload.prizeAmount || activeSession?.prizePool,
+          name: p.winnerName || "Player",
+          prize: p.prizeAmount || activeSession?.prizePool,
         });
       }
     });
@@ -96,7 +98,7 @@ export default function PlayArenaPage() {
       unsubCalled();
       unsubResolved();
     };
-  }, [sessionId]);
+  }, [sessionId, calledBalls.length, on, joinSession, leaveSession, activeSession?.prizePool]);
 
   // Auto-mark numbers on my cartelas if auto-mark enabled
   useEffect(() => {

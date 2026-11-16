@@ -2,12 +2,20 @@ import { Context, InlineKeyboard } from "grammy";
 import { appConfig } from "@/config/app-config";
 
 export async function handleWalletCommand(ctx: Context) {
-  const keyboard = new InlineKeyboard()
-    .webApp("💳 Open Wallet & Deposit", `${appConfig.tmaUrl}/wallet`)
-    .row()
-    .webApp("🎮 Play Bingo", appConfig.tmaUrl);
+  const isAmharic = ctx.from?.language_code?.toLowerCase().startsWith("am");
 
-  const walletInfo = `
+  const keyboard = new InlineKeyboard()
+    .webApp(
+      isAmharic ? "💳 ዋሌት ክፈት እና ገንዘብ አስገባ" : "💳 Open Wallet & Deposit",
+      `${appConfig.tmaUrl}/wallet`,
+    )
+    .row()
+    .webApp(
+      isAmharic ? "🎮 ቢንጎ ተጫወት" : "🎮 Play Bingo",
+      appConfig.tmaUrl,
+    );
+
+  const walletInfoEn = `
 💼 *Friends Bingo Wallet*
 
 • Top-up instantly via **Telebirr**, **CBE Birr**, **Awash Bank**, or **Bank of Abyssinia**.
@@ -17,7 +25,17 @@ export async function handleWalletCommand(ctx: Context) {
 Open your wallet below to manage funds:
 `;
 
-  await ctx.reply(walletInfo, {
+  const walletInfoAm = `
+💼 *የፍሬንድስ ቢንጎ ዋሌት*
+
+• በ**ቴሌብር**፣ በ**ንግድ ባንክ**፣ በ**አዋሽ ባንክ** ወይም በ**አቢሲኒያ ባንክ** በፍጥነት ገንዘብ ያስገቡ።
+• ያሸነፉትን ገንዘብ ወዲያውኑ ወደ ባንክ ሂሳብዎ ወይም ሞባይል ዋሌትዎ ማውጣት ይችላሉ።
+• ሂሳብዎን፣ የቦነስ ካርቴላዎችን እና የግብይት ታሪክዎን በቅጽበት ይመልከቱ።
+
+ሂሳብዎን ለማስተዳደር ከታች ያለውን ይጫኑ:
+`;
+
+  await ctx.reply(isAmharic ? walletInfoAm : walletInfoEn, {
     parse_mode: "Markdown",
     reply_markup: keyboard,
   });

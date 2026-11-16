@@ -7,7 +7,14 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     const bot = getBot();
-    const handleUpdate = webhookCallback(bot, "std/http");
+    const secretToken = process.env.TELEGRAM_WEBHOOK_SECRET;
+
+    const handleUpdate = webhookCallback(
+      bot,
+      "std/http",
+      secretToken ? { secretToken, timeoutMilliseconds: 25000 } : { timeoutMilliseconds: 25000 },
+    );
+
     return await handleUpdate(req);
   } catch (error) {
     console.error("[Telegram Webhook Error]", error);

@@ -4,7 +4,7 @@ import React, { useEffect } from "react";
 import confetti from "canvas-confetti";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
-import { useI18n } from "@/lib/i18n/i18n-provider";
+import { useTranslations } from "next-intl";
 
 interface WinnerDialogProps {
   isOpen: boolean;
@@ -21,7 +21,7 @@ export function WinnerDialog({
   prizeAmount = 0,
   cartelaNumber,
 }: WinnerDialogProps) {
-  const { t } = useI18n();
+  const t = useTranslations();
 
   useEffect(() => {
     if (isOpen) {

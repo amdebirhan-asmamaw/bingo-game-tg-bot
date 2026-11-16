@@ -1,0 +1,107 @@
+"use client";
+
+import React, { useEffect, useState, useCallback } from "react";
+import { Header } from "@/components/shared/header";
+import { BottomNav } from "@/components/shared/bottom-nav";
+import { useTma } from "@/lib/telegram/tma-provider";
+import { useTelegramAuthMutation, PhoneLinkModal, useCurrentUser } from "@/features/auth";
+import { tokenStorage } from "@/lib/auth/token-storage";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+
+export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
+  const { initData, isReady, isMock } = useTma();
+  const [needsPhoneTicket, setNeedsPhoneTicket] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const telegramAuthMutation = useTelegramAuthMutation();
+  const { data: currentUser, refetch: refetchUser } = useCurrentUser();
+
+  const runAuth = useCallback(() => {
+    setAuthError(null);
+    telegramAuthMutation.mutate(initData, {
+      onSuccess: (data) => {
+        if (data.status === "needs_phone") {
+          setNeedsPhoneTicket(data.ticket);
+        } else if (data.status === "authenticated") {
+          refetchUser();
+        }
+      },
+      onError: (err: unknown) => {
+        const message =
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+          "Failed to authenticate with Telegram. Please try again.";
+        setAuthError(message);
+        toast.error(message);
+      },
+    });
+  }, [initData, refetchUser, telegramAuthMutation]);
+
+  useEffect(() => {
+    if (isReady && (initData || isMock) && !tokenStorage.getAccessToken()) {
+      runAuth();
+    }
+  }, [isReady, initData, isMock, runAuth]);
+
+  const isAuthenticating = !isReady || (telegramAuthMutation.isPending && !currentUser);
+
+  if (isAuthenticating) {
+    return (
+      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-slate-950 px-6 text-white shadow-2xl">
+        <div className="relative flex flex-col items-center">
+          <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-amber-500 shadow-xl shadow-blue-500/20">
+            <span className="text-3xl font-black tracking-widest text-white">BINGO</span>
+          </div>
+          <div className="mt-6 flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping" />
+            <span className="text-sm font-semibold tracking-wide text-slate-300">
+              Connecting to Friends Bingo...
+            </span>
+          </div>
+          <p className="mt-2 text-center text-xs text-slate-500">
+            Secure Telegram Session Verification
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authError && !tokenStorage.getAccessToken() && !currentUser) {
+    return (
+      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-slate-950 p-6 text-white shadow-2xl">
+        <div className="w-full max-w-xs text-center">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/10 text-2xl text-rose-400">
+            ⚠️
+          </div>
+          <h2 className="text-base font-bold text-white">Authentication Failed</h2>
+          <p className="mt-2 text-xs text-slate-400">{authError}</p>
+          <Button
+            onClick={runAuth}
+            disabled={telegramAuthMutation.isPending}
+            className="mt-6 w-full rounded-xl bg-blue-600 font-semibold text-white hover:bg-blue-500"
+          >
+            {telegramAuthMutation.isPending ? "Connecting..." : "Retry Connection"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-slate-950 pb-20 text-white shadow-2xl">
+      <Header />
+      <main className="flex-1 px-4 py-4">{children}</main>
+      <BottomNav />
+
+      {needsPhoneTicket && (
+        <PhoneLinkModal
+          ticket={needsPhoneTicket}
+          onSuccess={() => {
+            setNeedsPhoneTicket(null);
+            refetchUser();
+          }}
+        />
+      )}
+    </div>
+  );
+}

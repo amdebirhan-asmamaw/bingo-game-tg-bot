@@ -3,12 +3,12 @@
 import React from "react";
 import { BalanceCard } from "@/features/wallet";
 import { GameLobbyCard, useCurrentOperations } from "@/features/games";
-import { useI18n } from "@/lib/i18n/i18n-provider";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 
 export default function LobbyPage() {
   const { data: operations, isLoading } = useCurrentOperations();
-  const { t } = useI18n();
+  const t = useTranslations();
 
   const activeSession =
     operations?.liveGame ||

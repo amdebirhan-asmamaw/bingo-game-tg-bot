@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRequestTelegramOtpMutation, useCompleteTelegramAuthMutation } from "../auth.queries";
-import { useI18n } from "@/lib/i18n/i18n-provider";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
@@ -12,7 +12,7 @@ interface PhoneLinkModalProps {
 }
 
 export function PhoneLinkModal({ ticket, onSuccess }: PhoneLinkModalProps) {
-  const { t } = useI18n();
+  const t = useTranslations();
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [step, setStep] = useState<"phone" | "otp">("phone");
@@ -23,13 +23,15 @@ export function PhoneLinkModal({ ticket, onSuccess }: PhoneLinkModalProps) {
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!phone || phone.length < 9) {
-      toast.error("Please enter a valid phone number (e.g. 0912345678)");
+      const invalidPhoneMsg = "Please enter a valid phone number (e.g. 0912345678)";
+      toast.error(invalidPhoneMsg);
       return;
     }
 
     try {
-      await requestOtpMutation.mutateAsync({ ticket, phoneNumber: phone });
-      toast.success("Verification code sent via SMS!");
+      const res = await requestOtpMutation.mutateAsync({ ticket, phoneNumber: phone });
+      const successMsg = res.message || "Verification code sent via SMS!";
+      toast.success(successMsg);
       setStep("otp");
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to send SMS code";
@@ -40,7 +42,8 @@ export function PhoneLinkModal({ ticket, onSuccess }: PhoneLinkModalProps) {
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otp || otp.length < 4) {
-      toast.error("Please enter the 6-digit OTP code");
+      const invalidOtpMsg = "Please enter the 6-digit OTP code";
+      toast.error(invalidOtpMsg);
       return;
     }
 
@@ -50,7 +53,8 @@ export function PhoneLinkModal({ ticket, onSuccess }: PhoneLinkModalProps) {
         phoneNumber: phone,
         otp,
       });
-      toast.success("Account successfully linked!");
+      const successMsg = "Account successfully linked!";
+      toast.success(successMsg);
       onSuccess();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Invalid OTP code";

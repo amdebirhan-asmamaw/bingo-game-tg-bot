@@ -6,7 +6,7 @@ import { claimsApi } from "../claims.api";
 import { haptics } from "@/lib/telegram/haptics";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { toast } from "sonner";
-import { useI18n } from "@/lib/i18n/i18n-provider";
+import { useTranslations } from "next-intl";
 
 interface ClaimButtonProps {
   sessionId: string;
@@ -21,7 +21,7 @@ export function ClaimButton({
   isEligible,
   disabled = false,
 }: ClaimButtonProps) {
-  const { t } = useI18n();
+  const t = useTranslations();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleClaim = async () => {
@@ -47,14 +47,18 @@ export function ClaimButton({
           spread: 70,
           origin: { y: 0.6 },
         });
-        toast.success(t("claimSuccess"));
+        const successMsg = t("claimSuccess");
+        toast.success(successMsg);
       } else {
         haptics.notification("error");
-        toast.error(response.message || t("claimInvalid"));
+        const errMsg = response.message || t("claimInvalid");
+        toast.error(errMsg);
       }
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to submit Bingo claim";
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Failed to submit Bingo claim";
       toast.error(msg);
     } finally {
       setIsSubmitting(false);

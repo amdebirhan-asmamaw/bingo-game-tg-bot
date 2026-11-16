@@ -26,17 +26,39 @@ export function parseTelegramInitData(initData: string) {
 }
 
 export const authApi = {
-  async telegramStart(initData: string, deviceId?: string): Promise<TelegramStartResponse> {
-    const telegramPayload = parseTelegramInitData(initData);
+  async telegramStart(initData?: string, deviceId?: string): Promise<TelegramStartResponse> {
+    const rawInitData = initData?.trim();
+    const telegramPayload = rawInitData ? parseTelegramInitData(rawInitData) : null;
 
-    const { data } = await apiClient.post<TelegramStartResponse>("/auth/telegram/start", {
-      telegram: telegramPayload || {
+    const requestPayload: {
+      initData?: string;
+      telegram?: NonNullable<ReturnType<typeof parseTelegramInitData>>;
+      deviceId: string;
+    } = {
+      deviceId: deviceId || "telegram-miniapp",
+    };
+
+    if (rawInitData) {
+      requestPayload.initData = rawInitData;
+    }
+    if (telegramPayload) {
+      requestPayload.telegram = telegramPayload;
+    }
+
+    // In local development without Telegram, support mock dev auth
+    if (!rawInitData && process.env.NODE_ENV !== "production") {
+      requestPayload.telegram = {
         id: 999999999,
+        first_name: "Dev",
+        last_name: "Player",
+        username: "dev_player",
+        photo_url: undefined,
         auth_date: Math.floor(Date.now() / 1000),
         hash: "dev_mock_hash",
-      },
-      deviceId: deviceId || "telegram-miniapp",
-    });
+      };
+    }
+
+    const { data } = await apiClient.post<TelegramStartResponse>("/auth/telegram/start", requestPayload);
 
     if (data.status === "authenticated") {
       tokenStorage.setTokens(data.accessToken, data.refreshToken);

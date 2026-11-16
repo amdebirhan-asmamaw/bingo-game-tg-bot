@@ -8,7 +8,7 @@ import {
   useCreateWithdrawalMutation,
   PaymentProvider,
 } from "@/features/wallet";
-import { useI18n } from "@/lib/i18n/i18n-provider";
+import { useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 
@@ -55,7 +55,7 @@ const PROVIDERS: Array<{
 ];
 
 export default function WalletPage() {
-  const { t } = useI18n();
+  const t = useTranslations();
   const { data: wallet } = useWalletQuery();
   const { data: transactions = [] } = useTransactionsQuery();
 
@@ -78,7 +78,8 @@ export default function WalletPage() {
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!depositAmount || !depositRef) {
-      toast.error("Please enter the amount and transaction reference number");
+      const missingDepositFields = "Please enter the amount and transaction reference number";
+      toast.error(missingDepositFields);
       return;
     }
 
@@ -90,7 +91,8 @@ export default function WalletPage() {
         amount: Number(depositAmount),
         transactionReference: depositRef.trim(),
       });
-      toast.success("Deposit submitted! Verification in progress.");
+      const depositSubmittedMsg = "Deposit submitted! Verification in progress.";
+      toast.success(depositSubmittedMsg);
       setDepositAmount("");
       setDepositRef("");
       setActiveTab("history");
@@ -103,7 +105,8 @@ export default function WalletPage() {
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!withdrawAmount || !withdrawAccount || !withdrawName) {
-      toast.error("Please fill in all withdrawal details");
+      const missingWithdrawFields = "Please fill in all withdrawal details";
+      toast.error(missingWithdrawFields);
       return;
     }
 
@@ -116,7 +119,8 @@ export default function WalletPage() {
         accountNumber: withdrawAccount.trim(),
         accountName: withdrawName.trim(),
       });
-      toast.success("Withdrawal request created successfully!");
+      const withdrawalCreatedMsg = "Withdrawal request created successfully!";
+      toast.success(withdrawalCreatedMsg);
       setWithdrawAmount("");
       setWithdrawAccount("");
       setWithdrawName("");

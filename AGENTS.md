@@ -33,6 +33,9 @@ Every component, service, and module must adhere to the 5 SOLID design principle
 ### D — Dependency Inversion Principle (DIP)
 - High-level features depend on abstractions (e.g., `ApiClient`, `SocketService`, `TelegramSdk`) provided via React Context providers (`TmaProvider`, `SocketProvider`), not direct singletons or concrete browser globals.
 
+### Next.js 16 Routing & Proxy Invariant (MANDATORY)
+- **No `middleware.ts`**: `middleware.ts` is deprecated in Next.js 16+. Use `src/proxy.ts` exclusively for routing interception and `next-intl` proxy delegation. Never introduce or re-add `src/middleware.ts`.
+
 ---
 
 ## 2. Directory Structure & File Placement Invariants

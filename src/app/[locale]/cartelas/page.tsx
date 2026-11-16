@@ -3,15 +3,14 @@
 import React, { useState } from "react";
 import { useCurrentOperations } from "@/features/games";
 import { useAvailableCartelas, useRegisterCartelaMutation } from "@/features/cartelas";
-import { useI18n } from "@/lib/i18n/i18n-provider";
+import { useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { useRouter } from "@/i18n/navigation";
 
 export default function CartelasCatalogPage() {
   const router = useRouter();
-  const { t } = useI18n();
+  const t = useTranslations();
   const { data: operations } = useCurrentOperations();
 
   const targetSession =
@@ -54,7 +53,8 @@ export default function CartelasCatalogPage() {
         await registerMutation.mutateAsync({ sessionId, cartelaId });
       }
 
-      toast.success(t("buySuccess"));
+      const successMsg = t("buySuccess");
+      toast.success(successMsg);
       router.push("/play");
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Registration failed. Check wallet balance.";

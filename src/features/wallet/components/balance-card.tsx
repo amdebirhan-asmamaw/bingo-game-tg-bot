@@ -2,12 +2,12 @@
 
 import React from "react";
 import { useWalletQuery } from "../wallet.queries";
-import { useI18n } from "@/lib/i18n/i18n-provider";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 
 export function BalanceCard() {
   const { data: wallet, isLoading } = useWalletQuery();
-  const { t } = useI18n();
+  const t = useTranslations();
 
   return (
     <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 p-5 shadow-2xl backdrop-blur-xl">

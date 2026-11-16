@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint && tsc --noEmit",
-    "bot:dev": "tsx src/bot/polling.ts"
+    "bot:dev": "tsx src/bot/polling.ts",
+    "bot:setup": "tsx scripts/setup-bot.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -15,6 +16,8 @@
     "@phosphor-icons/react": "^2.1.10",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-table": "^9.0.0",
+    "@tma.js/sdk": "^3.3.0",
+    "@tma.js/sdk-react": "^3.0.23",
     "@types/canvas-confetti": "^1.9.0",
     "axios": "^1.19.0",
     "canvas-confetti": "^1.9.4",
@@ -26,6 +29,7 @@
     "lucide-react": "^1.29.0",
     "next": "16.4.6",
     "next-auth": "4.24.15",
+    "next-intl": "^4.15.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-hook-form": "^7.85.0",

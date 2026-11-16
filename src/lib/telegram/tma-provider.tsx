@@ -6,8 +6,10 @@ import { getTelegramWebApp, TelegramUser } from "./telegram-sdk";
 interface TmaContextType {
   isReady: boolean;
   isTma: boolean;
+  isMock: boolean;
   user: TelegramUser | null;
   initData: string;
+  startParam: string | null;
   closeApp: () => void;
   openTelegramLink: (url: string) => void;
 }
@@ -15,8 +17,10 @@ interface TmaContextType {
 const TmaContext = createContext<TmaContextType>({
   isReady: false,
   isTma: false,
+  isMock: false,
   user: null,
   initData: "",
+  startParam: null,
   closeApp: () => {},
   openTelegramLink: () => {},
 });
@@ -24,12 +28,16 @@ const TmaContext = createContext<TmaContextType>({
 export function TmaProvider({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [isTma, setIsTma] = useState(false);
+  const [isMock, setIsMock] = useState(false);
   const [user, setUser] = useState<TelegramUser | null>(null);
   const [initData, setInitData] = useState("");
+  const [startParam, setStartParam] = useState<string | null>(null);
 
   useEffect(() => {
     const webApp = getTelegramWebApp();
-    if (webApp) {
+    const hasTgInitData = Boolean(webApp && webApp.initData && webApp.initData.length > 0);
+
+    if (webApp && hasTgInitData) {
       try {
         webApp.ready();
         webApp.expand();
@@ -43,13 +51,35 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
         }
 
         const tgUser = (webApp.initDataUnsafe?.user as TelegramUser) || null;
+        const tgStartParam = (webApp.initDataUnsafe as { start_param?: string })?.start_param || null;
+
         setUser(tgUser);
         setInitData(webApp.initData || "");
-        setIsTma(Boolean(webApp.initData));
+        setStartParam(tgStartParam);
+        setIsTma(true);
+        setIsMock(false);
       } catch (err) {
-        console.warn("Error initializing Telegram WebApp:", err);
+        console.warn("[TMA] Error initializing Telegram WebApp:", err);
+      }
+    } else {
+      // Check for dev mock mode in non-production or via URL parameter
+      const isDev = process.env.NODE_ENV !== "production";
+      const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+      const forceMock = urlParams?.get("mock_tg") === "true";
+
+      if (isDev || forceMock) {
+        setIsMock(true);
+        setIsTma(false);
+        setUser({
+          id: 999999999,
+          first_name: "Dev Player",
+          username: "dev_player",
+          language_code: "am",
+        });
+        setStartParam(urlParams?.get("startapp") || null);
       }
     }
+
     setIsReady(true);
   }, []);
 
@@ -71,8 +101,10 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
       value={{
         isReady,
         isTma,
+        isMock,
         user,
         initData,
+        startParam,
         closeApp,
         openTelegramLink,
       }}

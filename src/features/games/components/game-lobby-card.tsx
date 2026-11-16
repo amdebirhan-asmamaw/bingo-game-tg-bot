@@ -2,8 +2,8 @@
 
 import React from "react";
 import { GameSession } from "../games.types";
-import { useI18n } from "@/lib/i18n/i18n-provider";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 
 interface GameLobbyCardProps {
   session: GameSession | null;
@@ -11,7 +11,7 @@ interface GameLobbyCardProps {
 }
 
 export function GameLobbyCard({ session, isLoading }: GameLobbyCardProps) {
-  const { t } = useI18n();
+  const t = useTranslations();
 
   if (isLoading) {
     return (
