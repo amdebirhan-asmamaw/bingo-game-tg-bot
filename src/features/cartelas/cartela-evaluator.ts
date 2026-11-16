@@ -1,5 +1,15 @@
 /**
- * 5x5 Bingo Cartela Pattern Evaluator
+ * 5x5 Bingo Cartela Pattern Evaluator (CLIENT-SIDE UX HINT ONLY)
+ *
+ * IMPORTANT ARCHITECTURAL INVARIANT:
+ * This client-side evaluator is strictly for UX purposes:
+ * - Enabling/bouncing the "BINGO!" claim button when a winning line is formed
+ * - Highlighting potential winning lines and near-wins visually on the board
+ *
+ * The client NEVER asserts an authoritative win or sends winning flags to the API.
+ * The NestJS/Express backend maintains authoritative game state, verifies actual called balls,
+ * and re-validates any claim before granting a prize.
+ *
  * Cell index: row * 5 + col (0 to 24)
  * Center Free Cell: index 12 (row 2, col 2)
  */

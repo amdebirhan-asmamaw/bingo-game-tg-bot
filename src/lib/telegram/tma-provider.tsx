@@ -51,7 +51,8 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
         }
 
         const tgUser = (webApp.initDataUnsafe?.user as TelegramUser) || null;
-        const tgStartParam = (webApp.initDataUnsafe as { start_param?: string })?.start_param || null;
+        const tgStartParam =
+          (webApp.initDataUnsafe as { start_param?: string })?.start_param || null;
 
         setUser(tgUser);
         setInitData(webApp.initData || "");
@@ -64,7 +65,8 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
     } else {
       // Check for dev mock mode in non-production or via URL parameter
       const isDev = process.env.NODE_ENV !== "production";
-      const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+      const urlParams =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
       const forceMock = urlParams?.get("mock_tg") === "true";
 
       if (isDev || forceMock) {
@@ -76,7 +78,11 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
           username: "dev_player",
           language_code: "am",
         });
-        setStartParam(urlParams?.get("startapp") || null);
+        setStartParam(
+          urlParams?.get("startapp") ||
+            urlParams?.get("tgWebAppStartParam") ||
+            null,
+        );
       }
     }
 

@@ -5,8 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-heading: var(--font-geist-sans);
+  --font-sans: var(--font-geist-sans), var(--font-noto-ethiopic), system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-geist-sans), var(--font-noto-ethiopic), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono);
   --color-brand-50: var(--brand-50);
   --color-brand-100: var(--brand-100);

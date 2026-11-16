@@ -1,6 +1,9 @@
+"use client";
+
+import * as React from "react";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
-
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
@@ -39,11 +42,9 @@ const buttonVariants = cva(
   },
 );
 
-import { Spinner } from "@/components/ui/spinner";
-import * as React from "react";
-
 export interface ButtonProps
-  extends ButtonPrimitive.Props, VariantProps<typeof buttonVariants> {
+  extends ButtonPrimitive.Props,
+    VariantProps<typeof buttonVariants> {
   isLoading?: boolean;
   loadingText?: React.ReactNode;
 }

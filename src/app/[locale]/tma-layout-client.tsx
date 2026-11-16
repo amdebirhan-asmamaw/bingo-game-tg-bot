@@ -8,14 +8,47 @@ import { useTelegramAuthMutation, PhoneLinkModal, useCurrentUser } from "@/featu
 import { tokenStorage } from "@/lib/auth/token-storage";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useLocale } from "next-intl";
+import { useRouter, usePathname } from "@/i18n/navigation";
+import { routing } from "@/i18n/routing";
 
 export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
-  const { initData, isReady, isMock } = useTma();
+  const { initData, isReady, isMock, user: tgUser, startParam } = useTma();
   const [needsPhoneTicket, setNeedsPhoneTicket] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const currentLocale = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+
   const telegramAuthMutation = useTelegramAuthMutation();
   const { data: currentUser, refetch: refetchUser } = useCurrentUser();
+
+  // Deep linking: Handle start_param room joins (e.g. join_<sessionId>)
+  useEffect(() => {
+    if (!isReady || !startParam) return;
+    if (startParam.startsWith("join_")) {
+      const targetSessionId = startParam.replace("join_", "");
+      if (targetSessionId && !pathname.includes(`/play/${targetSessionId}`)) {
+        router.push(`/play/${targetSessionId}`);
+      }
+    }
+  }, [isReady, startParam, pathname, router]);
+
+  // Automatic locale detection from Telegram language code
+  useEffect(() => {
+    if (!isReady || !tgUser?.language_code) return;
+    if (typeof window === "undefined") return;
+
+    const saved = localStorage.getItem("fb_locale_selected");
+    if (!saved) {
+      const code = tgUser.language_code.toLowerCase().slice(0, 2);
+      if (code !== currentLocale && (routing.locales as readonly string[]).includes(code)) {
+        localStorage.setItem("fb_locale_selected", code);
+        router.replace(pathname, { locale: code as "en" | "am" | "om" | "ti" });
+      }
+    }
+  }, [isReady, tgUser, currentLocale, pathname, router]);
 
   const runAuth = useCallback(() => {
     setAuthError(null);
@@ -42,6 +75,13 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
       runAuth();
     }
   }, [isReady, initData, isMock, runAuth]);
+
+  // Dev bypass helper to immediately test screens in a normal desktop browser
+  const handleDevBypass = () => {
+    tokenStorage.setAccessToken("dev-mock-browser-token");
+    setAuthError(null);
+    window.location.reload();
+  };
 
   const isAuthenticating = !isReady || (telegramAuthMutation.isPending && !currentUser);
 
@@ -75,6 +115,7 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
           </div>
           <h2 className="text-base font-bold text-white">Authentication Failed</h2>
           <p className="mt-2 text-xs text-slate-400">{authError}</p>
+
           <Button
             onClick={runAuth}
             disabled={telegramAuthMutation.isPending}
@@ -82,6 +123,17 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
           >
             {telegramAuthMutation.isPending ? "Connecting..." : "Retry Connection"}
           </Button>
+
+          {/* Dev-only Mock bypass button */}
+          {(isMock || process.env.NODE_ENV !== "production") && (
+            <button
+              type="button"
+              onClick={handleDevBypass}
+              className="mt-3 w-full rounded-xl border border-dashed border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+            >
+              🛠️ Dev Mode: Enter with Mock User
+            </button>
+          )}
         </div>
       </div>
     );

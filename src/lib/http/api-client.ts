@@ -1,6 +1,7 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { appConfig } from "@/config/app-config";
 import { tokenStorage } from "@/lib/auth/token-storage";
+import { getTelegramInitData } from "@/lib/telegram/telegram-sdk";
 
 export const apiClient = axios.create({
   baseURL: appConfig.apiUrl,
@@ -63,36 +64,59 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       const refreshToken = tokenStorage.getRefreshToken();
-      if (!refreshToken) {
-        tokenStorage.clearTokens();
-        isRefreshing = false;
-        return Promise.reject(error);
+
+      // Strategy 1: Attempt standard refresh token rotation
+      if (refreshToken) {
+        try {
+          const { data } = await axios.post(`${appConfig.apiUrl}/auth/refresh`, {
+            refreshToken,
+          });
+
+          const newAccessToken = data.accessToken || data.data?.accessToken;
+          const newRefreshToken = data.refreshToken || data.data?.refreshToken;
+
+          if (newAccessToken) {
+            tokenStorage.setAccessToken(newAccessToken);
+          }
+          if (newRefreshToken) {
+            tokenStorage.setRefreshToken(newRefreshToken);
+          }
+
+          processQueue(null);
+          return apiClient(originalRequest);
+        } catch {
+          // If refresh token fails, fallback to Telegram initData re-auth below
+        }
       }
 
-      try {
-        const { data } = await axios.post(`${appConfig.apiUrl}/auth/refresh`, {
-          refreshToken,
-        });
+      // Strategy 2: Silent Telegram re-authentication using active initData
+      const initData = getTelegramInitData();
+      if (initData && initData.length > 0) {
+        try {
+          const { data } = await axios.post(`${appConfig.apiUrl}/auth/telegram/start`, {
+            initData,
+          });
 
-        const newAccessToken = data.accessToken || data.data?.accessToken;
-        const newRefreshToken = data.refreshToken || data.data?.refreshToken;
-
-        if (newAccessToken) {
-          tokenStorage.setAccessToken(newAccessToken);
+          if (data.status === "authenticated" && data.tokens?.accessToken) {
+            tokenStorage.setAccessToken(data.tokens.accessToken);
+            if (data.tokens.refreshToken) {
+              tokenStorage.setRefreshToken(data.tokens.refreshToken);
+            }
+            processQueue(null);
+            return apiClient(originalRequest);
+          }
+        } catch (silentErr) {
+          processQueue(silentErr as Error);
+          tokenStorage.clearTokens();
+          isRefreshing = false;
+          return Promise.reject(silentErr);
         }
-        if (newRefreshToken) {
-          tokenStorage.setRefreshToken(newRefreshToken);
-        }
-
-        processQueue(null);
-        return apiClient(originalRequest);
-      } catch (refreshError) {
-        processQueue(refreshError as Error);
-        tokenStorage.clearTokens();
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
       }
+
+      tokenStorage.clearTokens();
+      isRefreshing = false;
+      processQueue(error);
+      return Promise.reject(error);
     }
 
     return Promise.reject(error);
