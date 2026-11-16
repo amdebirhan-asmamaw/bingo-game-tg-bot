@@ -1,165 +1,234 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { useCurrentOperations } from "@/features/games";
-import { useAvailableCartelas, useRegisterCartelaMutation } from "@/features/cartelas";
+import { useAvailableCartelas, useRegisterCartelaMutation, useMyCartelas } from "@/features/cartelas";
+import { useWalletQuery } from "@/features/wallet/wallet.queries";
+import { CartelaGridPicker, GridCartelaItem } from "@/features/cartelas/components/cartela-grid-picker";
+import { RegistrationDock } from "@/features/cartelas/components/registration-dock";
+import { PaymentSource, getBlockedReasonMessage } from "@/features/cartelas/cartela-reservation";
 import { useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
+import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
 
 export default function CartelasCatalogPage() {
   const router = useRouter();
   const t = useTranslations();
   const { data: operations } = useCurrentOperations();
+  const { data: wallet } = useWalletQuery();
+
+  useTelegramBackButton(() => {
+    router.replace("/");
+  }, true);
+
+  // Active game vs Next round toggle
+  const [targetRound, setTargetRound] = useState<"current" | "next">("current");
 
   const targetSession =
-    operations?.registrationOpenGame ||
-    operations?.liveGame ||
-    null;
+    targetRound === "next" && operations?.registrationOpenGame
+      ? operations.registrationOpenGame
+      : operations?.registrationOpenGame ||
+        operations?.liveGame ||
+        null;
 
   const sessionId = targetSession?.id;
   const entryFee = targetSession?.entryFee ?? 10;
 
   const { data: availableData, isLoading } = useAvailableCartelas(sessionId);
+  const { data: myCartelas = [] } = useMyCartelas(sessionId);
   const registerMutation = useRegisterCartelaMutation();
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [paymentSource, setPaymentSource] = useState<PaymentSource>("WALLET");
+  const [blockedErrors, setBlockedErrors] = useState<string[] | null>(null);
 
-  // Default mock cartelas if empty from API in dev
-  const cartelasList =
-    availableData?.cartelas?.length
-      ? availableData.cartelas
-      : Array.from({ length: 60 }, (_, i) => ({
-          id: `cartela-${i + 1}`,
-          cartelaNumber: i + 1,
-        }));
+  const myOwnedIds = useMemo(() => new Set(myCartelas.map((c) => c.id)), [myCartelas]);
+
+  // Construct full 1-60 matrix items
+  const gridItems: GridCartelaItem[] = useMemo(() => {
+    const rawList = availableData?.cartelas || [];
+
+    // Generate full numbers 1 through 60 (or available max)
+    const totalCount = Math.max(60, rawList.length);
+    return Array.from({ length: totalCount }, (_, i) => {
+      const num = i + 1;
+      const found = rawList.find((c) => c.cartelaNumber === num);
+      const id = found?.id || `cartela-${num}`;
+      const isOwned = myOwnedIds.has(id);
+      const isAvail = Boolean(found && !isOwned);
+      const isTaken = !found && !isOwned;
+
+      return {
+        id,
+        cartelaNumber: num,
+        isAvailable: isAvail,
+        isOwnedByMe: isOwned,
+        isTakenByOther: isTaken,
+      };
+    });
+  }, [availableData?.cartelas, myOwnedIds]);
 
   const toggleSelect = (id: string) => {
-    haptics.selection();
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
+  const handleSelectRandom = (count: number) => {
+    const available = gridItems.filter(
+      (c) => c.isAvailable && !selectedIds.includes(c.id),
+    );
+    if (available.length === 0) return;
+
+    // Shuffle and pick
+    const shuffled = [...available].sort(() => 0.5 - Math.random());
+    const picked = shuffled.slice(0, count).map((c) => c.id);
+    setSelectedIds((prev) => [...prev, ...picked]);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedIds([]);
+  };
+
   const handleRegister = async () => {
     if (!sessionId || selectedIds.length === 0) return;
 
-    haptics.impact("medium");
-
     try {
-      // Register selected cartelas sequentially or in bulk
-      for (const cartelaId of selectedIds) {
-        await registerMutation.mutateAsync({ sessionId, cartelaId });
-      }
+      await registerMutation.mutateAsync({
+        sessionId,
+        cartelaIds: selectedIds,
+      });
 
       const successMsg = t("buySuccess");
       toast.success(successMsg);
+      haptics.notification("success");
+      setSelectedIds([]);
       router.push("/play");
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Registration failed. Check wallet balance.";
-      toast.error(msg);
+      haptics.notification("error");
+      const errData = (err as { response?: { data?: { message?: string; blockedReasons?: string[] } } })?.response?.data;
+      if (errData?.blockedReasons && Array.isArray(errData.blockedReasons)) {
+        setBlockedErrors(
+          errData.blockedReasons.map((reasonStr: string) =>
+            getBlockedReasonMessage(reasonStr as Parameters<typeof getBlockedReasonMessage>[0])
+          )
+        );
+      } else {
+        const errorMsg = errData?.message || "Failed to register cartelas";
+        toast.error(errorMsg);
+      }
     }
   };
 
-  const totalCost = selectedIds.length * entryFee;
-
   return (
-    <div className="space-y-4">
-      {/* Session summary banner */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 backdrop-blur-md">
+    <div className="space-y-4 pb-28">
+      {/* Round Header & Advance Booking Switcher */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg">
         <div className="flex items-center justify-between">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Registration For
+              Registration Arena
             </span>
-            <h2 className="text-base font-black text-white">
-              Game #{targetSession?.gameNumber ?? "Next"}
+            <h2 className="text-lg font-black text-white">
+              Game #{targetSession?.gameNumber ?? "—"}
             </h2>
           </div>
+
           <div className="text-right">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Price per Card
+              Card Price
             </span>
-            <p className="text-base font-black text-amber-400">{entryFee} ETB</p>
+            <div className="text-lg font-black text-amber-400">
+              {entryFee} <span className="text-xs text-slate-400">ETB</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Cartelas Selection Grid */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-            {t("selectCartelasToBuy")}
-          </h3>
-          <span className="text-xs text-blue-400 font-semibold">
-            {selectedIds.length} Selected
-          </span>
-        </div>
-
-        {isLoading ? (
-          <div className="grid grid-cols-5 gap-2">
-            {Array.from({ length: 25 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-12 animate-pulse rounded-xl bg-slate-800/60"
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 max-h-[50vh] overflow-y-auto pr-1">
-            {cartelasList.map((c) => {
-              const isSelected = selectedIds.includes(c.id);
-
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => toggleSelect(c.id)}
-                  className={`flex h-12 flex-col items-center justify-center rounded-xl border text-xs font-bold transition-all active:scale-95 ${
-                    isSelected
-                      ? "border-blue-400 bg-blue-600 text-white shadow-md shadow-blue-600/40 ring-2 ring-blue-400/50"
-                      : "border-slate-800 bg-slate-900/90 text-slate-300 hover:border-slate-700"
-                  }`}
-                >
-                  <span className="text-[9px] opacity-70">#</span>
-                  <span className="text-sm font-black">{c.cartelaNumber}</span>
-                </button>
-              );
-            })}
+        {/* Advance Next Round Tab */}
+        {operations?.registrationOpenGame && operations?.liveGame && (
+          <div className="mt-3 flex rounded-xl border border-slate-800 bg-slate-950 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setTargetRound("current");
+              }}
+              className={`flex-1 rounded-lg py-1.5 transition ${
+                targetRound === "current"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Current Round
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setTargetRound("next");
+              }}
+              className={`flex-1 rounded-lg py-1.5 transition ${
+                targetRound === "next"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "text-indigo-400/80 hover:text-indigo-300"
+              }`}
+            >
+              Next Game #{operations.registrationOpenGame.gameNumber}
+            </button>
           </div>
         )}
       </div>
 
-      {/* Checkout / Registration Footer */}
-      <div className="sticky bottom-20 rounded-2xl border border-slate-700 bg-slate-900/95 p-4 shadow-2xl backdrop-blur-xl">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <p className="text-xs text-slate-400">Total Purchase</p>
-            <p className="text-lg font-black text-amber-400">{totalCost} ETB</p>
+      {/* Blocked Cartelas Warning Dialog */}
+      {blockedErrors && (
+        <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-300">
+          <div className="flex items-center justify-between font-bold text-rose-400 mb-1">
+            <span>⚠️ Could not reserve some cards</span>
+            <button
+              type="button"
+              onClick={() => setBlockedErrors(null)}
+              className="text-slate-400 hover:text-white"
+            >
+              ✕
+            </button>
           </div>
-          <span className="text-xs text-slate-400">
-            {selectedIds.length} Cartela{selectedIds.length !== 1 ? "s" : ""}
-          </span>
+          <ul className="list-disc pl-4 space-y-0.5">
+            {blockedErrors.map((msg, i) => (
+              <li key={i}>{msg}</li>
+            ))}
+          </ul>
         </div>
+      )}
 
-        <button
-          type="button"
-          onClick={handleRegister}
-          disabled={selectedIds.length === 0 || registerMutation.isPending}
-          className={`w-full rounded-xl py-3 text-sm font-black transition-all ${
-            selectedIds.length > 0 && !registerMutation.isPending
-              ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30 hover:brightness-110 active:scale-95"
-              : "bg-slate-800 text-slate-500 cursor-not-allowed"
-          }`}
-        >
-          {registerMutation.isPending
-            ? "Registering..."
-            : selectedIds.length === 0
-            ? "Select at least 1 Cartela"
-            : `CONFIRM & BUY (${totalCost} ETB)`}
-        </button>
-      </div>
+      {/* Cartelas Matrix Grid Picker */}
+      {isLoading ? (
+        <div className="grid grid-cols-5 gap-2">
+          {Array.from({ length: 25 }, (_, i) => (
+            <div key={i} className="h-14 animate-pulse rounded-xl bg-slate-900 border border-slate-800" />
+          ))}
+        </div>
+      ) : (
+        <CartelaGridPicker
+          cartelas={gridItems}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          onSelectRandom={handleSelectRandom}
+          onClearSelection={handleClearSelection}
+        />
+      )}
+
+      {/* Sticky Bottom Action Dock */}
+      <RegistrationDock
+        selectedCount={selectedIds.length}
+        entryFee={entryFee}
+        bonusCartelasAvailable={wallet?.bonusCartelas ?? 0}
+        paymentSource={paymentSource}
+        onPaymentSourceChange={setPaymentSource}
+        onConfirm={handleRegister}
+        isSubmitting={registerMutation.isPending}
+      />
     </div>
   );
 }

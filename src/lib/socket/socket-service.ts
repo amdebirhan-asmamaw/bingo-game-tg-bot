@@ -2,7 +2,7 @@ import { io, Socket } from "socket.io-client";
 import { appConfig } from "@/config/app-config";
 import { tokenStorage } from "@/lib/auth/token-storage";
 
-export type SocketEventListener = (data: any) => void;
+export type SocketEventListener = (data: unknown) => void;
 
 class SocketService {
   private socket: Socket | null = null;

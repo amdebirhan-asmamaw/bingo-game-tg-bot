@@ -2,13 +2,12 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { socketService } from "./socket-service";
-import { tokenStorage } from "@/lib/auth/token-storage";
 
 interface SocketContextType {
   isConnected: boolean;
   joinSession: (sessionId: string) => void;
   leaveSession: (sessionId: string) => void;
-  on: (event: string, callback: (data: any) => void) => () => void;
+  on: (event: string, callback: (data: unknown) => void) => () => void;
 }
 
 const SocketContext = createContext<SocketContextType>({

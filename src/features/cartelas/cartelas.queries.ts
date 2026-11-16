@@ -28,8 +28,23 @@ export function useRegisterCartelaMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ sessionId, cartelaId }: { sessionId: string; cartelaId: string }) =>
-      cartelasApi.registerCartela(sessionId, cartelaId),
+    mutationFn: async ({
+      sessionId,
+      cartelaIds,
+      cartelaId,
+    }: {
+      sessionId: string;
+      cartelaIds?: string[];
+      cartelaId?: string;
+    }) => {
+      const ids = cartelaIds || (cartelaId ? [cartelaId] : []);
+      const results = [];
+      for (const id of ids) {
+        const res = await cartelasApi.registerCartela(sessionId, id);
+        results.push(res);
+      }
+      return results;
+    },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: cartelaKeys.myCartelas(variables.sessionId) });
       queryClient.invalidateQueries({ queryKey: ["wallet"] });

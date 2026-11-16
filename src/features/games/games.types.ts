@@ -18,6 +18,7 @@ export interface GameSession {
   prizePool: number;
   status: GameStatus;
   category: GameCategory;
+  ruleType?: string;
   registeredCartelasCount: number;
   maxCartelasPerUser?: number;
   autoCallIntervalMs?: number;
@@ -26,6 +27,7 @@ export interface GameSession {
   winnerWindowEndsAt?: string | null;
   noWinnerGraceEndsAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface OperationsCurrentResponse {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, useCallback } from "react";
+import React, { useEffect, useState, useMemo, useCallback, useReducer, useRef } from "react";
 import {
   useCurrentOperations,
   CalledBallStrip,
@@ -11,9 +11,19 @@ import {
 import {
   useMyCartelas,
   CartelaCard,
-  evaluateCartelaPatterns,
   flattenCartelaMatrix,
 } from "@/features/cartelas";
+import {
+  evaluateCartelaRule,
+  GameRuleType,
+} from "../cartela-pattern-evaluator";
+import {
+  liveGameReducer,
+  LiveGameState,
+  LiveResumeSyncCoordinator,
+  serverClock,
+  CalledBall,
+} from "../live-state-engine";
 import { ClaimButton } from "@/features/claims";
 import { useSocket } from "@/lib/socket/socket-provider";
 import { soundEffects } from "@/lib/audio/sound-effects";
@@ -25,25 +35,37 @@ import {
   disableClosingConfirmation,
   useTelegramBackButton,
 } from "@/lib/telegram/telegram-sdk";
-
-interface CalledBall {
-  number: number;
-  letter: string;
-  order: number;
-}
+import { useTranslations } from "next-intl";
 
 interface LiveArenaViewProps {
   sessionIdProp?: string;
   showBackButton?: boolean;
 }
 
+type SortMode = "smart" | "lines" | "manual";
+
+const initialLiveState: LiveGameState = {
+  sessionId: null,
+  status: "DISCONNECTED",
+  highestOrder: 0,
+  calledBalls: [],
+  calledNumbersSet: new Set(),
+  lastSyncAt: 0,
+  isSyncing: false,
+  syncGapDetected: false,
+};
+
 export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveArenaViewProps) {
   const router = useRouter();
+  const t = useTranslations();
   const { data: operations } = useCurrentOperations();
   const { on, joinSession, leaveSession, isConnected } = useSocket();
   const { data: user } = useCurrentUser();
 
-  // If sessionIdProp is provided, use that; otherwise fallback to active game from operations
+  const [liveState, dispatch] = useReducer(liveGameReducer, initialLiveState);
+  const syncCoordinatorRef = useRef(new LiveResumeSyncCoordinator(750));
+
+  // Determine active session
   const activeSession =
     operations?.liveGame && operations.liveGame.id === sessionIdProp
       ? operations.liveGame
@@ -53,16 +75,18 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
         null;
 
   const sessionId = sessionIdProp || activeSession?.id;
+  const activeRule: GameRuleType = (activeSession?.ruleType as GameRuleType) || "ANY_LINE";
 
   const { data: myCartelas = [] } = useMyCartelas(sessionId);
+
+  // Sorting mode state
+  const [sortMode, setSortMode] = useState<SortMode>("smart");
 
   // Native Telegram Back Button support
   useTelegramBackButton(() => {
     router.replace("/");
   }, showBackButton);
 
-  // Called balls state
-  const [calledBalls, setCalledBalls] = useState<CalledBall[]>([]);
   const [isBoardOpen, setIsBoardOpen] = useState(false);
 
   // Winner dialog state
@@ -73,30 +97,62 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     cartelaNumber?: number;
   }>({ isOpen: false });
 
-  // Marks map per cartelaId: Map<cartelaId, Set<cellIndex>>
+  // Marks map per cartelaId: Map<cartelaId, number[]>
   const [marksMap, setMarksMap] = useState<Record<string, number[]>>({});
 
-  const calledNumbersSet = useMemo(() => {
-    return new Set(calledBalls.map((b) => b.number));
-  }, [calledBalls]);
-
-  // Snapshot Sync: Resiliently catch up with server called balls
+  // Snapshot Sync: Monotonically catch up with server state
   const syncSessionSnapshot = useCallback(async () => {
     if (!sessionId) return;
+    if (!syncCoordinatorRef.current.tryAcquireLock()) return;
+
+    dispatch({ type: "SET_SYNCING", isSyncing: true });
     try {
       const serverBalls = await gamesApi.getCalledNumbers(sessionId);
       if (Array.isArray(serverBalls)) {
-        setCalledBalls(serverBalls);
+        dispatch({
+          type: "RECONCILE_SNAPSHOT",
+          sessionId,
+          status: activeSession?.status || "PLAYING",
+          balls: serverBalls,
+        });
       }
     } catch {
-      // Session may just be spinning up
+      // Backend may be starting session
+    } finally {
+      syncCoordinatorRef.current.releaseLock();
+      dispatch({ type: "SET_SYNCING", isSyncing: false });
     }
-  }, [sessionId]);
+  }, [sessionId, activeSession]);
 
-  // Sync snapshot on mount and whenever socket re-connects
+  // Sync server clock on mount or operations load
+  useEffect(() => {
+    if (activeSession?.updatedAt) {
+      serverClock.syncWithServer(activeSession.updatedAt);
+    }
+  }, [activeSession?.updatedAt]);
+
+  // Reconcile on connect and visibility change
   useEffect(() => {
     syncSessionSnapshot();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncSessionSnapshot();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [syncSessionSnapshot, isConnected]);
+
+  // If a sequence gap was detected in monotonic order, trigger immediate resync
+  useEffect(() => {
+    if (liveState.syncGapDetected) {
+      syncSessionSnapshot();
+    }
+  }, [liveState.syncGapDetected, syncSessionSnapshot]);
 
   // Prevent accidental TMA close during live active rounds
   useEffect(() => {
@@ -117,25 +173,26 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
 
     joinSession(sessionId);
 
-    // Socket listeners
     const unsubCalled = on("game:number_called", (payload: unknown) => {
-      const p = payload as { number: number; letter: string; order?: number };
+      const p = payload as { number: number; letter: string; order?: number; sessionId?: string };
+
+      // Validate session ownership
+      if (p.sessionId && p.sessionId !== sessionId) return;
+
       const ball: CalledBall = {
         number: p.number,
         letter: p.letter,
-        order: p.order ?? calledBalls.length + 1,
+        order: p.order ?? liveState.highestOrder + 1,
       };
 
-      setCalledBalls((prev) => {
-        if (prev.some((b) => b.number === ball.number)) return prev;
-        return [...prev, ball];
-      });
-
+      dispatch({ type: "ADD_CALLED_BALL", sessionId, ball });
       soundEffects.announceBall(ball.letter, ball.number);
     });
 
     const unsubResolved = on("bingo:claim_resolved", (payload: unknown) => {
-      const p = payload as { status: string; winnerName?: string; prizeAmount?: number };
+      const p = payload as { status: string; winnerName?: string; prizeAmount?: number; sessionId?: string };
+      if (p.sessionId && p.sessionId !== sessionId) return;
+
       if (p.status === "VALID") {
         setWinnerInfo({
           isOpen: true,
@@ -150,9 +207,9 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
       unsubCalled();
       unsubResolved();
     };
-  }, [sessionId, calledBalls.length, on, joinSession, leaveSession, activeSession?.prizePool]);
+  }, [sessionId, liveState.highestOrder, on, joinSession, leaveSession, activeSession?.prizePool]);
 
-  // Auto-mark numbers on my cartelas if auto-mark enabled
+  // Auto-mark numbers on my cartelas if user has auto-mark enabled
   useEffect(() => {
     if (!user?.autoMarkEnabled) return;
 
@@ -161,7 +218,7 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
       const newMarks: number[] = [];
 
       cells.forEach((num, idx) => {
-        if (num !== null && calledNumbersSet.has(num)) {
+        if (num !== null && liveState.calledNumbersSet.has(num)) {
           newMarks.push(idx);
         }
       });
@@ -173,7 +230,7 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
         }));
       }
     });
-  }, [calledNumbersSet, myCartelas, user?.autoMarkEnabled]);
+  }, [liveState.calledNumbersSet, myCartelas, user?.autoMarkEnabled]);
 
   const handleToggleMark = (cartelaId: string, cellIndex: number) => {
     haptics.selection();
@@ -191,26 +248,60 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     });
   };
 
-  // Find if any cartela has a winning pattern (for client UX feedback only)
-  const winningCartela = useMemo(() => {
-    for (const c of myCartelas) {
+  // Evaluate all cartelas with the pattern-agnostic evaluator
+  const evaluatedCartelas = useMemo(() => {
+    return myCartelas.map((c) => {
       const marks = new Set(marksMap[c.id] || []);
-      const evalResult = evaluateCartelaPatterns(marks);
-      if (evalResult.hasWinningPattern) {
-        return c;
-      }
+      const evalResult = evaluateCartelaRule(c.id, marks, activeRule);
+      return {
+        cartela: c,
+        evalResult,
+      };
+    });
+  }, [myCartelas, marksMap, activeRule]);
+
+  // Sort cartelas according to selected sort mode
+  const sortedCartelas = useMemo(() => {
+    const list = [...evaluatedCartelas];
+    if (sortMode === "smart") {
+      // Smart: highest sortScore first (0 missing, then 1 missing, etc.)
+      list.sort((a, b) => b.evalResult.sortScore - a.evalResult.sortScore);
+    } else if (sortMode === "lines") {
+      // Lines: highest completed lines first
+      list.sort(
+        (a, b) =>
+          b.evalResult.completedClassicLineCount - a.evalResult.completedClassicLineCount,
+      );
     }
-    return null;
-  }, [myCartelas, marksMap]);
+    return list;
+  }, [evaluatedCartelas, sortMode]);
+
+  // Check if any cartela has a claim-ready winning pattern
+  const readyCartela = useMemo(() => {
+    const found = evaluatedCartelas.find((item) => item.evalResult.isClaimReady);
+    return found?.cartela || null;
+  }, [evaluatedCartelas]);
+
+  // Check if any cartela is 1-away from winning
+  const oneAwayCount = useMemo(() => {
+    return evaluatedCartelas.filter((item) => item.evalResult.isOneAway).length;
+  }, [evaluatedCartelas]);
 
   return (
     <div className="space-y-4">
-      {/* Top Banner: Status & Prize */}
-      <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/80 px-4 py-3 backdrop-blur-md">
+      {/* Top Banner: Status, Round & Prize */}
+      <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3 shadow-lg">
         <div>
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Game #{activeSession?.gameNumber ?? "Live"}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              Game #{activeSession?.gameNumber ?? "Live"}
+            </span>
+            {activeSession?.roundNumber && (
+              <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] font-bold text-blue-400">
+                Round {activeSession.roundNumber}
+              </span>
+            )}
+          </div>
           <p className="text-sm font-black text-white">
             {activeSession?.status ?? "CONNECTING..."}
           </p>
@@ -218,7 +309,7 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
 
         <div className="text-right">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Prize Pool
+            {t("prizePool")}
           </span>
           <p className="text-base font-black text-amber-400">
             {(activeSession?.prizePool ?? 0).toLocaleString()} ETB
@@ -226,9 +317,26 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
         </div>
       </div>
 
+      {/* Near-Win Alert Banner */}
+      {oneAwayCount > 0 && !readyCartela && (
+        <div className="flex items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-300 animate-pulse">
+          <div className="flex items-center gap-2">
+            <span>🔥</span>
+            <span>
+              {oneAwayCount === 1
+                ? "1 Card is 1 Away from BINGO!"
+                : `${oneAwayCount} Cards are 1 Away from BINGO!`}
+            </span>
+          </div>
+          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-400">
+            NEAR WIN
+          </span>
+        </div>
+      )}
+
       {/* Called Ball Strip */}
       <CalledBallStrip
-        balls={calledBalls}
+        balls={liveState.calledBalls}
         onOpenBoard={() => setIsBoardOpen(true)}
       />
 
@@ -236,24 +344,38 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
       {sessionId && (
         <ClaimButton
           sessionId={sessionId}
-          eligibleCartelaId={winningCartela?.id}
-          isEligible={Boolean(winningCartela)}
+          eligibleCartelaId={readyCartela?.id}
+          isEligible={Boolean(readyCartela)}
         />
       )}
 
-      {/* Cartelas Carousel / List */}
+      {/* Cartelas Section Header & Sort Controls */}
       <div className="pt-2">
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2.5 flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
             My Cartelas ({myCartelas.length})
           </h3>
-          {myCartelas.length === 0 && (
-            <Link
-              href="/cartelas"
-              className="text-xs font-bold text-blue-400 hover:text-blue-300"
-            >
-              + Register Now
-            </Link>
+
+          {myCartelas.length > 1 && (
+            <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 p-0.5">
+              {(["smart", "lines", "manual"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    haptics.selection();
+                    setSortMode(mode);
+                  }}
+                  className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase transition ${
+                    sortMode === mode
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
@@ -273,15 +395,33 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
           </div>
         ) : (
           <div className="flex flex-col items-center gap-4">
-            {myCartelas.map((cartela) => (
-              <CartelaCard
+            {sortedCartelas.map(({ cartela, evalResult }) => (
+              <div
                 key={cartela.id}
-                cartelaNumber={cartela.cartelaNumber}
-                matrix={cartela.matrix}
-                markedIndices={new Set(marksMap[cartela.id] || [])}
-                calledNumbersSet={calledNumbersSet}
-                onToggleMark={(idx) => handleToggleMark(cartela.id, idx)}
-              />
+                className={`relative w-full rounded-2xl transition-all ${
+                  evalResult.isClaimReady
+                    ? "ring-4 ring-amber-400 shadow-xl shadow-amber-500/30"
+                    : evalResult.isOneAway
+                      ? "ring-2 ring-amber-500/70 shadow-md shadow-amber-500/20"
+                      : ""
+                }`}
+              >
+                {/* 1-Away Badge Overlay */}
+                {evalResult.isOneAway && !evalResult.isClaimReady && (
+                  <div className="absolute -top-2.5 right-4 z-10 flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow-md">
+                    <span>⚡</span>
+                    <span>1 TO BINGO</span>
+                  </div>
+                )}
+
+                <CartelaCard
+                  cartelaNumber={cartela.cartelaNumber}
+                  matrix={cartela.matrix}
+                  markedIndices={new Set(marksMap[cartela.id] || [])}
+                  calledNumbersSet={liveState.calledNumbersSet}
+                  onToggleMark={(idx) => handleToggleMark(cartela.id, idx)}
+                />
+              </div>
             ))}
           </div>
         )}
@@ -291,7 +431,7 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
       <CallerBoardModal
         isOpen={isBoardOpen}
         onClose={() => setIsBoardOpen(false)}
-        calledNumbersSet={calledNumbersSet}
+        calledNumbersSet={liveState.calledNumbersSet}
       />
 
       {/* Winner Announcement Dialog */}

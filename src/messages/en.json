@@ -40,5 +40,19 @@
   "selectCartelasToBuy": "Select Cartelas to Register",
   "buySuccess": "Successfully registered cartelas!",
   "claimSuccess": "Congratulations! Your Bingo claim is verified!",
-  "claimInvalid": "Invalid claim. The game continues."
+  "claimInvalid": "Invalid claim. The game continues.",
+  "leaderboard": "House Champions",
+  "gameHistory": "Game History",
+  "myTickets": "Support Tickets",
+  "submitTicket": "Send Feedback",
+  "deposits": "Deposits",
+  "withdrawals": "Withdrawals",
+  "accountBanned": "Account Suspended / Banned",
+  "contactSupport": "Contact Official Support",
+  "dabberColor": "Dabber Color",
+  "stats": "Player Statistics",
+  "gamesPlayed": "Games Played",
+  "gamesWon": "Rounds Won",
+  "winRate": "Win Rate",
+  "totalWon": "Total Winnings"
 }

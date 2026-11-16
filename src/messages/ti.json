@@ -40,5 +40,19 @@
   "selectCartelasToBuy": "ዝምዝገቡ ካርተላታት ምረጽ",
   "buySuccess": "ካርተላታት ብዓወት ተመዝጊቦም!",
   "claimSuccess": "እንቋዕ ሓጎሰኩም! ቢንጎኹም ተረጋጊጹ!",
-  "claimInvalid": "ጌጋ ጥርዓን። ጸወታ ይቕጽል ኣሎ።"
+  "claimInvalid": "ጌጋ ጥርዓን። ጸወታ ይቕጽል ኣሎ።",
+  "leaderboard": "ደረጃ ተጻወትቲ",
+  "gameHistory": "ታሪኽ ጸወታ",
+  "myTickets": "ናተይ ሕቶታት",
+  "submitTicket": "ርእይቶ ስደድ",
+  "deposits": "ዝተቐመጠ ገንዘብ",
+  "withdrawals": "ዝወጸ ገንዘብ",
+  "accountBanned": "ሕሳብኩም ተዓጽዩ",
+  "contactSupport": "ደገፍ ተወከሱ",
+  "dabberColor": "ሕብሪ ምልክት",
+  "stats": "ስታቲስቲክስ ተጻዋታይ",
+  "gamesPlayed": "ዝተጻወትዎም ጸወታታት",
+  "gamesWon": "ዝተዓወቱሎም ዙራት",
+  "winRate": "መጠን ዓወት",
+  "totalWon": "ድምር ዓወት"
 }

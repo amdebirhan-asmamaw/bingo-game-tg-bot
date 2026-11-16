@@ -40,5 +40,19 @@
   "selectCartelasToBuy": "የሚመዘገቡ ካርቴላዎችን ይምረጡ",
   "buySuccess": "ካርቴላዎች በተሳካ ሁኔታ ተመዝግበዋል!",
   "claimSuccess": "እንኳን ደስ አለዎት! ቢንጎዎ ተረጋግጧል!",
-  "claimInvalid": "ትክክለኛ ያልሆነ ጥሪ። ጨዋታው ይቀጥላል።"
+  "claimInvalid": "ትክክለኛ ያልሆነ ጥሪ። ጨዋታው ይቀጥላል።",
+  "leaderboard": "የደረጃ ሰንጠረዥ",
+  "gameHistory": "የጨዋታ ታሪክ",
+  "myTickets": "የእኔ ጥያቄዎች",
+  "submitTicket": "አስተያየት ወይም ቅሬታ",
+  "deposits": "የተቀመጡ ገንዘቦች",
+  "withdrawals": "የወጡ ገንዘቦች",
+  "accountBanned": "መለያዎ ታግዷል",
+  "contactSupport": "የደንበኞች አገልግሎትን ያነጋግሩ",
+  "dabberColor": "የቀለም ምልክት",
+  "stats": "የተጫዋች ስታቲስቲክስ",
+  "gamesPlayed": "የተጫወቷቸው ጨዋታዎች",
+  "gamesWon": "ያሸነፏቸው ዙሮች",
+  "winRate": "የማሸነፍ መጠን",
+  "totalWon": "አጠቃላይ ያሸነፉት"
 }

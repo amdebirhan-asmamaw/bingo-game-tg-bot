@@ -1,379 +1,175 @@
 "use client";
 
-import React, { useState } from "react";
-import {
-  useWalletQuery,
-  useTransactionsQuery,
-  useCreateDepositMutation,
-  useCreateWithdrawalMutation,
-  PaymentProvider,
-} from "@/features/wallet";
+import React from "react";
+import { useWalletQuery, useTransactionsQuery } from "@/features/wallet";
 import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
-import { toast } from "sonner";
+import { CURRENCY } from "@/lib/utils/money.util";
 
-const PROVIDERS: Array<{
-  id: PaymentProvider;
-  name: string;
-  account: string;
-  holder: string;
-  color: string;
-  logo: string;
-}> = [
-  {
-    id: "TELEBIRR",
-    name: "Telebirr",
-    account: "0912345678",
-    holder: "Friends Bingo",
-    color: "bg-amber-500/10 border-amber-500/40 text-amber-400",
-    logo: "📱",
-  },
-  {
-    id: "CBE",
-    name: "CBE Birr / CBE Mobile",
-    account: "1000123456789",
-    holder: "Friends Bingo PLC",
-    color: "bg-purple-500/10 border-purple-500/40 text-purple-400",
-    logo: "🏦",
-  },
-  {
-    id: "AWASH",
-    name: "Awash Bank",
-    account: "014201234567800",
-    holder: "Friends Bingo PLC",
-    color: "bg-blue-500/10 border-blue-500/40 text-blue-400",
-    logo: "💳",
-  },
-  {
-    id: "BOA",
-    name: "Bank of Abyssinia",
-    account: "84729103",
-    holder: "Friends Bingo PLC",
-    color: "bg-emerald-500/10 border-emerald-500/40 text-emerald-400",
-    logo: "🏛️",
-  },
-];
-
-export default function WalletPage() {
+export default function WalletOverviewPage() {
   const t = useTranslations();
-  const { data: wallet } = useWalletQuery();
+  const { data: wallet, isLoading } = useWalletQuery();
   const { data: transactions = [] } = useTransactionsQuery();
 
-  const [activeTab, setActiveTab] = useState<"deposit" | "withdraw" | "history">("deposit");
-  const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>("TELEBIRR");
-
-  // Form states
-  const [depositAmount, setDepositAmount] = useState("");
-  const [depositRef, setDepositRef] = useState("");
-
-  const [withdrawAmount, setWithdrawAmount] = useState("");
-  const [withdrawAccount, setWithdrawAccount] = useState("");
-  const [withdrawName, setWithdrawName] = useState("");
-
-  const createDepositMutation = useCreateDepositMutation();
-  const createWithdrawalMutation = useCreateWithdrawalMutation();
-
-  const currentProviderConfig = PROVIDERS.find((p) => p.id === selectedProvider)!;
-
-  const handleDepositSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!depositAmount || !depositRef) {
-      const missingDepositFields = "Please enter the amount and transaction reference number";
-      toast.error(missingDepositFields);
-      return;
-    }
-
-    haptics.impact("medium");
-
-    try {
-      await createDepositMutation.mutateAsync({
-        provider: selectedProvider,
-        amount: Number(depositAmount),
-        transactionReference: depositRef.trim(),
-      });
-      const depositSubmittedMsg = "Deposit submitted! Verification in progress.";
-      toast.success(depositSubmittedMsg);
-      setDepositAmount("");
-      setDepositRef("");
-      setActiveTab("history");
-    } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to submit deposit";
-      toast.error(msg);
-    }
-  };
-
-  const handleWithdrawSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!withdrawAmount || !withdrawAccount || !withdrawName) {
-      const missingWithdrawFields = "Please fill in all withdrawal details";
-      toast.error(missingWithdrawFields);
-      return;
-    }
-
-    haptics.impact("medium");
-
-    try {
-      await createWithdrawalMutation.mutateAsync({
-        provider: selectedProvider,
-        amount: Number(withdrawAmount),
-        accountNumber: withdrawAccount.trim(),
-        accountName: withdrawName.trim(),
-      });
-      const withdrawalCreatedMsg = "Withdrawal request created successfully!";
-      toast.success(withdrawalCreatedMsg);
-      setWithdrawAmount("");
-      setWithdrawAccount("");
-      setWithdrawName("");
-      setActiveTab("history");
-    } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Failed to submit withdrawal";
-      toast.error(msg);
-    }
-  };
+  const balance = wallet?.balance ?? 0;
+  const lockedBalance = wallet?.lockedBalance ?? 0;
+  const bonusCartelas = wallet?.bonusCartelas ?? 0;
 
   return (
-    <div className="space-y-4">
-      {/* Wallet Balance Hero */}
-      <div className="rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950/40 p-5 shadow-2xl backdrop-blur-xl">
-        <span className="text-xs font-semibold text-slate-400">{t("balance")}</span>
-        <div className="mt-1 flex items-baseline gap-2">
-          <span className="text-3xl font-black text-white">
-            {(wallet?.balance ?? 0).toLocaleString()}
+    <div className="space-y-4 pb-20">
+      {/* Wallet Balance Hero Card */}
+      <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 p-5 shadow-2xl backdrop-blur-xl">
+        <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+          <span>{t("balance")}</span>
+          <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Verified Payouts
           </span>
-          <span className="text-sm font-bold text-amber-400">ETB</span>
         </div>
-      </div>
 
-      {/* Tabs */}
-      <div className="flex rounded-2xl bg-slate-900 p-1 border border-slate-800">
-        <button
-          type="button"
-          onClick={() => {
-            haptics.selection();
-            setActiveTab("deposit");
-          }}
-          className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
-            activeTab === "deposit"
-              ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-              : "text-slate-400 hover:text-white"
-          }`}
-        >
-          {t("deposit")}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            haptics.selection();
-            setActiveTab("withdraw");
-          }}
-          className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
-            activeTab === "withdraw"
-              ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-              : "text-slate-400 hover:text-white"
-          }`}
-        >
-          {t("withdraw")}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            haptics.selection();
-            setActiveTab("history");
-          }}
-          className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
-            activeTab === "history"
-              ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-              : "text-slate-400 hover:text-white"
-          }`}
-        >
-          {t("transactions")}
-        </button>
-      </div>
-
-      {/* Tab 1: Deposit */}
-      {activeTab === "deposit" && (
-        <div className="space-y-4">
-          {/* Provider Selection */}
-          <div className="grid grid-cols-2 gap-2">
-            {PROVIDERS.map((p) => {
-              const isSelected = selectedProvider === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    haptics.selection();
-                    setSelectedProvider(p.id);
-                  }}
-                  className={`flex items-center gap-2 rounded-2xl border p-3 text-left transition ${
-                    isSelected
-                      ? "border-blue-500 bg-blue-600/10 ring-2 ring-blue-500/30"
-                      : "border-slate-800 bg-slate-900/60 hover:border-slate-700"
-                  }`}
-                >
-                  <span className="text-xl">{p.logo}</span>
-                  <div>
-                    <p className="text-xs font-bold text-white leading-tight">{p.name}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Payment Account Details */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-              Transfer Instructions
-            </h4>
-            <div className="space-y-1.5 text-xs text-slate-300">
-              <p>
-                Bank: <strong className="text-white">{currentProviderConfig.name}</strong>
-              </p>
-              <p>
-                Account Name:{" "}
-                <strong className="text-white">{currentProviderConfig.holder}</strong>
-              </p>
-              <p>
-                Account Number:{" "}
-                <strong className="text-amber-400 font-mono tracking-wider">
-                  {currentProviderConfig.account}
-                </strong>
-              </p>
-            </div>
-          </div>
-
-          {/* Deposit Form */}
-          <form onSubmit={handleDepositSubmit} className="space-y-3">
-            <div>
-              <label className="text-xs font-medium text-slate-300">Amount (ETB)</label>
-              <input
-                type="number"
-                placeholder="e.g. 50, 100, 500"
-                value={depositAmount}
-                onChange={(e) => setDepositAmount(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-                required
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-300">
-                Transaction Reference / Confirmation Code
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. FT2601249821"
-                value={depositRef}
-                onChange={(e) => setDepositRef(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-                required
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={createDepositMutation.isPending}
-              className="w-full rounded-xl bg-blue-600 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/30 hover:bg-blue-500 active:scale-95"
-            >
-              {createDepositMutation.isPending ? "Submitting..." : "Submit Deposit"}
-            </button>
-          </form>
+        <div className="mt-2 flex items-baseline gap-2">
+          <span className="text-3xl font-black tracking-tight text-white">
+            {isLoading ? "..." : balance.toLocaleString()}
+          </span>
+          <span className="text-sm font-bold text-amber-400">{CURRENCY}</span>
         </div>
-      )}
 
-      {/* Tab 2: Withdraw */}
-      {activeTab === "withdraw" && (
-        <form onSubmit={handleWithdrawSubmit} className="space-y-3">
+        {/* Balance Breakdown Strip */}
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-800/80 pt-3 text-xs">
           <div>
-            <label className="text-xs font-medium text-slate-300">Payout Method</label>
-            <select
-              value={selectedProvider}
-              onChange={(e) => setSelectedProvider(e.target.value as PaymentProvider)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-            >
-              {PROVIDERS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <span className="text-[10px] text-slate-400 font-medium">In-Game Hold</span>
+            <p className="font-bold text-slate-300">
+              {lockedBalance.toLocaleString()} {CURRENCY}
+            </p>
           </div>
           <div>
-            <label className="text-xs font-medium text-slate-300">Amount (ETB)</label>
-            <input
-              type="number"
-              placeholder="e.g. 200"
-              value={withdrawAmount}
-              onChange={(e) => setWithdrawAmount(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-              required
-            />
+            <span className="text-[10px] text-slate-400 font-medium">{t("bonusCartelas")}</span>
+            <p className="font-bold text-amber-400">🎁 {bonusCartelas} Free Cards</p>
           </div>
-          <div>
-            <label className="text-xs font-medium text-slate-300">
-              Account / Phone Number
-            </label>
-            <input
-              type="text"
-              placeholder="Your bank account or Telebirr phone"
-              value={withdrawAccount}
-              onChange={(e) => setWithdrawAccount(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-              required
-            />
-          </div>
-          <div>
-            <label className="text-xs font-medium text-slate-300">Account Holder Name</label>
-            <input
-              type="text"
-              placeholder="Full name as on account"
-              value={withdrawName}
-              onChange={(e) => setWithdrawName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-              required
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={createWithdrawalMutation.isPending}
-            className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-600/30 hover:bg-emerald-500 active:scale-95"
+        </div>
+
+        {/* Primary Action Buttons */}
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <Link
+            href="/wallet/deposit"
+            onClick={() => haptics.selection()}
+            className="flex items-center justify-center gap-1.5 rounded-2xl bg-blue-600 py-3 text-xs font-black text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 active:scale-95"
           >
-            {createWithdrawalMutation.isPending ? "Processing..." : "Request Withdrawal"}
-          </button>
-        </form>
-      )}
+            <span>➕</span>
+            <span>{t("deposit")}</span>
+          </Link>
+          <Link
+            href="/wallet/withdraw"
+            onClick={() => haptics.selection()}
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-800/80 py-3 text-xs font-black text-slate-200 transition hover:bg-slate-700 active:scale-95"
+          >
+            <span>⬇️</span>
+            <span>{t("withdraw")}</span>
+          </Link>
+        </div>
+      </div>
 
-      {/* Tab 3: Transactions History */}
-      {activeTab === "history" && (
-        <div className="space-y-2">
-          {transactions.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-500">
-              No transactions yet
-            </div>
-          ) : (
-            transactions.map((tx) => (
+      {/* Sub-Navigation Quick Grid */}
+      <div className="grid grid-cols-3 gap-2">
+        <Link
+          href="/wallet/transactions"
+          onClick={() => haptics.selection()}
+          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-center transition hover:border-slate-700 active:scale-95"
+        >
+          <span className="text-xl">📜</span>
+          <span className="text-[11px] font-bold text-slate-300">Ledger</span>
+        </Link>
+        <Link
+          href="/wallet/deposits"
+          onClick={() => haptics.selection()}
+          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-center transition hover:border-slate-700 active:scale-95"
+        >
+          <span className="text-xl">📥</span>
+          <span className="text-[11px] font-bold text-slate-300">Deposits</span>
+        </Link>
+        <Link
+          href="/wallet/withdrawals"
+          onClick={() => haptics.selection()}
+          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-center transition hover:border-slate-700 active:scale-95"
+        >
+          <span className="text-xl">📤</span>
+          <span className="text-[11px] font-bold text-slate-300">Payouts</span>
+        </Link>
+      </div>
+
+      {/* Recent Activity Preview */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            Recent Activity
+          </h3>
+          <Link
+            href="/wallet/transactions"
+            className="text-[11px] font-bold text-blue-400 hover:text-blue-300"
+          >
+            View All →
+          </Link>
+        </div>
+
+        {transactions.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-500">
+            No transactions yet. Deposit or play to see activity!
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {transactions.slice(0, 4).map((tx) => (
               <div
                 key={tx.id}
-                className="flex items-center justify-between rounded-2xl border border-slate-800/80 bg-slate-900/60 p-3.5 backdrop-blur-md"
+                className="flex items-center justify-between rounded-xl bg-slate-950/50 p-2.5 text-xs"
               >
-                <div>
-                  <p className="text-xs font-bold text-white">{tx.type}</p>
-                  <p className="text-[10px] text-slate-400">
-                    {new Date(tx.createdAt).toLocaleDateString()}
-                  </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-base">
+                    {tx.type === "DEPOSIT"
+                      ? "📥"
+                      : tx.type.startsWith("WITHDRAW")
+                        ? "📤"
+                        : tx.type === "PRIZE_WIN"
+                          ? "🏆"
+                          : "🎮"}
+                  </span>
+                  <div>
+                    <p className="font-bold text-white capitalize">
+                      {tx.type.replace("_", " ").toLowerCase()}
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      {new Date(tx.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
                 </div>
                 <div className="text-right">
                   <p
-                    className={`text-sm font-black ${
-                      tx.amount > 0 ? "text-emerald-400" : "text-slate-300"
+                    className={`font-black ${
+                      tx.type === "DEPOSIT" || tx.type === "PRIZE_WIN"
+                        ? "text-emerald-400"
+                        : "text-slate-300"
                     }`}
                   >
-                    {tx.amount > 0 ? `+${tx.amount}` : tx.amount} ETB
+                    {tx.type === "DEPOSIT" || tx.type === "PRIZE_WIN" ? "+" : "-"}
+                    {tx.amount.toLocaleString()} {CURRENCY}
                   </p>
+                  <span
+                    className={`text-[9px] font-bold uppercase ${
+                      tx.status === "PENDING"
+                        ? "text-amber-400"
+                        : tx.status === "REJECTED"
+                          ? "text-rose-400"
+                          : "text-emerald-400"
+                    }`}
+                  >
+                    {tx.status || "COMPLETED"}
+                  </span>
                 </div>
               </div>
-            ))
-          )}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

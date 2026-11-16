@@ -40,5 +40,19 @@
   "selectCartelasToBuy": "Kaartelaawwan Galmeeffattu Filadhu",
   "buySuccess": "Kaartelaawwan milkaa'inaan galmaa'aniiru!",
   "claimSuccess": "Baga gammaddan! Biingoon keessan mirkanaa'eera!",
-  "claimInvalid": "Waamicha dogoggoraa. Taphi ni itti fufa."
+  "claimInvalid": "Waamicha dogoggoraa. Taphi ni itti fufa.",
+  "leaderboard": "Sadarkaa Taphartootaa",
+  "gameHistory": "Seenaa Taphaa",
+  "myTickets": "Tikeettiiwwan Koo",
+  "submitTicket": "Yaada Ergi",
+  "deposits": "Galiikoo",
+  "withdrawals": "Baasiikoo",
+  "accountBanned": "Herregni Keessan Cufameera",
+  "contactSupport": "Deeggarsa Qunnamaa",
+  "dabberColor": "Halluu Mallattoo",
+  "stats": "Istaatistiksii Taphataa",
+  "gamesPlayed": "Taphawwan Taphawataman",
+  "gamesWon": "Mo'annoowwan",
+  "winRate": "Reeshoo Mo'achuu",
+  "totalWon": "Waliigala Mo'atame"
 }

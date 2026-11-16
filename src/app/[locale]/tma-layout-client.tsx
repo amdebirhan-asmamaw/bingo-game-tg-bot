@@ -11,11 +11,17 @@ import { Button } from "@/components/ui/button";
 import { useLocale } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
+import { AccountBanOverlay } from "@/features/security/components/account-ban-overlay";
+import { SystemBroadcastBanner } from "@/components/shared/system-broadcast-banner";
+import { socketService } from "@/lib/socket/socket-service";
 
 export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
   const { initData, isReady, isMock, user: tgUser, startParam } = useTma();
   const [needsPhoneTicket, setNeedsPhoneTicket] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [banInfo, setBanInfo] = useState<{ isBanned: boolean; reason?: string }>({
+    isBanned: false,
+  });
 
   const currentLocale = useLocale();
   const router = useRouter();
@@ -23,6 +29,34 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
 
   const telegramAuthMutation = useTelegramAuthMutation();
   const { data: currentUser, refetch: refetchUser } = useCurrentUser();
+
+  // Listen to realtime account status changes (e.g. user banned or suspended)
+  useEffect(() => {
+    const unsub = socketService.on(
+      "user:status_changed",
+      (raw: unknown) => {
+        const data = raw as { userId: string; status: string; reason?: string };
+        if (currentUser && data.userId === currentUser.id) {
+          if (data.status === "BLOCKED" || data.status === "BANNED" || data.status === "SUSPENDED") {
+            setBanInfo({ isBanned: true, reason: data.reason });
+          } else {
+            setBanInfo({ isBanned: false });
+          }
+        }
+      }
+    );
+
+    return () => {
+      unsub();
+    };
+  }, [currentUser]);
+
+  // Sync initial user status if already blocked
+  useEffect(() => {
+    if (currentUser?.status === "BLOCKED") {
+      setBanInfo({ isBanned: true, reason: "Account is blocked by administrator." });
+    }
+  }, [currentUser]);
 
   // Deep linking: Handle start_param room joins (e.g. join_<sessionId>)
   useEffect(() => {
@@ -142,8 +176,12 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-slate-950 pb-20 text-white shadow-2xl">
       <Header />
+      <SystemBroadcastBanner />
       <main className="flex-1 px-4 py-4">{children}</main>
       <BottomNav />
+
+      {/* Account Ban Modal Overlay */}
+      <AccountBanOverlay isBanned={banInfo.isBanned} reason={banInfo.reason} />
 
       {needsPhoneTicket && (
         <PhoneLinkModal
