@@ -36,6 +36,15 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: appConfig.name,
   description: "Play real-time multiplayer Bingo directly inside Telegram",
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/icon.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/icon.png", sizes: "512x512", type: "image/png" },
+    ],
+  },
 };
 
 export function generateStaticParams() {

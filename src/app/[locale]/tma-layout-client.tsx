@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import Image from "next/image";
 import { Header } from "@/components/shared/header";
 import { BottomNav } from "@/components/shared/bottom-nav";
 import { useTma } from "@/lib/telegram/tma-provider";
@@ -132,8 +133,15 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
     return (
       <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-background px-6 text-foreground shadow-2xl transition-colors">
         <div className="relative flex flex-col items-center">
-          <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 shadow-xl shadow-amber-500/20">
-            <span className="text-3xl font-black tracking-widest text-white">BINGO</span>
+          <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl bg-surface-raised p-2 shadow-2xl border border-border">
+            <Image
+              src="/app-logo.png"
+              alt="Friends Bingo"
+              width={96}
+              height={96}
+              className="h-full w-full object-contain"
+              priority
+            />
           </div>
           <div className="mt-6 flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-amber-500 animate-ping" />
