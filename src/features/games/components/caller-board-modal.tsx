@@ -9,11 +9,11 @@ interface CallerBoardModalProps {
 }
 
 const RANGES = [
-  { letter: "B", start: 1, end: 15, color: "bg-red-500" },
-  { letter: "I", start: 16, end: 30, color: "bg-sky-500" },
-  { letter: "N", start: 31, end: 45, color: "bg-emerald-500" },
-  { letter: "G", start: 46, end: 60, color: "bg-amber-500" },
-  { letter: "O", start: 61, end: 75, color: "bg-purple-500" },
+  { letter: "B", start: 1, end: 15, color: "bg-[#2196F3]" },
+  { letter: "I", start: 16, end: 30, color: "bg-[#E53935]" },
+  { letter: "N", start: 31, end: 45, color: "bg-[#43A047]" },
+  { letter: "G", start: 46, end: 60, color: "bg-[#8E24AA]" },
+  { letter: "O", start: 61, end: 75, color: "bg-[#FB8C00]" },
 ];
 
 export function CallerBoardModal({
@@ -24,19 +24,19 @@ export function CallerBoardModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-      <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-5 text-white shadow-2xl">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+      <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl">
+        <div className="flex items-center justify-between pb-3 border-b border-border">
           <div>
-            <h3 className="text-base font-black">Caller Board</h3>
-            <p className="text-xs text-slate-400">
+            <h3 className="text-base font-black text-foreground">Caller Board</h3>
+            <p className="text-xs text-muted-foreground">
               {calledNumbersSet.size} of 75 numbers called
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-800 text-slate-400 hover:text-white"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-raised border border-border text-muted-foreground hover:text-foreground"
           >
             ✕
           </button>
@@ -64,8 +64,8 @@ export function CallerBoardModal({
                         key={n}
                         className={`flex h-7 items-center justify-center rounded-lg text-xs font-bold transition-all ${
                           isCalled
-                            ? "bg-amber-400 text-slate-950 font-black shadow-sm shadow-amber-400/30 scale-105"
-                            : "bg-slate-800/80 text-slate-500 border border-slate-700/30"
+                            ? "bg-amber-500 text-slate-950 font-black shadow-sm shadow-amber-500/30 scale-105"
+                            : "bg-surface-raised text-muted-foreground border border-border/40"
                         }`}
                       >
                         {n}

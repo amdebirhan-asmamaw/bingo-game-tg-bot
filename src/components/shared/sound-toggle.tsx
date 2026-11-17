@@ -17,7 +17,7 @@ export function SoundToggle() {
       type="button"
       onClick={toggle}
       title={muted ? "Unmute Sound" : "Mute Sound"}
-      className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-800/80 text-sm text-slate-300 border border-slate-700/60 hover:bg-slate-700 active:scale-90 transition"
+      className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-raised text-sm text-foreground border border-border hover:border-amber-500/50 active:scale-90 transition"
     >
       {muted ? "🔇" : "🔊"}
     </button>

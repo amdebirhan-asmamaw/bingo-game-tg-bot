@@ -19,47 +19,47 @@ export default function DepositsHistoryPage() {
   return (
     <div className="space-y-4 pb-20">
       <div>
-        <h2 className="text-xl font-black text-white">Deposit History</h2>
-        <p className="text-xs text-slate-400">All top-ups and verification statuses</p>
+        <h2 className="text-xl font-black text-foreground">Deposit History</h2>
+        <p className="text-xs text-muted-foreground">All top-ups and verification statuses</p>
       </div>
 
       {isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="h-16 animate-pulse rounded-2xl bg-slate-900 border border-slate-800" />
+            <div key={i} className="h-16 animate-pulse rounded-2xl bg-card border border-border" />
           ))}
         </div>
       ) : deposits.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
+        <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
           <span className="text-3xl mb-2">📥</span>
-          <p className="text-sm font-bold text-slate-300">No Deposits Yet</p>
-          <p className="mt-1 text-xs text-slate-500">Your deposit receipts will appear here.</p>
+          <p className="text-sm font-bold text-foreground">No Deposits Yet</p>
+          <p className="mt-1 text-xs text-muted-foreground">Your deposit receipts will appear here.</p>
         </div>
       ) : (
         <div className="space-y-2">
           {deposits.map((tx) => (
             <div
               key={tx.id}
-              className="flex items-center justify-between rounded-2xl border border-slate-800/80 bg-slate-900/80 p-3.5"
+              className="flex items-center justify-between rounded-2xl border border-border bg-card p-3.5 shadow-sm"
             >
               <div>
-                <p className="font-bold text-sm text-white">{tx.provider || "Telebirr"}</p>
-                <p className="text-[10px] text-slate-400">
+                <p className="font-bold text-sm text-foreground">{tx.provider || "Telebirr"}</p>
+                <p className="text-[10px] text-muted-foreground">
                   Ref: {tx.referenceNumber || "—"} · {new Date(tx.createdAt).toLocaleDateString()}
                 </p>
               </div>
 
               <div className="text-right">
-                <p className="font-black text-emerald-400 text-sm">
+                <p className="font-black text-emerald-600 dark:text-emerald-400 text-sm">
                   +{tx.amount.toLocaleString()} {CURRENCY}
                 </p>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${
                     tx.status === "COMPLETED"
-                      ? "bg-emerald-500/10 text-emerald-400"
+                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
                       : tx.status === "PENDING"
-                        ? "bg-amber-500/10 text-amber-400"
-                        : "bg-rose-500/10 text-rose-400"
+                        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                        : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
                   }`}
                 >
                   {tx.status}

@@ -54,5 +54,11 @@
   "gamesPlayed": "Games Played",
   "gamesWon": "Rounds Won",
   "winRate": "Win Rate",
-  "totalWon": "Total Winnings"
+  "totalWon": "Total Winnings",
+  "loggedOut": "Logged out successfully",
+  "accountDetails": "Account Details",
+  "walletSnapshot": "Wallet Snapshot",
+  "available": "Available",
+  "locked": "In-Game Hold",
+  "security": "Security"
 }

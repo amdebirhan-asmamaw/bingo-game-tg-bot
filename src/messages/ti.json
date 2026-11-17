@@ -54,5 +54,11 @@
   "gamesPlayed": "ዝተጻወትዎም ጸወታታት",
   "gamesWon": "ዝተዓወቱሎም ዙራት",
   "winRate": "መጠን ዓወት",
-  "totalWon": "ድምር ዓወት"
+  "totalWon": "ድምር ዓወት",
+  "loggedOut": "ብዓወት ወጺእኩም",
+  "accountDetails": "ዝርዝር ሕሳብ",
+  "walletSnapshot": "ሕጽር ዝበለ ዋሌት",
+  "available": "ዘሎ ሕሳብ",
+  "locked": "ኣብ ጸወታ ዘሎ",
+  "security": "ድሕንነት"
 }

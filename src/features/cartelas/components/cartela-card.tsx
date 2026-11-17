@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { flattenCartelaMatrix, FREE_CELL_INDEX, evaluateCartelaPatterns } from "../cartela-evaluator";
 import { haptics } from "@/lib/telegram/haptics";
 import { getSelectedDabber, type DabberOption } from "@/lib/theme/dabber-theme";
@@ -12,14 +12,16 @@ interface CartelaCardProps {
   calledNumbersSet?: Set<number>;
   onToggleMark?: (cellIndex: number) => void;
   isInteractive?: boolean;
+  isOneAway?: boolean;
 }
 
+// B-I-N-G-O column tokens matching Flutter AppBranding
 const COLUMN_HEADERS = [
-  { letter: "B", color: "bg-red-500 text-white" },
-  { letter: "I", color: "bg-sky-500 text-white" },
-  { letter: "N", color: "bg-emerald-500 text-white" },
-  { letter: "G", color: "bg-amber-500 text-white" },
-  { letter: "O", color: "bg-purple-500 text-white" },
+  { letter: "B", bg: "bg-[#2196F3]", text: "text-white" },
+  { letter: "I", bg: "bg-[#E53935]", text: "text-white" },
+  { letter: "N", bg: "bg-[#43A047]", text: "text-white" },
+  { letter: "G", bg: "bg-[#8E24AA]", text: "text-white" },
+  { letter: "O", bg: "bg-[#FB8C00]", text: "text-white" },
 ];
 
 export function CartelaCard({
@@ -29,10 +31,20 @@ export function CartelaCard({
   calledNumbersSet = new Set(),
   onToggleMark,
   isInteractive = true,
+  isOneAway = false,
 }: CartelaCardProps) {
   const cells = flattenCartelaMatrix(matrix);
   const evaluation = evaluateCartelaPatterns(markedIndices);
-  const [dabber] = useState<DabberOption>(() => getSelectedDabber());
+  const [dabber, setDabber] = useState<DabberOption>(() => getSelectedDabber());
+
+  // Listen to local dabber change if changed elsewhere
+  useEffect(() => {
+    const handleStorage = () => {
+      setDabber(getSelectedDabber());
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
 
   const handleCellClick = (index: number) => {
     if (!isInteractive || index === FREE_CELL_INDEX) return;
@@ -40,32 +52,40 @@ export function CartelaCard({
     onToggleMark?.(index);
   };
 
+  const isReady = evaluation.hasWinningPattern;
+
   return (
     <div
-      className={`relative w-full max-w-[340px] overflow-hidden rounded-2xl border-2 bg-slate-900/90 p-2.5 shadow-xl backdrop-blur-md transition-all ${
-        evaluation.hasWinningPattern
-          ? "border-amber-400 ring-4 ring-amber-400/40 shadow-amber-500/20"
-          : "border-slate-800 hover:border-slate-700"
+      className={`relative w-full max-w-[340px] overflow-hidden rounded-3xl border-2 p-3 shadow-xl backdrop-blur-md transition-all duration-200 ${
+        isReady
+          ? "border-amber-400 bg-card ring-4 ring-amber-400/50 shadow-amber-500/30 scale-[1.01]"
+          : isOneAway
+          ? "border-red-500/80 bg-card ring-2 ring-red-500/70 shadow-md shadow-red-500/20 animate-pulse"
+          : "border-border bg-card hover:border-amber-500/30"
       }`}
     >
-      {/* Header with Cartela Number and Status */}
+      {/* Top Banner: Card number + Alert Chip */}
       <div className="mb-2 flex items-center justify-between px-1">
-        <span className="rounded-md bg-slate-800 px-2.5 py-0.5 text-xs font-bold tracking-wider text-slate-300">
+        <span className="rounded-xl bg-surface-raised border border-border px-2.5 py-0.5 text-xs font-black tracking-wider text-foreground">
           CARTELA #{cartelaNumber}
         </span>
-        {evaluation.hasWinningPattern && (
-          <span className="flex items-center gap-1 animate-pulse rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+        {isReady ? (
+          <span className="flex items-center gap-1 animate-bounce rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-black text-slate-950 shadow-sm">
             ⭐ BINGO READY!
           </span>
-        )}
+        ) : isOneAway ? (
+          <span className="flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
+            ⚡ 1 TO BINGO
+          </span>
+        ) : null}
       </div>
 
-      {/* Column Headers B-I-N-G-O */}
+      {/* B-I-N-G-O Headers */}
       <div className="grid grid-cols-5 gap-1.5 mb-1.5 text-center">
         {COLUMN_HEADERS.map((h) => (
           <div
             key={h.letter}
-            className={`flex h-7 items-center justify-center rounded-lg text-xs font-black shadow-sm ${h.color}`}
+            className={`flex h-7 items-center justify-center rounded-xl text-xs font-black shadow-sm ${h.bg} ${h.text}`}
           >
             {h.letter}
           </div>
@@ -86,16 +106,16 @@ export function CartelaCard({
               type="button"
               disabled={!isInteractive || isFree}
               onClick={() => handleCellClick(index)}
-              className={`relative flex aspect-square items-center justify-center rounded-xl text-sm font-bold transition-all duration-150 active:scale-95 ${
+              className={`relative flex aspect-square items-center justify-center rounded-2xl text-sm font-bold transition-all duration-150 active:scale-95 ${
                 isFree
-                  ? "bg-amber-500/20 text-amber-400 border border-amber-400/40"
+                  ? "bg-amber-500/20 text-amber-500 border border-amber-400/50 font-black"
                   : isWinningCell
-                  ? "bg-amber-400 text-slate-950 shadow-md shadow-amber-400/50 scale-[1.02]"
+                  ? "bg-amber-400 text-slate-950 font-black shadow-md shadow-amber-400/50 scale-[1.03] ring-2 ring-white"
                   : isMarked
-                  ? `${dabber?.twBg || "bg-blue-600"} text-white shadow-sm shadow-blue-500/30`
+                  ? `${dabber?.twBg || "bg-purple-600"} text-white shadow-sm ring-1 ring-white/40`
                   : isCalled
-                  ? "bg-slate-800 text-amber-300 border border-amber-500/50 animate-pulse"
-                  : "bg-slate-800/80 text-slate-200 hover:bg-slate-700/80 border border-slate-700/40"
+                  ? "bg-surface-raised text-amber-500 border-2 border-amber-400 animate-pulse font-black"
+                  : "bg-surface-raised text-foreground hover:border-amber-500/30 border border-border"
               }`}
             >
               {isFree ? (
@@ -104,7 +124,7 @@ export function CartelaCard({
                 num
               )}
 
-              {/* Small marker dot if called but not yet marked */}
+              {/* Marker dot if called by master but player hasn't marked yet */}
               {!isMarked && isCalled && (
                 <span className="absolute bottom-1 h-1.5 w-1.5 rounded-full bg-amber-400" />
               )}

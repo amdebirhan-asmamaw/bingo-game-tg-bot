@@ -105,26 +105,26 @@ export default function SupportPage() {
     <div className="space-y-4 pb-20">
       {/* Header */}
       <div>
-        <h2 className="text-xl font-black text-white">Support & Help Center</h2>
-        <p className="text-xs text-slate-400">24/7 live assistance and issue resolution</p>
+        <h2 className="text-xl font-black text-foreground">Support & Help Center</h2>
+        <p className="text-xs text-muted-foreground">24/7 live assistance and issue resolution</p>
       </div>
 
       {/* Direct Telegram Support Hero */}
-      <div className="rounded-3xl border border-blue-500/30 bg-gradient-to-br from-blue-900/40 via-slate-900 to-indigo-950/40 p-5 shadow-xl">
+      <div className="rounded-3xl border border-border bg-card p-5 shadow-sm transition-colors">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-2xl shadow-lg shadow-blue-600/30">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-700/15 text-2xl text-purple-700 dark:text-amber-400 border border-border">
             💬
           </div>
           <div>
-            <h3 className="text-sm font-black text-white">Live Telegram Support</h3>
-            <p className="text-xs text-slate-400">Chat with a dedicated human agent</p>
+            <h3 className="text-sm font-black text-foreground">Live Telegram Support</h3>
+            <p className="text-xs text-muted-foreground">Chat with a dedicated human agent</p>
           </div>
         </div>
 
         <button
           type="button"
           onClick={handleOpenTelegramSupport}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 py-3 text-xs font-black text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 active:scale-95"
+          className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-purple-700 dark:bg-amber-500 py-3 text-xs font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95"
         >
           <span>✈️</span>
           <span>OPEN @FriendsBingoSupport</span>
@@ -132,7 +132,7 @@ export default function SupportPage() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex rounded-xl border border-slate-800 bg-slate-900 p-1 text-xs font-bold">
+      <div className="flex rounded-xl border border-border bg-card p-1 text-xs font-bold">
         <button
           type="button"
           onClick={() => {
@@ -141,8 +141,8 @@ export default function SupportPage() {
           }}
           className={`flex-1 rounded-lg py-1.5 transition ${
             activeTab === "help"
-              ? "bg-blue-600 text-white shadow-sm"
-              : "text-slate-400 hover:text-white"
+              ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           Report Issue
@@ -155,8 +155,8 @@ export default function SupportPage() {
           }}
           className={`relative flex-1 rounded-lg py-1.5 transition ${
             activeTab === "feedback"
-              ? "bg-blue-600 text-white shadow-sm"
-              : "text-slate-400 hover:text-white"
+              ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <span>My Tickets</span>
@@ -174,8 +174,8 @@ export default function SupportPage() {
           }}
           className={`flex-1 rounded-lg py-1.5 transition ${
             activeTab === "faq"
-              ? "bg-blue-600 text-white shadow-sm"
-              : "text-slate-400 hover:text-white"
+              ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           FAQ
@@ -185,13 +185,13 @@ export default function SupportPage() {
       {/* Tab 1: Submit Ticket */}
       {activeTab === "help" && (
         <form onSubmit={handleSendFeedback} className="space-y-3">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
+          <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
             <div>
-              <label className="text-xs font-bold text-slate-300">Category</label>
+              <label className="text-xs font-bold text-foreground">Category</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-xs text-white focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-xs text-foreground focus:border-purple-600 focus:outline-none"
               >
                 <option value="DEPOSIT_ISSUE">Deposit Delay / Receipt Verification</option>
                 <option value="WITHDRAWAL_ISSUE">Withdrawal Inquiry</option>
@@ -202,7 +202,7 @@ export default function SupportPage() {
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-300">
+              <label className="text-xs font-bold text-foreground">
                 Transaction ID or Game # (Optional)
               </label>
               <input
@@ -210,18 +210,18 @@ export default function SupportPage() {
                 placeholder="e.g. FT24123... or Game #42"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-300">Detailed Message</label>
+              <label className="text-xs font-bold text-foreground">Detailed Message</label>
               <textarea
                 rows={4}
                 placeholder="Describe what happened..."
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-border bg-surface-raised p-3 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
                 required
               />
             </div>
@@ -230,7 +230,7 @@ export default function SupportPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-2xl bg-blue-600 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 active:scale-95 disabled:opacity-50"
+            className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3.5 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50"
           >
             {isSubmitting ? "SUBMITTING TICKET..." : "SEND SUPPORT TICKET"}
           </button>
@@ -241,10 +241,10 @@ export default function SupportPage() {
       {activeTab === "feedback" && (
         <div className="space-y-3">
           {feedbackThreads.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
+            <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
               <span className="text-3xl mb-2">📬</span>
-              <p className="text-sm font-bold text-slate-300">No Tickets Submitted</p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="text-sm font-bold text-foreground">No Tickets Submitted</p>
+              <p className="mt-1 text-xs text-muted-foreground">
                 Any issues you report will appear here with live admin replies.
               </p>
             </div>
@@ -252,26 +252,26 @@ export default function SupportPage() {
             feedbackThreads.map((item) => (
               <div
                 key={item.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-2 text-xs"
+                className="rounded-2xl border border-border bg-card p-4 space-y-2 text-xs"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-blue-400 capitalize">
+                  <span className="font-bold text-purple-700 dark:text-amber-400 capitalize">
                     {item.category.replace("_", " ").toLowerCase()}
                   </span>
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[10px] text-muted-foreground">
                     {new Date(item.createdAt).toLocaleDateString()}
                   </span>
                 </div>
 
-                <p className="text-slate-200">{item.message}</p>
+                <p className="text-foreground">{item.message}</p>
 
                 {item.adminReply ? (
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 mt-2">
-                    <p className="text-[10px] font-bold text-emerald-400">Staff Reply:</p>
-                    <p className="text-white font-medium mt-0.5">{item.adminReply}</p>
+                    <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Staff Reply:</p>
+                    <p className="text-foreground font-medium mt-0.5">{item.adminReply}</p>
                   </div>
                 ) : (
-                  <span className="inline-block rounded-full bg-slate-800 px-2 py-0.5 text-[9px] font-bold text-slate-400">
+                  <span className="inline-block rounded-full bg-surface-raised border border-border px-2 py-0.5 text-[9px] font-bold text-muted-foreground">
                     ⏳ Awaiting Agent Review
                   </span>
                 )}
@@ -287,13 +287,13 @@ export default function SupportPage() {
           {FAQS.map((faq, idx) => (
             <details
               key={idx}
-              className="group rounded-2xl border border-slate-800 bg-slate-900/80 p-3.5 text-xs [&_summary::-webkit-details-marker]:hidden"
+              className="group rounded-2xl border border-border bg-card p-3.5 text-xs [&_summary::-webkit-details-marker]:hidden"
             >
-              <summary className="flex cursor-pointer items-center justify-between font-bold text-white">
+              <summary className="flex cursor-pointer items-center justify-between font-bold text-foreground">
                 <span>{faq.q}</span>
-                <span className="ml-2 text-slate-400 transition group-open:rotate-180">▼</span>
+                <span className="ml-2 text-muted-foreground transition group-open:rotate-180">▼</span>
               </summary>
-              <p className="mt-2 text-slate-300 leading-relaxed border-t border-slate-800/80 pt-2">
+              <p className="mt-2 text-muted-foreground leading-relaxed border-t border-border/80 pt-2">
                 {faq.a}
               </p>
             </details>

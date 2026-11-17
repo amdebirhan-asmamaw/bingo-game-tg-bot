@@ -100,7 +100,7 @@ export default function ProfilePage() {
   return (
     <div className="space-y-4 pb-24">
       {/* Profile Header */}
-      <div className="flex items-center gap-4 rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 p-5 backdrop-blur-xl">
+      <div className="flex items-center gap-4 rounded-3xl border border-border bg-card p-5 shadow-sm transition-colors">
         <button
           type="button"
           onClick={() => {
@@ -112,23 +112,23 @@ export default function ProfilePage() {
         >
           {activeAvatarPreset ? (
             <div
-              className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr ${activeAvatarPreset.bgGradient} text-3xl shadow-lg shadow-blue-600/30 ring-2 ring-white/20`}
+              className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr ${activeAvatarPreset.bgGradient} text-3xl shadow-lg shadow-purple-900/20 ring-2 ring-white/20`}
             >
               {activeAvatarPreset.emoji}
             </div>
           ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-lg shadow-blue-600/30 ring-2 ring-white/20">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-lg shadow-amber-500/20 ring-2 ring-white/20">
               {user?.fullName?.[0] || tgUser?.first_name?.[0] || "P"}
             </div>
           )}
-          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-800 border border-slate-700 text-[10px] text-white shadow">
+          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-surface-raised border border-border text-[10px] text-foreground shadow">
             ✏️
           </span>
         </button>
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between">
-            <h2 className="truncate text-base font-black text-white">
+            <h2 className="truncate text-base font-black text-foreground">
               {user?.fullName || tgUser?.first_name || "Bingo Player"}
             </h2>
             <button
@@ -137,17 +137,17 @@ export default function ProfilePage() {
                 haptics.selection();
                 setIsEditProfileOpen(true);
               }}
-              className="text-[11px] font-bold text-blue-400 hover:text-blue-300"
+              className="text-[11px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
             >
               Edit Avatar
             </button>
           </div>
-          <p className="truncate text-xs text-slate-400">
+          <p className="truncate text-xs text-muted-foreground">
             {user?.phoneNumber || (tgUser?.username ? `@${tgUser.username}` : "Telegram Player")}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {user?.role && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-400 border border-blue-500/20">
+              <span className="inline-flex items-center gap-1 rounded-full bg-purple-700/10 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:text-amber-400 border border-purple-700/20">
                 {user.role === "ADMIN" ? "👑 Admin" : "🎮 Player"}
               </span>
             )}
@@ -155,8 +155,8 @@ export default function ProfilePage() {
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
                   user.status === "ACTIVE"
-                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                    : "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                    : "bg-rose-500/10 text-rose-500 border-rose-500/20"
                 }`}
               >
                 {user.status === "ACTIVE" ? "✓ Active" : "⚠ Blocked"}
@@ -167,47 +167,47 @@ export default function ProfilePage() {
       </div>
 
       {/* Account Details */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm transition-colors">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3">
           📋 {t("accountDetails") || "Account Details"}
         </h3>
         <div className="space-y-2.5">
-          <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 p-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm">
+          <div className="flex items-center gap-3 rounded-xl bg-surface-raised p-3 border border-border/60">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-card text-sm border border-border">
               👤
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
                 Full Name
               </p>
-              <p className="text-xs font-bold text-white truncate">
+              <p className="text-xs font-bold text-foreground truncate">
                 {isUserLoading ? "..." : user?.fullName || "—"}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 p-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm">
+          <div className="flex items-center gap-3 rounded-xl bg-surface-raised p-3 border border-border/60">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-card text-sm border border-border">
               📱
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
                 Phone Number
               </p>
-              <p className="text-xs font-bold text-white truncate">
+              <p className="text-xs font-bold text-foreground truncate">
                 {isUserLoading ? "..." : user?.phoneNumber || "—"}
               </p>
             </div>
           </div>
           {tgUser?.username && (
-            <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 p-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm">
+            <div className="flex items-center gap-3 rounded-xl bg-surface-raised p-3 border border-border/60">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-card text-sm border border-border">
                 ✈️
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
                   Telegram Username
                 </p>
-                <p className="text-xs font-bold text-blue-400 truncate">
+                <p className="text-xs font-bold text-purple-700 dark:text-amber-400 truncate">
                   @{tgUser.username}
                 </p>
               </div>
@@ -217,44 +217,44 @@ export default function ProfilePage() {
       </div>
 
       {/* Wallet Snapshot */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm transition-colors">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
             💰 {t("walletSnapshot") || "Wallet Snapshot"}
           </h3>
           <Link
             href="/wallet"
-            className="text-[11px] font-bold text-blue-400 hover:text-blue-300"
+            className="text-[11px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
           >
             Open Wallet →
           </Link>
         </div>
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
-            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+          <div className="rounded-2xl border border-border bg-surface-raised p-3">
+            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
               {t("available") || "Available"}
             </span>
-            <p className="mt-1 text-lg font-black text-emerald-400">
-              {balance.toLocaleString()} <span className="text-xs text-slate-400">{CURRENCY}</span>
+            <p className="mt-1 text-lg font-black text-emerald-600 dark:text-emerald-400">
+              {balance.toLocaleString()} <span className="text-xs text-muted-foreground">{CURRENCY}</span>
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
-            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+          <div className="rounded-2xl border border-border bg-surface-raised p-3">
+            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
               {t("locked") || "In-Game Hold"}
             </span>
-            <p className="mt-1 text-lg font-black text-slate-300">
-              {lockedBalance.toLocaleString()} <span className="text-xs text-slate-400">{CURRENCY}</span>
+            <p className="mt-1 text-lg font-black text-foreground">
+              {lockedBalance.toLocaleString()} <span className="text-xs text-muted-foreground">{CURRENCY}</span>
             </p>
           </div>
         </div>
       </div>
 
       {/* Security Section (Change / Set Password) */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3 transition-colors">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
           🔒 {t("security") || "Security"}
         </h3>
-        <p className="text-[11px] text-slate-400">
+        <p className="text-[11px] text-muted-foreground">
           Manage your password and security credentials across devices.
         </p>
 
@@ -265,37 +265,37 @@ export default function ProfilePage() {
             haptics.selection();
             setIsPasswordModalOpen(true);
           }}
-          className="flex w-full items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/60 p-3 text-left transition hover:border-slate-700 active:scale-98"
+          className="flex w-full items-center justify-between rounded-2xl border border-border bg-surface-raised p-3 text-left transition hover:border-amber-500/40 active:scale-98"
         >
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/10 text-base text-blue-400">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-700/10 text-base text-purple-700 dark:text-amber-400">
               🔑
             </span>
             <div>
-              <p className="text-xs font-bold text-white">
+              <p className="text-xs font-bold text-foreground">
                 {user?.hasPassword ? "Change Password" : "Set Account Password"}
               </p>
-              <p className="text-[10px] text-slate-400">
+              <p className="text-[10px] text-muted-foreground">
                 {user?.hasPassword
                   ? "Update your login password"
                   : "Create password with phone OTP"}
               </p>
             </div>
           </div>
-          <span className="text-xs text-slate-400">›</span>
+          <span className="text-xs text-muted-foreground">›</span>
         </button>
 
         {/* Telegram Link Status */}
         {user?.telegramId && (
-          <div className="flex items-center justify-between rounded-xl bg-slate-950/50 p-3">
+          <div className="flex items-center justify-between rounded-xl bg-surface-raised p-3 border border-border">
             <div className="flex items-center gap-2.5">
               <span className="text-base">✈️</span>
               <div>
-                <p className="text-xs font-bold text-white">Telegram Linked</p>
-                <p className="text-[10px] text-slate-400">Connected to your Telegram account</p>
+                <p className="text-xs font-bold text-foreground">Telegram Linked</p>
+                <p className="text-[10px] text-muted-foreground">Connected to your Telegram account</p>
               </div>
             </div>
-            <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
               Connected
             </span>
           </div>
@@ -303,12 +303,12 @@ export default function ProfilePage() {
       </div>
 
       {/* Dabber Customization */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm transition-colors">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
             🎨 {t("dabberColor")}
           </h3>
-          <span className="text-[11px] font-bold text-slate-300">
+          <span className="text-[11px] font-bold text-foreground">
             Active: <span className={selectedDabber.twText}>{selectedDabber.name}</span>
           </span>
         </div>
@@ -322,8 +322,8 @@ export default function ProfilePage() {
                 onClick={() => handleDabberSelect(dabber)}
                 className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition flex-1 ${
                   isSelected
-                    ? `${dabber.twBorder} bg-slate-800 shadow-md ring-2 ring-offset-2 ring-offset-slate-950`
-                    : "border-slate-800 bg-slate-950/40 hover:border-slate-700"
+                    ? `${dabber.twBorder} bg-surface-raised shadow-md ring-2 ring-purple-600 dark:ring-amber-400`
+                    : "border-border bg-surface-raised hover:border-amber-500/40"
                 }`}
               >
                 <div
@@ -331,7 +331,7 @@ export default function ProfilePage() {
                     isSelected ? "scale-110 ring-2 ring-white/60" : "opacity-80"
                   }`}
                 />
-                <span className="text-[10px] font-bold text-slate-300">{dabber.name}</span>
+                <span className="text-[10px] font-bold text-foreground">{dabber.name}</span>
               </button>
             );
           })}
@@ -339,8 +339,8 @@ export default function ProfilePage() {
       </div>
 
       {/* Language Switcher */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm transition-colors">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3">
           🌐 {t("language")}
         </h3>
         <div className="grid grid-cols-2 gap-2">
@@ -360,8 +360,8 @@ export default function ProfilePage() {
                 onClick={() => handleLanguageChange(lang.code)}
                 className={`rounded-2xl border p-2.5 text-xs font-bold transition text-left ${
                   isSelected
-                    ? "border-blue-500 bg-blue-600/10 text-blue-400 ring-2 ring-blue-500/20"
-                    : "border-slate-800 bg-slate-950/40 text-slate-300 hover:border-slate-700"
+                    ? "border-purple-700 bg-purple-700/10 text-purple-900 dark:border-amber-400 dark:bg-amber-400/15 dark:text-amber-400 ring-2 ring-purple-500/30 font-black"
+                    : "border-border bg-surface-raised text-foreground hover:border-border"
                 }`}
               >
                 {lang.name}
@@ -372,22 +372,22 @@ export default function ProfilePage() {
       </div>
 
       {/* Preferences / Audio & Toggles */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3 transition-colors">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
           ⚙️ {t("settings")}
         </h3>
 
         {/* Sound toggle */}
         <div className="flex items-center justify-between py-1">
           <div>
-            <p className="text-xs font-bold text-white">{t("sound")}</p>
-            <p className="text-[10px] text-slate-400">Ball calls, bingo alarms and chimes</p>
+            <p className="text-xs font-bold text-foreground">{t("sound")}</p>
+            <p className="text-[10px] text-muted-foreground">Ball calls, bingo alarms and chimes</p>
           </div>
           <button
             type="button"
             onClick={handleSoundToggle}
             className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
-              soundEnabled ? "bg-blue-600" : "bg-slate-700"
+              soundEnabled ? "bg-purple-700 dark:bg-amber-500" : "bg-surface-muted border border-border"
             }`}
           >
             <span
@@ -399,10 +399,10 @@ export default function ProfilePage() {
         </div>
 
         {/* Auto-Mark status indicator */}
-        <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
+        <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
-            <p className="text-xs font-bold text-white">{t("autoMark")}</p>
-            <p className="text-[10px] text-slate-400">
+            <p className="text-xs font-bold text-foreground">{t("autoMark")}</p>
+            <p className="text-[10px] text-muted-foreground">
               {user?.autoMarkGranted
                 ? "Active on your account"
                 : "Granted by game master or VIP status"}
@@ -411,8 +411,8 @@ export default function ProfilePage() {
           <span
             className={`text-xs font-bold px-2 py-0.5 rounded-full ${
               user?.autoMarkGranted
-                ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                : "bg-slate-800 text-slate-500"
+                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                : "bg-surface-raised text-muted-foreground border border-border"
             }`}
           >
             {user?.autoMarkGranted ? "Enabled" : "Locked"}
@@ -421,48 +421,48 @@ export default function ProfilePage() {
       </div>
 
       {/* Support & Quick Hub */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm transition-colors">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3">
           💬 {t("support") || "Support & History"}
         </h3>
         <div className="space-y-2">
           <Link
             href="/support"
             onClick={() => haptics.selection()}
-            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-blue-500/40 active:scale-98"
+            className="flex items-center gap-3 rounded-2xl border border-border bg-surface-raised p-3 text-left transition hover:border-amber-500/40 active:scale-98"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-xl text-blue-400">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-700/10 text-xl text-purple-700 dark:text-amber-400">
               💬
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">{t("support")}</p>
-              <p className="truncate text-[10px] text-slate-400">Get help & support tickets</p>
+              <p className="truncate text-xs font-bold text-foreground">{t("support")}</p>
+              <p className="truncate text-[10px] text-muted-foreground">Get help & support tickets</p>
             </div>
           </Link>
           <Link
             href="/history"
             onClick={() => haptics.selection()}
-            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-emerald-500/40 active:scale-98"
+            className="flex items-center gap-3 rounded-2xl border border-border bg-surface-raised p-3 text-left transition hover:border-amber-500/40 active:scale-98"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-xl text-emerald-400">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-xl text-emerald-600 dark:text-emerald-400">
               🎟️
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">{t("gameHistory")}</p>
-              <p className="truncate text-[10px] text-slate-400">Past rounds & win records</p>
+              <p className="truncate text-xs font-bold text-foreground">{t("gameHistory")}</p>
+              <p className="truncate text-[10px] text-muted-foreground">Past rounds & win records</p>
             </div>
           </Link>
           <Link
             href="/leaderboard"
             onClick={() => haptics.selection()}
-            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-amber-500/40 active:scale-98"
+            className="flex items-center gap-3 rounded-2xl border border-border bg-surface-raised p-3 text-left transition hover:border-amber-500/40 active:scale-98"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-xl text-amber-400">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-xl text-amber-600 dark:text-amber-400">
               🏆
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">{t("leaderboard")}</p>
-              <p className="truncate text-[10px] text-slate-400">Podium & high ranks</p>
+              <p className="truncate text-xs font-bold text-foreground">{t("leaderboard")}</p>
+              <p className="truncate text-[10px] text-muted-foreground">Podium & high ranks</p>
             </div>
           </Link>
         </div>
@@ -476,7 +476,7 @@ export default function ProfilePage() {
           setIsLogoutConfirmOpen(true);
         }}
         disabled={isLoggingOut}
-        className="w-full rounded-2xl border border-rose-500/40 bg-rose-500/10 py-3.5 text-sm font-black text-rose-400 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
+        className="w-full rounded-2xl border border-rose-500/40 bg-rose-500/10 py-3.5 text-sm font-black text-rose-500 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
       >
         {isLoggingOut ? "Logging out..." : "🚪 Log Out"}
       </button>
@@ -484,11 +484,11 @@ export default function ProfilePage() {
       {/* Logout Confirmation Dialog */}
       {isLogoutConfirmOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in-0">
-          <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-5 shadow-2xl space-y-4">
             <div className="text-center">
               <span className="text-3xl">🚪</span>
-              <h3 className="mt-2 text-base font-black text-white">Log Out Confirmation</h3>
-              <p className="mt-1 text-xs text-slate-400">
+              <h3 className="mt-2 text-base font-black text-foreground">Log Out Confirmation</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
                 Are you sure you want to log out from this session?
               </p>
             </div>
@@ -496,7 +496,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 onClick={() => setIsLogoutConfirmOpen(false)}
-                className="flex-1 rounded-2xl border border-slate-700 bg-slate-800 py-3 text-xs font-bold text-slate-300 hover:bg-slate-700"
+                className="flex-1 rounded-2xl border border-border bg-surface-raised py-3 text-xs font-bold text-muted-foreground hover:bg-surface-raised"
               >
                 Cancel
               </button>

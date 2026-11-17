@@ -31,6 +31,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-foreground-muted: var(--foreground-muted);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
@@ -66,6 +67,12 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 
+  --color-gold: var(--gold);
+  --color-gold-accent: var(--gold-accent);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-muted: var(--surface-muted);
+  --color-stat-pill: var(--stat-pill);
+
   --font-inter: var(--font-inter);
   --font-poppins: var(--font-poppins);
 
@@ -79,106 +86,100 @@
 }
 
 :root {
-  /* Ahununu Deep Green-Cyan Turquoise scale */
-  --brand-50: #eff9f8;
-  --brand-100: #d7f0ec;
-  --brand-200: #b3e1dc;
-  --brand-300: #86c9c3;
-  --brand-400: #5baaa4;
-  --brand-500: #3b8e88;
-  --brand-600: #0b7a6b;
-  --brand-700: #1c6259;
-  --brand-800: #1a4f49;
-  --brand-900: #18413e;
-  --brand-950: #0c2624;
-  /* Yellow-Green (Crayola) */
-  --brand-accent: #aed580;
+  /* Warm Casino Light Theme (AppBranding 1:1) */
+  --background: #E8E2D8;
+  --foreground: #2B0A57;
+  --card: #F3EEE6;
+  --card-foreground: #2B0A57;
+  --popover: #F7F3EC;
+  --popover-foreground: #2B0A57;
+  --primary: #4C1D95;
+  --primary-foreground: #FFFFFF;
+  --secondary: #DDD6CA;
+  --secondary-foreground: #2B0A57;
+  --muted: #D4CCC0;
+  --muted-foreground: #4A4560;
+  --foreground-muted: #4A4560;
+  --accent: #F5C542;
+  --accent-foreground: #2B0A57;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --info: #2196F3;
+  --info-foreground: #FFFFFF;
+  --success: #16A34A;
+  --success-foreground: #FFFFFF;
+  --warning: #FB8C00;
+  --warning-foreground: #FFFFFF;
+  --overlay: rgba(0, 0, 0, 0.6);
+  --border: #C4B08A;
+  --input: #C4B08A;
+  --ring: #D4A937;
+  --gold: #D4A937;
+  --gold-accent: #F5C542;
+  --surface-raised: #F7F3EC;
+  --surface-muted: #DDD6CA;
+  --stat-pill: #DDD6CA;
 
-  --background: oklch(0.98 0 0); /* Off-white #ededed approx */
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: var(--brand-600);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: var(--brand-accent);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.95 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: var(--brand-50);
-  --accent-foreground: var(--brand-800);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --info: var(--brand-600);
-  --info-foreground: oklch(0.985 0 0);
-  --success: var(--brand-accent);
-  --success-foreground: oklch(0.205 0 0);
-  --warning: oklch(0.55 0.14 73.5);
-  --warning-foreground: oklch(0.985 0 0);
-  --overlay: oklch(0 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: var(--brand-500);
-  --chart-1: var(--brand-600);
-  --chart-2: var(--brand-400);
-  --chart-3: var(--brand-accent);
-  --chart-4: var(--warning);
-  --chart-5: var(--brand-800);
-  --radius: 0.625rem;
+  --chart-1: #2196F3;
+  --chart-2: #E53935;
+  --chart-3: #43A047;
+  --chart-4: #8E24AA;
+  --chart-5: #FB8C00;
+  --radius: 0.75rem;
 
-  /* Brand sidebar theme */
-  --sidebar: var(--brand-950);
-  --sidebar-foreground: var(--brand-50);
-  --sidebar-primary: var(--brand-accent);
-  --sidebar-primary-foreground: var(--brand-950);
-  --sidebar-accent: var(--brand-900);
-  --sidebar-accent-foreground: var(--brand-50);
-  --sidebar-border: var(--brand-900);
-  --sidebar-ring: var(--brand-accent);
+  --sidebar: #F3EEE6;
+  --sidebar-foreground: #2B0A57;
+  --sidebar-primary: #4C1D95;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #DDD6CA;
+  --sidebar-accent-foreground: #2B0A57;
+  --sidebar-border: #C4B08A;
+  --sidebar-ring: #D4A937;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: var(--brand-400);
-  --primary-foreground: var(--brand-950);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: var(--brand-950);
-  --accent-foreground: var(--brand-100);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --info: var(--brand-400);
-  --info-foreground: var(--brand-950);
-  --success: oklch(0.72 0.17 155.7);
-  --success-foreground: oklch(0.145 0 0);
-  --warning: oklch(0.8 0.16 85.9);
-  --warning-foreground: oklch(0.205 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: var(--brand-400);
-  --chart-1: var(--brand-400);
-  --chart-2: var(--brand-200);
-  --chart-3: var(--brand-accent);
-  --chart-4: var(--warning);
-  --chart-5: var(--brand-600);
+  /* Casino Dark Theme (AppBranding 1:1) */
+  --background: #0D0A14;
+  --foreground: #F8FAFC;
+  --card: #1A1528;
+  --card-foreground: #F8FAFC;
+  --popover: #1A1528;
+  --popover-foreground: #F8FAFC;
+  --primary: #6D28D9;
+  --primary-foreground: #FFFFFF;
+  --secondary: #251D3A;
+  --secondary-foreground: #F8FAFC;
+  --muted: #1e1930;
+  --muted-foreground: #94A3B8;
+  --foreground-muted: #94A3B8;
+  --accent: #F5C542;
+  --accent-foreground: #0D0A14;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --info: #3B82F6;
+  --info-foreground: #FFFFFF;
+  --success: #22C55E;
+  --success-foreground: #0D0A14;
+  --warning: #F59E0B;
+  --warning-foreground: #0D0A14;
+  --overlay: rgba(0, 0, 0, 0.85);
+  --border: #2D2545;
+  --input: #2D2545;
+  --ring: #F5C542;
+  --gold: #F5C542;
+  --gold-accent: #D4A937;
+  --surface-raised: #251D3A;
+  --surface-muted: #1e1930;
+  --stat-pill: #251D3A;
 
-  /* Brand sidebar theme (dark) */
-  --sidebar: var(--brand-950);
-  --sidebar-foreground: var(--brand-50);
-  --sidebar-primary: var(--brand-accent);
-  --sidebar-primary-foreground: var(--brand-950);
-  --sidebar-accent: var(--brand-900);
-  --sidebar-accent-foreground: var(--brand-50);
-  --sidebar-border: var(--brand-900);
-  --sidebar-ring: var(--brand-accent);
+  --sidebar: #1A1528;
+  --sidebar-foreground: #F8FAFC;
+  --sidebar-primary: #6D28D9;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #251D3A;
+  --sidebar-accent-foreground: #F8FAFC;
+  --sidebar-border: #2D2545;
+  --sidebar-ring: #F5C542;
 }
 
 @layer base {

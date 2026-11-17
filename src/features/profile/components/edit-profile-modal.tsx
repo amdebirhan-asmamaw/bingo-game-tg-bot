@@ -40,18 +40,18 @@ export function EditProfileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in-0">
-      <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in-0">
+      <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl space-y-4">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="flex items-center justify-between border-b border-border pb-3">
           <div className="flex items-center gap-2">
             <span className="text-xl">🎨</span>
-            <h3 className="text-base font-black text-white">Choose Avatar</h3>
+            <h3 className="text-base font-black text-foreground">Choose Avatar</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 text-slate-400 hover:text-white"
+            className="rounded-full p-1 text-muted-foreground hover:text-foreground"
           >
             ✕
           </button>
@@ -65,19 +65,19 @@ export function EditProfileModal({
               return (
                 <div
                   className={`flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr ${
-                    preset?.bgGradient || "from-blue-600 to-indigo-600"
-                  } text-4xl shadow-xl shadow-blue-500/20 ring-4 ring-white/10`}
+                    preset?.bgGradient || "from-purple-800 to-amber-500"
+                  } text-4xl shadow-xl shadow-purple-900/20 ring-4 ring-white/10`}
                 >
                   {preset?.emoji || "👤"}
                 </div>
               );
             })()
           ) : (
-            <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-amber-500 text-3xl font-black text-white shadow-xl shadow-blue-500/20 ring-4 ring-white/10">
+            <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-3xl font-black text-white shadow-xl shadow-purple-900/20 ring-4 ring-white/10">
               {currentFullName?.[0] || "P"}
             </div>
           )}
-          <p className="mt-2 text-xs font-bold text-slate-300">
+          <p className="mt-2 text-xs font-bold text-foreground">
             {selectedAvatarId
               ? AVATAR_PRESETS.find((p) => p.id === selectedAvatarId)?.label
               : "Initials Avatar"}
@@ -92,12 +92,12 @@ export function EditProfileModal({
             onClick={() => handleSelect(null)}
             className={`flex flex-col items-center justify-center aspect-square rounded-2xl border transition ${
               selectedAvatarId === null
-                ? "border-blue-500 bg-blue-600/20 ring-2 ring-blue-500/40"
-                : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                ? "border-purple-600 bg-purple-600/20 ring-2 ring-purple-600/40"
+                : "border-border bg-surface-raised hover:border-amber-500/40"
             }`}
           >
-            <span className="text-xs font-black text-white">{currentFullName?.[0] || "Aa"}</span>
-            <span className="text-[9px] text-slate-400 font-medium mt-0.5">Initials</span>
+            <span className="text-xs font-black text-foreground">{currentFullName?.[0] || "Aa"}</span>
+            <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Initials</span>
           </button>
 
           {AVATAR_PRESETS.map((preset) => {
@@ -109,12 +109,12 @@ export function EditProfileModal({
                 onClick={() => handleSelect(preset.id)}
                 className={`flex flex-col items-center justify-center aspect-square rounded-2xl border transition ${
                   isSelected
-                    ? "border-amber-400 bg-amber-400/20 ring-2 ring-amber-400/50 scale-105"
-                    : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                    ? "border-amber-500 bg-amber-500/20 ring-2 ring-amber-500/50 scale-105"
+                    : "border-border bg-surface-raised hover:border-amber-500/40"
                 }`}
               >
                 <span className="text-xl">{preset.emoji}</span>
-                <span className="text-[9px] text-slate-400 font-medium truncate max-w-[48px] mt-0.5">
+                <span className="text-[9px] text-muted-foreground font-medium truncate max-w-[48px] mt-0.5">
                   {preset.label}
                 </span>
               </button>
@@ -127,14 +127,14 @@ export function EditProfileModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-2xl border border-slate-700 bg-slate-800/80 py-3 text-xs font-bold text-slate-300 transition hover:bg-slate-700"
+            className="flex-1 rounded-2xl border border-border bg-surface-raised py-3 text-xs font-bold text-foreground transition hover:border-amber-500/40"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="flex-1 rounded-2xl bg-blue-600 py-3 text-xs font-black text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 active:scale-95"
+            className="flex-1 rounded-2xl bg-purple-700 dark:bg-amber-500 py-3 text-xs font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95"
           >
             Save Avatar
           </button>

@@ -54,5 +54,11 @@
   "gamesPlayed": "የተጫወቷቸው ጨዋታዎች",
   "gamesWon": "ያሸነፏቸው ዙሮች",
   "winRate": "የማሸነፍ መጠን",
-  "totalWon": "አጠቃላይ ያሸነፉት"
+  "totalWon": "አጠቃላይ ያሸነፉት",
+  "loggedOut": "በተሳካ ሁኔታ ወጥተዋል",
+  "accountDetails": "የመለያ ዝርዝር",
+  "walletSnapshot": "የዋሌት ማጠቃለያ",
+  "available": "ዝግጁ ሒሳብ",
+  "locked": "በጨዋታ የተያዘ",
+  "security": "ደህንነት"
 }

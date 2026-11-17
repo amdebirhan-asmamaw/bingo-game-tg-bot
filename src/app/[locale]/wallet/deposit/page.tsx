@@ -195,12 +195,12 @@ export default function DepositPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-black text-white">Deposit Funds</h2>
-          <p className="text-xs text-slate-400">Instant credit via Telebirr or CBE</p>
+          <h2 className="text-xl font-black text-foreground">Deposit Funds</h2>
+          <p className="text-xs text-muted-foreground">Instant credit via Telebirr or CBE</p>
         </div>
 
         {/* Smart vs Manual Mode Toggle */}
-        <div className="flex rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-xs font-bold">
+        <div className="flex rounded-xl border border-border bg-card p-0.5 text-xs font-bold">
           <button
             type="button"
             onClick={() => {
@@ -209,8 +209,8 @@ export default function DepositPage() {
             }}
             className={`rounded-lg px-3 py-1.5 transition ${
               depositMode === "smart"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
+                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             ⚡ Smart SMS
@@ -223,8 +223,8 @@ export default function DepositPage() {
             }}
             className={`rounded-lg px-3 py-1.5 transition ${
               depositMode === "manual"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
+                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             Manual
@@ -233,28 +233,28 @@ export default function DepositPage() {
       </div>
 
       {/* Merchant Account Card */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg">
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <span className="text-2xl">{activeMerchant.icon}</span>
             <div>
-              <p className="text-xs font-bold text-white">{activeMerchant.name}</p>
-              <p className="text-[10px] text-slate-400">{activeMerchant.holder}</p>
+              <p className="text-xs font-bold text-foreground">{activeMerchant.name}</p>
+              <p className="text-[10px] text-muted-foreground">{activeMerchant.holder}</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={() => handleCopyAccount(activeMerchant.account)}
-            className="flex items-center gap-1 rounded-xl bg-blue-600/20 border border-blue-500/40 px-3 py-1.5 text-xs font-bold text-blue-400 hover:bg-blue-600/30"
+            className="flex items-center gap-1 rounded-xl bg-purple-700/10 border border-purple-700/20 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
           >
             <span>📋</span>
             <span>Copy Account</span>
           </button>
         </div>
 
-        <div className="rounded-xl bg-slate-950 p-2.5 text-center">
-          <span className="text-lg font-mono font-black text-amber-400 tracking-wider">
+        <div className="rounded-xl bg-surface-raised border border-border p-2.5 text-center">
+          <span className="text-lg font-mono font-black text-amber-600 dark:text-amber-400 tracking-wider">
             {activeMerchant.account}
           </span>
         </div>
@@ -263,15 +263,15 @@ export default function DepositPage() {
       {depositMode === "smart" ? (
         /* SMART SMS PARSER SECTION */
         <form onSubmit={handleSmartSubmit} className="space-y-3">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
+          <div className="rounded-2xl border border-border bg-card p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-300">
+              <label className="text-xs font-bold text-foreground">
                 Paste SMS Confirmation Receipt
               </label>
               <button
                 type="button"
                 onClick={handlePasteClipboard}
-                className="text-[11px] font-bold text-blue-400 hover:text-blue-300"
+                className="text-[11px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
               >
                 📋 Paste from Clipboard
               </button>
@@ -282,17 +282,17 @@ export default function DepositPage() {
               value={smsText}
               onChange={(e) => handleSmsChange(e.target.value)}
               placeholder="e.g. You have transferred 100 ETB to Friends Bingo. Txn ID: CC12345678..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-800 p-3 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+              className="w-full rounded-xl border border-border bg-surface-raised p-3 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
             />
 
             {/* Extracted Details Box */}
             {parsedTxId && (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs">
-                <span className="font-bold text-emerald-400">✓ Detected Receipt</span>
-                <div className="mt-1 flex items-center justify-between text-slate-200">
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">✓ Detected Receipt</span>
+                <div className="mt-1 flex items-center justify-between text-foreground">
                   <span>Tx ID: <strong>{parsedTxId}</strong></span>
                   {parsedAmount && (
-                    <span className="font-bold text-amber-400">
+                    <span className="font-bold text-amber-600 dark:text-amber-400">
                       {parsedAmount.toLocaleString()} {CURRENCY}
                     </span>
                   )}
@@ -304,7 +304,7 @@ export default function DepositPage() {
           <button
             type="submit"
             disabled={createDepositMutation.isPending || !parsedTxId}
-            className="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-600/30 transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+            className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3.5 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50"
           >
             {createDepositMutation.isPending ? "VERIFYING..." : "⚡ VERIFY & CREDIT INSTANTLY"}
           </button>
@@ -312,9 +312,9 @@ export default function DepositPage() {
       ) : (
         /* MANUAL TRANSFER FORM */
         <form onSubmit={handleManualSubmit} className="space-y-3">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
+          <div className="rounded-2xl border border-border bg-card p-4 space-y-3 shadow-sm">
             <div>
-              <label className="text-xs font-bold text-slate-300">Amount ({CURRENCY})</label>
+              <label className="text-xs font-bold text-foreground">Amount ({CURRENCY})</label>
               <input
                 type="number"
                 min="10"
@@ -322,19 +322,19 @@ export default function DepositPage() {
                 placeholder="100"
                 value={manualAmount}
                 onChange={(e) => setManualAmount(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
                 required
               />
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-300">Transaction Reference ID</label>
+              <label className="text-xs font-bold text-foreground">Transaction Reference ID</label>
               <input
                 type="text"
                 placeholder="e.g. FT24123ABCDE or CC891234"
                 value={manualRef}
                 onChange={(e) => setManualRef(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
                 required
               />
             </div>
@@ -343,7 +343,7 @@ export default function DepositPage() {
           <button
             type="submit"
             disabled={createDepositMutation.isPending}
-            className="w-full rounded-2xl bg-blue-600 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 active:scale-95 disabled:opacity-50"
+            className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3.5 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50"
           >
             {createDepositMutation.isPending ? "SUBMITTING..." : "CONFIRM DEPOSIT"}
           </button>
@@ -351,9 +351,9 @@ export default function DepositPage() {
       )}
 
       {/* Step-by-Step Instructions Accordion */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-        <h4 className="text-xs font-bold text-slate-300 mb-2">How to Deposit:</h4>
-        <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-400">
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors">
+        <h4 className="text-xs font-bold text-foreground mb-2">How to Deposit:</h4>
+        <ol className="list-decimal pl-4 space-y-1 text-[11px] text-muted-foreground">
           {activeMerchant.guide.map((step, idx) => (
             <li key={idx}>{step}</li>
           ))}

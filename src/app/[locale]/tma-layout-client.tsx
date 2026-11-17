@@ -130,18 +130,18 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
 
   if (isAuthenticating) {
     return (
-      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-slate-950 px-6 text-white shadow-2xl">
+      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-background px-6 text-foreground shadow-2xl transition-colors">
         <div className="relative flex flex-col items-center">
-          <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-amber-500 shadow-xl shadow-blue-500/20">
+          <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 shadow-xl shadow-amber-500/20">
             <span className="text-3xl font-black tracking-widest text-white">BINGO</span>
           </div>
           <div className="mt-6 flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping" />
-            <span className="text-sm font-semibold tracking-wide text-slate-300">
+            <span className="h-2 w-2 rounded-full bg-amber-500 animate-ping" />
+            <span className="text-sm font-semibold tracking-wide text-foreground">
               Connecting to Friends Bingo...
             </span>
           </div>
-          <p className="mt-2 text-center text-xs text-slate-500">
+          <p className="mt-2 text-center text-xs text-muted-foreground">
             Secure Telegram Session Verification
           </p>
         </div>
@@ -151,18 +151,18 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
 
   if (authError && !tokenStorage.getAccessToken() && !currentUser) {
     return (
-      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-slate-950 p-6 text-white shadow-2xl">
+      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-background p-6 text-foreground shadow-2xl transition-colors">
         <div className="w-full max-w-xs text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/10 text-2xl text-rose-400">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/10 text-2xl text-rose-500">
             ⚠️
           </div>
-          <h2 className="text-base font-bold text-white">Authentication Failed</h2>
-          <p className="mt-2 text-xs text-slate-400">{authError}</p>
+          <h2 className="text-base font-bold text-foreground">Authentication Failed</h2>
+          <p className="mt-2 text-xs text-muted-foreground">{authError}</p>
 
           <Button
             onClick={handleRetry}
             disabled={telegramAuthMutation.isPending}
-            className="mt-6 w-full rounded-xl bg-blue-600 font-semibold text-white hover:bg-blue-500"
+            className="mt-6 w-full rounded-xl bg-purple-700 font-semibold text-white hover:bg-purple-600"
           >
             {telegramAuthMutation.isPending ? "Connecting..." : "Retry Connection"}
           </Button>
@@ -172,7 +172,7 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={handleDevBypass}
-              className="mt-3 w-full rounded-xl border border-dashed border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+              className="mt-3 w-full rounded-xl border border-dashed border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20"
             >
               🛠️ Dev Mode: Enter with Mock User
             </button>
@@ -183,7 +183,7 @@ export function TmaLayoutClient({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-slate-950 pb-20 text-white shadow-2xl">
+    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-background pb-20 text-foreground shadow-2xl transition-colors duration-200">
       <Header />
       <SystemBroadcastBanner />
       <main className="flex-1 px-4 py-4">{children}</main>

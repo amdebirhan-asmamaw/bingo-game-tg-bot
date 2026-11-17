@@ -4,5 +4,6 @@ export * from "./games.queries";
 export * from "./components/game-lobby-card";
 export * from "./components/called-ball-strip";
 export * from "./components/caller-board-modal";
+export * from "./components/collapsible-live-header";
 export * from "./components/winner-dialog";
 export * from "./components/live-arena-view";

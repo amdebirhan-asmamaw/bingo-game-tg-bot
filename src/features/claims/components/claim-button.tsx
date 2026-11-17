@@ -73,7 +73,7 @@ export function ClaimButton({
       className={`relative w-full overflow-hidden rounded-2xl py-3.5 text-base font-black tracking-wider shadow-xl transition-all duration-200 active:scale-95 ${
         isEligible
           ? "animate-bounce bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-slate-950 shadow-amber-500/50 hover:brightness-110 ring-4 ring-amber-400/50"
-          : "bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700/50"
+          : "bg-surface-muted text-muted-foreground cursor-not-allowed border border-border"
       }`}
     >
       <span className="flex items-center justify-center gap-2">

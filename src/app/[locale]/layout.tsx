@@ -61,12 +61,12 @@ export default async function LocaleLayout({
     <html
       lang={locale}
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${notoSansEthiopic.variable} h-full dark antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${notoSansEthiopic.variable} h-full antialiased`}
     >
       <head>
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
       </head>
-      <body className="flex min-h-full flex-col bg-slate-950 text-white antialiased selection:bg-blue-600 selection:text-white">
+      <body className="flex min-h-full flex-col bg-background text-foreground transition-colors duration-200 antialiased selection:bg-purple-600 selection:text-white">
         <NextIntlClientProvider messages={messages} locale={locale}>
           <AppProviders>
             <TmaLayoutClient>{children}</TmaLayoutClient>

@@ -47,7 +47,7 @@ export function LanguageSwitcher() {
           haptics.selection();
           setOpen((prev) => !prev);
         }}
-        className="flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900 px-2.5 py-1 text-xs font-bold text-slate-200 shadow-sm transition hover:border-slate-600 hover:text-white"
+        className="flex items-center gap-1 rounded-full border border-border bg-surface-raised px-2.5 py-1 text-xs font-bold text-foreground shadow-sm transition hover:border-amber-500/50"
         aria-label="Change language"
       >
         <span>{active.flag}</span>
@@ -55,7 +55,7 @@ export function LanguageSwitcher() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1.5 w-36 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/95 py-1 shadow-xl backdrop-blur-md z-50 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute right-0 top-full mt-1.5 w-36 overflow-hidden rounded-xl border border-border bg-card/95 py-1 shadow-xl backdrop-blur-md z-50 animate-in fade-in zoom-in-95 duration-100">
           {LOCALES.map((loc) => {
             const isSelected = currentLocale === loc.code;
             return (
@@ -65,8 +65,8 @@ export function LanguageSwitcher() {
                 onClick={() => switchLocale(loc.code)}
                 className={`flex w-full items-center justify-between px-3 py-1.5 text-xs font-medium transition ${
                   isSelected
-                    ? "bg-blue-600/20 text-blue-400 font-bold"
-                    : "text-slate-300 hover:bg-slate-800/60 hover:text-white"
+                    ? "bg-purple-700/15 text-purple-700 dark:text-amber-400 font-bold"
+                    : "text-foreground hover:bg-surface-raised"
                 }`}
               >
                 <div className="flex items-center gap-2">

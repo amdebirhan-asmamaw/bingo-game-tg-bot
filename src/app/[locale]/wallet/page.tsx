@@ -19,33 +19,33 @@ export default function WalletOverviewPage() {
   return (
     <div className="space-y-4 pb-20">
       {/* Wallet Balance Hero Card */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 p-5 shadow-2xl backdrop-blur-xl">
-        <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+      <div className="relative overflow-hidden rounded-3xl border border-border bg-card p-5 shadow-sm transition-colors">
+        <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
           <span>{t("balance")}</span>
-          <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
             Verified Payouts
           </span>
         </div>
 
         <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-3xl font-black tracking-tight text-white">
+          <span className="text-3xl font-black tracking-tight text-foreground">
             {isLoading ? "..." : balance.toLocaleString()}
           </span>
-          <span className="text-sm font-bold text-amber-400">{CURRENCY}</span>
+          <span className="text-sm font-bold text-amber-600 dark:text-amber-400">{CURRENCY}</span>
         </div>
 
         {/* Balance Breakdown Strip */}
-        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-800/80 pt-3 text-xs">
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border/80 pt-3 text-xs">
           <div>
-            <span className="text-[10px] text-slate-400 font-medium">In-Game Hold</span>
-            <p className="font-bold text-slate-300">
+            <span className="text-[10px] text-muted-foreground font-medium">In-Game Hold</span>
+            <p className="font-bold text-foreground">
               {lockedBalance.toLocaleString()} {CURRENCY}
             </p>
           </div>
           <div>
-            <span className="text-[10px] text-slate-400 font-medium">{t("bonusCartelas")}</span>
-            <p className="font-bold text-amber-400">🎁 {bonusCartelas} Free Cards</p>
+            <span className="text-[10px] text-muted-foreground font-medium">{t("bonusCartelas")}</span>
+            <p className="font-bold text-amber-600 dark:text-amber-400">🎁 {bonusCartelas} Free Cards</p>
           </div>
         </div>
 
@@ -54,7 +54,7 @@ export default function WalletOverviewPage() {
           <Link
             href="/wallet/deposit"
             onClick={() => haptics.selection()}
-            className="flex items-center justify-center gap-1.5 rounded-2xl bg-blue-600 py-3 text-xs font-black text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 active:scale-95"
+            className="flex items-center justify-center gap-1.5 rounded-2xl bg-purple-700 dark:bg-amber-500 py-3 text-xs font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95"
           >
             <span>➕</span>
             <span>{t("deposit")}</span>
@@ -62,7 +62,7 @@ export default function WalletOverviewPage() {
           <Link
             href="/wallet/withdraw"
             onClick={() => haptics.selection()}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-800/80 py-3 text-xs font-black text-slate-200 transition hover:bg-slate-700 active:scale-95"
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-raised py-3 text-xs font-black text-foreground transition hover:border-amber-500/40 active:scale-95"
           >
             <span>⬇️</span>
             <span>{t("withdraw")}</span>
@@ -75,45 +75,45 @@ export default function WalletOverviewPage() {
         <Link
           href="/wallet/transactions"
           onClick={() => haptics.selection()}
-          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-center transition hover:border-slate-700 active:scale-95"
+          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-card p-3 text-center transition hover:border-amber-500/40 active:scale-95"
         >
           <span className="text-xl">📜</span>
-          <span className="text-[11px] font-bold text-slate-300">Ledger</span>
+          <span className="text-[11px] font-bold text-foreground">Ledger</span>
         </Link>
         <Link
           href="/wallet/deposits"
           onClick={() => haptics.selection()}
-          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-center transition hover:border-slate-700 active:scale-95"
+          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-card p-3 text-center transition hover:border-amber-500/40 active:scale-95"
         >
           <span className="text-xl">📥</span>
-          <span className="text-[11px] font-bold text-slate-300">Deposits</span>
+          <span className="text-[11px] font-bold text-foreground">Deposits</span>
         </Link>
         <Link
           href="/wallet/withdrawals"
           onClick={() => haptics.selection()}
-          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-center transition hover:border-slate-700 active:scale-95"
+          className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-card p-3 text-center transition hover:border-amber-500/40 active:scale-95"
         >
           <span className="text-xl">📤</span>
-          <span className="text-[11px] font-bold text-slate-300">Payouts</span>
+          <span className="text-[11px] font-bold text-foreground">Payouts</span>
         </Link>
       </div>
 
       {/* Recent Activity Preview */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
             Recent Activity
           </h3>
           <Link
             href="/wallet/transactions"
-            className="text-[11px] font-bold text-blue-400 hover:text-blue-300"
+            className="text-[11px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
           >
             View All →
           </Link>
         </div>
 
         {transactions.length === 0 ? (
-          <div className="py-6 text-center text-xs text-slate-500">
+          <div className="py-6 text-center text-xs text-muted-foreground">
             No transactions yet. Deposit or play to see activity!
           </div>
         ) : (
@@ -121,7 +121,7 @@ export default function WalletOverviewPage() {
             {transactions.slice(0, 4).map((tx) => (
               <div
                 key={tx.id}
-                className="flex items-center justify-between rounded-xl bg-slate-950/50 p-2.5 text-xs"
+                className="flex items-center justify-between rounded-xl bg-surface-raised p-2.5 text-xs border border-border/50"
               >
                 <div className="flex items-center gap-2">
                   <span className="text-base">
@@ -134,10 +134,10 @@ export default function WalletOverviewPage() {
                           : "🎮"}
                   </span>
                   <div>
-                    <p className="font-bold text-white capitalize">
+                    <p className="font-bold text-foreground capitalize">
                       {tx.type.replace("_", " ").toLowerCase()}
                     </p>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-[10px] text-muted-foreground">
                       {new Date(tx.createdAt).toLocaleDateString()}
                     </p>
                   </div>
@@ -146,8 +146,8 @@ export default function WalletOverviewPage() {
                   <p
                     className={`font-black ${
                       tx.type === "DEPOSIT" || tx.type === "PRIZE_WIN"
-                        ? "text-emerald-400"
-                        : "text-slate-300"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-foreground"
                     }`}
                   >
                     {tx.type === "DEPOSIT" || tx.type === "PRIZE_WIN" ? "+" : "-"}
@@ -156,10 +156,10 @@ export default function WalletOverviewPage() {
                   <span
                     className={`text-[9px] font-bold uppercase ${
                       tx.status === "PENDING"
-                        ? "text-amber-400"
+                        ? "text-amber-600 dark:text-amber-400"
                         : tx.status === "REJECTED"
-                          ? "text-rose-400"
-                          : "text-emerald-400"
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-emerald-600 dark:text-emerald-400"
                     }`}
                   >
                     {tx.status || "COMPLETED"}
