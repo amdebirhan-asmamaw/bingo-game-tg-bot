@@ -57,3 +57,33 @@ export function useCompleteTelegramAuthMutation() {
     },
   });
 }
+
+export function useChangePasswordMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ currentPassword, newPassword }: { currentPassword: string; newPassword: string }) =>
+      authApi.changePassword(currentPassword, newPassword),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
+    },
+  });
+}
+
+export function useRequestSetPasswordOtpMutation() {
+  return useMutation({
+    mutationFn: () => authApi.requestSetPasswordOtp(),
+  });
+}
+
+export function useSetPasswordMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ otp, newPassword }: { otp: string; newPassword: string }) =>
+      authApi.setPassword(otp, newPassword),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
+    },
+  });
+}

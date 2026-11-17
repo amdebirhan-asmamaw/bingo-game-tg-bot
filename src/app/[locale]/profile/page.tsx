@@ -1,10 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useRouter, usePathname, Link } from "@/i18n/navigation";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { useCurrentUser } from "@/features/auth";
+import { useCurrentUser, authApi } from "@/features/auth";
+import { SecurityPasswordModal } from "@/features/auth";
+import { useWalletQuery } from "@/features/wallet";
+import {
+  EditProfileModal,
+  getSavedAvatarId,
+  AVATAR_PRESETS,
+} from "@/features/profile";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
 import {
@@ -14,18 +21,35 @@ import {
   type DabberOption,
 } from "@/lib/theme/dabber-theme";
 import { toast } from "sonner";
+import { CURRENCY } from "@/lib/utils/money.util";
+import { useQueryClient } from "@tanstack/react-query";
 
 export default function ProfilePage() {
   const t = useTranslations();
   const currentLocale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
+  const queryClient = useQueryClient();
 
   const { user: tgUser } = useTma();
-  const { data: user } = useCurrentUser();
+  const { data: user, isLoading: isUserLoading } = useCurrentUser();
+  const { data: wallet } = useWalletQuery();
 
   const [soundEnabled, setSoundEnabled] = useState(() => !soundEffects.getMuted());
   const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(() => getSelectedDabber());
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
+
+  // Modals
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [avatarId, setAvatarId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user?.id) {
+      setAvatarId(getSavedAvatarId(user.id));
+    }
+  }, [user?.id]);
 
   const handleSoundToggle = () => {
     const next = !soundEnabled;
@@ -47,134 +71,235 @@ export default function ProfilePage() {
     router.replace(pathname, { locale: newLocale });
   };
 
-  // Mock / default stats when historical aggregate isn't returned directly on user
-  const gamesPlayed = 14;
-  const gamesWon = 3;
-  const winRate = Math.round((gamesWon / gamesPlayed) * 100);
-  const totalWonEtb = 450;
+  const handleConfirmLogout = () => {
+    setIsLoggingOut(true);
+    setIsLogoutConfirmOpen(false);
+    haptics.notification("warning");
+    authApi.logout();
+    queryClient.clear();
+    toast.success(t("loggedOut") || "Logged out successfully");
+
+    setTimeout(() => {
+      try {
+        const webApp = (window as unknown as { Telegram?: { WebApp?: { close?: () => void } } })
+          ?.Telegram?.WebApp;
+        if (webApp?.close) {
+          webApp.close();
+        }
+      } catch {
+        router.replace("/play");
+      }
+      setIsLoggingOut(false);
+    }, 500);
+  };
+
+  const balance = wallet?.balance ?? 0;
+  const lockedBalance = wallet?.lockedBalance ?? 0;
+  const activeAvatarPreset = avatarId ? AVATAR_PRESETS.find((p) => p.id === avatarId) : null;
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="space-y-4 pb-24">
       {/* Profile Header */}
-      <div className="flex items-center gap-4 rounded-3xl border border-slate-800 bg-slate-900/80 p-5 backdrop-blur-xl">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-lg shadow-blue-600/30">
-          {tgUser?.first_name?.[0] || user?.fullName?.[0] || "P"}
-        </div>
+      <div className="flex items-center gap-4 rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 p-5 backdrop-blur-xl">
+        <button
+          type="button"
+          onClick={() => {
+            haptics.selection();
+            setIsEditProfileOpen(true);
+          }}
+          className="relative group transition-transform active:scale-95"
+          title="Change Avatar"
+        >
+          {activeAvatarPreset ? (
+            <div
+              className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr ${activeAvatarPreset.bgGradient} text-3xl shadow-lg shadow-blue-600/30 ring-2 ring-white/20`}
+            >
+              {activeAvatarPreset.emoji}
+            </div>
+          ) : (
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-lg shadow-blue-600/30 ring-2 ring-white/20">
+              {user?.fullName?.[0] || tgUser?.first_name?.[0] || "P"}
+            </div>
+          )}
+          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-800 border border-slate-700 text-[10px] text-white shadow">
+            ✏️
+          </span>
+        </button>
+
         <div className="flex-1 min-w-0">
-          <h2 className="truncate text-base font-black text-white">
-            {tgUser?.first_name || user?.fullName || "Bingo Player"}
-          </h2>
+          <div className="flex items-center justify-between">
+            <h2 className="truncate text-base font-black text-white">
+              {user?.fullName || tgUser?.first_name || "Bingo Player"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setIsEditProfileOpen(true);
+              }}
+              className="text-[11px] font-bold text-blue-400 hover:text-blue-300"
+            >
+              Edit Avatar
+            </button>
+          </div>
           <p className="truncate text-xs text-slate-400">
-            {tgUser?.username ? `@${tgUser.username}` : user?.phoneNumber || "Telegram Player"}
+            {user?.phoneNumber || (tgUser?.username ? `@${tgUser.username}` : "Telegram Player")}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/20">
-              ✓ Verified
-            </span>
-            {user?.role === "ADMIN" && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-400 border border-amber-500/20">
-                👑 VIP
+            {user?.role && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-400 border border-blue-500/20">
+                {user.role === "ADMIN" ? "👑 Admin" : "🎮 Player"}
+              </span>
+            )}
+            {user?.status && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                  user.status === "ACTIVE"
+                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                    : "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                }`}
+              >
+                {user.status === "ACTIVE" ? "✓ Active" : "⚠ Blocked"}
               </span>
             )}
           </div>
         </div>
       </div>
 
-      {/* Activity & Stats Grid */}
+      {/* Account Details */}
       <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-          📊 {t("stats")}
+          📋 {t("accountDetails") || "Account Details"}
         </h3>
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 p-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm">
+              👤
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                Full Name
+              </p>
+              <p className="text-xs font-bold text-white truncate">
+                {isUserLoading ? "..." : user?.fullName || "—"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 p-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm">
+              📱
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                Phone Number
+              </p>
+              <p className="text-xs font-bold text-white truncate">
+                {isUserLoading ? "..." : user?.phoneNumber || "—"}
+              </p>
+            </div>
+          </div>
+          {tgUser?.username && (
+            <div className="flex items-center gap-3 rounded-xl bg-slate-950/50 p-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm">
+                ✈️
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                  Telegram Username
+                </p>
+                <p className="text-xs font-bold text-blue-400 truncate">
+                  @{tgUser.username}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Wallet Snapshot */}
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            💰 {t("walletSnapshot") || "Wallet Snapshot"}
+          </h3>
+          <Link
+            href="/wallet"
+            className="text-[11px] font-bold text-blue-400 hover:text-blue-300"
+          >
+            Open Wallet →
+          </Link>
+        </div>
         <div className="grid grid-cols-2 gap-2.5">
           <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
             <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
-              {t("gamesPlayed")}
+              {t("available") || "Available"}
             </span>
-            <p className="mt-1 text-xl font-black text-white">{gamesPlayed}</p>
+            <p className="mt-1 text-lg font-black text-emerald-400">
+              {balance.toLocaleString()} <span className="text-xs text-slate-400">{CURRENCY}</span>
+            </p>
           </div>
-          <div className="rounded-2xl border border-emerald-900/40 bg-emerald-950/20 p-3">
-            <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wide">
-              {t("gamesWon")}
+          <div className="rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
+            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+              {t("locked") || "In-Game Hold"}
             </span>
-            <p className="mt-1 text-xl font-black text-emerald-400">{gamesWon}</p>
-          </div>
-          <div className="rounded-2xl border border-amber-900/40 bg-amber-950/20 p-3">
-            <span className="text-[10px] font-semibold text-amber-400 uppercase tracking-wide">
-              {t("winRate")}
-            </span>
-            <p className="mt-1 text-xl font-black text-amber-400">{winRate}%</p>
-          </div>
-          <div className="rounded-2xl border border-blue-900/40 bg-blue-950/20 p-3">
-            <span className="text-[10px] font-semibold text-blue-400 uppercase tracking-wide">
-              {t("totalWon")}
-            </span>
-            <p className="mt-1 text-xl font-black text-blue-400">{totalWonEtb} ETB</p>
+            <p className="mt-1 text-lg font-black text-slate-300">
+              {lockedBalance.toLocaleString()} <span className="text-xs text-slate-400">{CURRENCY}</span>
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Hub Navigation Links */}
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-          ⚡ Quick Hub
+      {/* Security Section (Change / Set Password) */}
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          🔒 {t("security") || "Security"}
         </h3>
-        <div className="grid grid-cols-2 gap-2.5">
-          <Link
-            href="/leaderboard"
-            onClick={() => haptics.selection()}
-            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-amber-500/40 active:scale-98"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-xl text-amber-400">
-              🏆
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">{t("leaderboard")}</p>
-              <p className="truncate text-[10px] text-slate-400">Podium & ranks</p>
-            </div>
-          </Link>
+        <p className="text-[11px] text-slate-400">
+          Manage your password and security credentials across devices.
+        </p>
 
-          <Link
-            href="/history"
-            onClick={() => haptics.selection()}
-            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-blue-500/40 active:scale-98"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-xl text-blue-400">
-              🎟️
+        {/* Change Password Button */}
+        <button
+          type="button"
+          onClick={() => {
+            haptics.selection();
+            setIsPasswordModalOpen(true);
+          }}
+          className="flex w-full items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/60 p-3 text-left transition hover:border-slate-700 active:scale-98"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/10 text-base text-blue-400">
+              🔑
             </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">{t("gameHistory")}</p>
-              <p className="truncate text-[10px] text-slate-400">Past rounds</p>
+            <div>
+              <p className="text-xs font-bold text-white">
+                {user?.hasPassword ? "Change Password" : "Set Account Password"}
+              </p>
+              <p className="text-[10px] text-slate-400">
+                {user?.hasPassword
+                  ? "Update your login password"
+                  : "Create password with phone OTP"}
+              </p>
             </div>
-          </Link>
+          </div>
+          <span className="text-xs text-slate-400">›</span>
+        </button>
 
-          <Link
-            href="/support"
-            onClick={() => haptics.selection()}
-            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-emerald-500/40 active:scale-98"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-xl text-emerald-400">
-              💬
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">{t("support")}</p>
-              <p className="truncate text-[10px] text-slate-400">Tickets & Telegram</p>
+        {/* Telegram Link Status */}
+        {user?.telegramId && (
+          <div className="flex items-center justify-between rounded-xl bg-slate-950/50 p-3">
+            <div className="flex items-center gap-2.5">
+              <span className="text-base">✈️</span>
+              <div>
+                <p className="text-xs font-bold text-white">Telegram Linked</p>
+                <p className="text-[10px] text-slate-400">Connected to your Telegram account</p>
+              </div>
             </div>
-          </Link>
-
-          <Link
-            href="/wallet/transactions"
-            onClick={() => haptics.selection()}
-            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-purple-500/40 active:scale-98"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-500/10 text-xl text-purple-400">
-              📜
+            <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+              Connected
             </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-white">{t("transactions")}</p>
-              <p className="truncate text-[10px] text-slate-400">Full ledger</p>
-            </div>
-          </Link>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Dabber Customization */}
@@ -294,6 +419,117 @@ export default function ProfilePage() {
           </span>
         </div>
       </div>
+
+      {/* Support & Quick Hub */}
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+          💬 {t("support") || "Support & History"}
+        </h3>
+        <div className="space-y-2">
+          <Link
+            href="/support"
+            onClick={() => haptics.selection()}
+            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-blue-500/40 active:scale-98"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-xl text-blue-400">
+              💬
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-white">{t("support")}</p>
+              <p className="truncate text-[10px] text-slate-400">Get help & support tickets</p>
+            </div>
+          </Link>
+          <Link
+            href="/history"
+            onClick={() => haptics.selection()}
+            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-emerald-500/40 active:scale-98"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-xl text-emerald-400">
+              🎟️
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-white">{t("gameHistory")}</p>
+              <p className="truncate text-[10px] text-slate-400">Past rounds & win records</p>
+            </div>
+          </Link>
+          <Link
+            href="/leaderboard"
+            onClick={() => haptics.selection()}
+            className="flex items-center gap-3 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3 text-left transition hover:border-amber-500/40 active:scale-98"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-xl text-amber-400">
+              🏆
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-white">{t("leaderboard")}</p>
+              <p className="truncate text-[10px] text-slate-400">Podium & high ranks</p>
+            </div>
+          </Link>
+        </div>
+      </div>
+
+      {/* Logout Button */}
+      <button
+        type="button"
+        onClick={() => {
+          haptics.notification("warning");
+          setIsLogoutConfirmOpen(true);
+        }}
+        disabled={isLoggingOut}
+        className="w-full rounded-2xl border border-rose-500/40 bg-rose-500/10 py-3.5 text-sm font-black text-rose-400 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
+      >
+        {isLoggingOut ? "Logging out..." : "🚪 Log Out"}
+      </button>
+
+      {/* Logout Confirmation Dialog */}
+      {isLogoutConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in-0">
+          <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl space-y-4">
+            <div className="text-center">
+              <span className="text-3xl">🚪</span>
+              <h3 className="mt-2 text-base font-black text-white">Log Out Confirmation</h3>
+              <p className="mt-1 text-xs text-slate-400">
+                Are you sure you want to log out from this session?
+              </p>
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsLogoutConfirmOpen(false)}
+                className="flex-1 rounded-2xl border border-slate-700 bg-slate-800 py-3 text-xs font-bold text-slate-300 hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmLogout}
+                className="flex-1 rounded-2xl bg-rose-600 py-3 text-xs font-black text-white hover:bg-rose-500"
+              >
+                Yes, Log Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Profile Avatar Modal */}
+      {user?.id && (
+        <EditProfileModal
+          isOpen={isEditProfileOpen}
+          onClose={() => setIsEditProfileOpen(false)}
+          userId={user.id}
+          currentFullName={user.fullName}
+          currentAvatarId={avatarId}
+          onAvatarChanged={(id) => setAvatarId(id)}
+        />
+      )}
+
+      {/* Security Password Modal */}
+      <SecurityPasswordModal
+        isOpen={isPasswordModalOpen}
+        onClose={() => setIsPasswordModalOpen(false)}
+        hasPassword={user?.hasPassword ?? true}
+      />
     </div>
   );
 }

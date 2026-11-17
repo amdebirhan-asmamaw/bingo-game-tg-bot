@@ -100,6 +100,39 @@ export const authApi = {
     return data;
   },
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<{ success?: boolean; message?: string }> {
+    const refreshToken = tokenStorage.getRefreshToken() || undefined;
+    const { data } = await apiClient.post("/auth/change-password", {
+      currentPassword,
+      newPassword,
+      refreshToken,
+    });
+    return data;
+  },
+
+  async requestSetPasswordOtp(): Promise<{ success?: boolean; message?: string }> {
+    const { data } = await apiClient.post("/auth/request-set-password-otp", {});
+    return data;
+  },
+
+  async setPassword(otp: string, newPassword: string): Promise<{ success?: boolean; message?: string }> {
+    const refreshToken = tokenStorage.getRefreshToken() || undefined;
+    const { data } = await apiClient.post("/auth/set-password", {
+      otp,
+      newPassword,
+      refreshToken,
+    });
+    return data;
+  },
+
+  async getSessions(): Promise<any[]> {
+    const refreshToken = tokenStorage.getRefreshToken() || "";
+    const { data } = await apiClient.get<any[]>("/auth/sessions", {
+      params: { refreshToken, deviceId: "telegram-miniapp" },
+    });
+    return Array.isArray(data) ? data : [];
+  },
+
   logout(): void {
     tokenStorage.clearTokens();
   },

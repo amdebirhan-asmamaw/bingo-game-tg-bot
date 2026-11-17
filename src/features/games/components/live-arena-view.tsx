@@ -10,9 +10,12 @@ import {
 } from "@/features/games";
 import {
   useMyCartelas,
+  useAvailableCartelas,
+  useRegisterCartelaMutation,
   CartelaCard,
   flattenCartelaMatrix,
 } from "@/features/cartelas";
+import { toast } from "sonner";
 import {
   evaluateCartelaRule,
   GameRuleType,
@@ -28,7 +31,7 @@ import { ClaimButton } from "@/features/claims";
 import { useSocket } from "@/lib/socket/socket-provider";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { useCurrentUser } from "@/features/auth";
-import { Link, useRouter } from "@/i18n/navigation";
+import { useRouter } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
 import {
   enableClosingConfirmation,
@@ -78,6 +81,32 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
   const activeRule: GameRuleType = (activeSession?.ruleType as GameRuleType) || "ANY_LINE";
 
   const { data: myCartelas = [] } = useMyCartelas(sessionId);
+  const { data: availableData } = useAvailableCartelas(sessionId);
+  const registerMutation = useRegisterCartelaMutation();
+
+  const handleQuickBuy = async (count: number = 1) => {
+    if (!sessionId) return;
+    const available = availableData?.cartelas || [];
+    if (available.length === 0) {
+      toast.error("No cartelas available for this round yet");
+      return;
+    }
+    const selected = available.slice(0, count).map((c) => c.id);
+    try {
+      await registerMutation.mutateAsync({
+        sessionId,
+        cartelaIds: selected,
+      });
+      haptics.notification("success");
+      toast.success(`Registered ${selected.length} cartela${selected.length > 1 ? "s" : ""}!`);
+    } catch (err: unknown) {
+      haptics.notification("error");
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Failed to register cartelas";
+      toast.error(msg);
+    }
+  };
 
   // Sorting mode state
   const [sortMode, setSortMode] = useState<SortMode>("smart");
@@ -287,6 +316,59 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     return evaluatedCartelas.filter((item) => item.evalResult.isOneAway).length;
   }, [evaluatedCartelas]);
 
+  if (!activeSession) {
+    return (
+      <div className="space-y-4 py-4">
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 p-8 text-center space-y-4 shadow-xl">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-800 text-3xl shadow-inner">
+            🎮
+          </div>
+          <div>
+            <h3 className="text-lg font-black text-white">No Active Game</h3>
+            <p className="mt-1 text-xs text-slate-400 max-w-xs">
+              There is currently no live game in progress. Next round will appear here automatically.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 rounded-full bg-blue-500/10 px-3 py-1 border border-blue-500/20">
+            <span className="h-2 w-2 rounded-full bg-blue-400 animate-ping" />
+            <span className="text-[11px] font-bold text-blue-400">Listening for live session...</span>
+          </div>
+        </div>
+
+        {operations?.nextSlots && operations.nextSlots.length > 0 && (
+          <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+              ⏰ Upcoming Games
+            </h4>
+            <div className="space-y-2">
+              {operations.nextSlots.map((slot) => (
+                <div
+                  key={slot.id}
+                  className="flex items-center justify-between rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800 text-xs font-bold text-slate-300">
+                      #{slot.slotNumber}
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-white">Round #{slot.slotNumber}</p>
+                      <p className="text-[10px] text-slate-400">
+                        Entry Fee: <strong className="text-amber-400">{slot.entryFee} ETB</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold text-slate-500 bg-slate-900 px-2 py-1 rounded-lg">
+                    Scheduled
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Top Banner: Status, Round & Prize */}
@@ -380,18 +462,32 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
         </div>
 
         {myCartelas.length === 0 ? (
-          <div className="flex h-52 flex-col items-center justify-center rounded-3xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center">
-            <span className="text-3xl mb-2">🎟️</span>
-            <p className="text-sm font-bold text-slate-300">No Cartelas Registered</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Register cartelas to participate in this game round!
-            </p>
-            <Link
-              href="/cartelas"
-              className="mt-4 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-blue-600/30 hover:bg-blue-500"
-            >
-              Select Cartelas
-            </Link>
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-800 bg-slate-900/60 p-6 text-center space-y-3">
+            <span className="text-3xl">🎟️</span>
+            <div>
+              <p className="text-sm font-bold text-white">Join This Round!</p>
+              <p className="mt-1 text-xs text-slate-400">
+                Card Price: <strong className="text-amber-400">{activeSession?.entryFee ?? 10} ETB</strong>
+              </p>
+            </div>
+            <div className="flex items-center gap-2 pt-1 w-full max-w-xs">
+              <button
+                type="button"
+                onClick={() => handleQuickBuy(1)}
+                disabled={registerMutation.isPending}
+                className="flex-1 rounded-2xl bg-blue-600 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-600/30 hover:bg-blue-500 active:scale-95 disabled:opacity-50"
+              >
+                {registerMutation.isPending ? "Buying..." : "+1 Card"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickBuy(2)}
+                disabled={registerMutation.isPending}
+                className="flex-1 rounded-2xl bg-indigo-600 py-2.5 text-xs font-bold text-white shadow-md shadow-indigo-600/30 hover:bg-indigo-500 active:scale-95 disabled:opacity-50"
+              >
+                {registerMutation.isPending ? "Buying..." : "+2 Cards"}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-4">

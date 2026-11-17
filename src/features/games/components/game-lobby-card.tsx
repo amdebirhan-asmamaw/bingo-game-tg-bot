@@ -113,11 +113,11 @@ export function GameLobbyCard({ session, isLoading }: GameLobbyCardProps) {
           </Link>
         ) : (
           <Link
-            href="/cartelas"
+            href="/play"
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 py-3 text-sm font-black text-white shadow-lg shadow-blue-600/30 transition hover:brightness-110 active:scale-95"
           >
             <span>🎟️</span>
-            <span>REGISTER CARTELAS</span>
+            <span>JOIN ACTIVE ROUND</span>
           </Link>
         )}
       </div>

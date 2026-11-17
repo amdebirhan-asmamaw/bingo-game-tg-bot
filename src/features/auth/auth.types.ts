@@ -17,7 +17,30 @@ export interface User {
   autoBingoGranted: boolean;
   autoMarkEnabled: boolean;
   autoBingoEnabled: boolean;
+  hasPassword?: boolean;
+  createdAt?: string;
   wallet?: UserWallet | null;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+  refreshToken?: string;
+}
+
+export interface SetPasswordRequest {
+  otp: string;
+  newPassword: string;
+  refreshToken?: string;
+}
+
+export interface AuthSession {
+  id: string;
+  createdAt: string;
+  lastActiveAt?: string;
+  userAgent?: string;
+  deviceLabel?: string;
+  isCurrent?: boolean;
 }
 
 export type TelegramAuthStatus = "authenticated" | "needs_phone";

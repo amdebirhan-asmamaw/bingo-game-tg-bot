@@ -10,11 +10,9 @@ export function BottomNav() {
   const t = useTranslations();
 
   const navItems = [
-    { href: "/", label: t("lobby"), icon: "🏠" },
     { href: "/play", label: t("play"), icon: "🎮", highlight: true },
-    { href: "/cartelas", label: t("cartelas"), icon: "🎟️" },
     { href: "/wallet", label: t("wallet"), icon: "💼" },
-    { href: "/profile", label: t("profile"), icon: "⚙️" },
+    { href: "/profile", label: t("profile"), icon: "👤" },
   ];
 
   return (
@@ -22,7 +20,9 @@ export function BottomNav() {
       <div className="mx-auto flex h-16 max-w-md items-center justify-around px-2">
         {navItems.map((item) => {
           const isActive =
-            item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            item.href === "/play"
+              ? pathname === "/" || pathname === "/play" || pathname.startsWith("/play/")
+              : pathname.startsWith(item.href);
 
           return (
             <Link
