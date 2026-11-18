@@ -1,6 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { authApi } from "./auth.api";
 import { tokenStorage } from "@/lib/auth/token-storage";
+import {
+  LoginCredentials,
+  RegisterCredentials,
+  ResetPasswordCredentials,
+} from "./auth.types";
 
 export const authKeys = {
   all: ["auth"] as const,
@@ -19,6 +24,52 @@ export function useCurrentUser() {
   });
 }
 
+export function useLoginMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (credentials: LoginCredentials) => authApi.login(credentials),
+    onSuccess: (data) => {
+      queryClient.setQueryData(authKeys.currentUser(), data.user);
+      queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      queryClient.invalidateQueries({ queryKey: ["cartelas"] });
+      queryClient.invalidateQueries({ queryKey: ["games"] });
+    },
+  });
+}
+
+export function useRequestRegisterOtpMutation() {
+  return useMutation({
+    mutationFn: (phoneNumber: string) => authApi.requestRegisterOtp(phoneNumber),
+  });
+}
+
+export function useRegisterMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (credentials: RegisterCredentials) => authApi.register(credentials),
+    onSuccess: (data) => {
+      queryClient.setQueryData(authKeys.currentUser(), data.user);
+      queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      queryClient.invalidateQueries({ queryKey: ["cartelas"] });
+      queryClient.invalidateQueries({ queryKey: ["games"] });
+    },
+  });
+}
+
+export function useRequestPasswordResetOtpMutation() {
+  return useMutation({
+    mutationFn: (phoneNumber: string) => authApi.requestPasswordResetOtp(phoneNumber),
+  });
+}
+
+export function useResetPasswordMutation() {
+  return useMutation({
+    mutationFn: (credentials: ResetPasswordCredentials) => authApi.resetPassword(credentials),
+  });
+}
+
 export function useTelegramAuthMutation() {
   const queryClient = useQueryClient();
 
@@ -27,6 +78,9 @@ export function useTelegramAuthMutation() {
     onSuccess: (data) => {
       if (data.status === "authenticated") {
         queryClient.setQueryData(authKeys.currentUser(), data.user);
+        queryClient.invalidateQueries({ queryKey: ["wallet"] });
+        queryClient.invalidateQueries({ queryKey: ["cartelas"] });
+        queryClient.invalidateQueries({ queryKey: ["games"] });
       }
     },
   });
@@ -54,6 +108,9 @@ export function useCompleteTelegramAuthMutation() {
     }) => authApi.completeTelegramAuth(ticket, phoneNumber, otp),
     onSuccess: (data) => {
       queryClient.setQueryData(authKeys.currentUser(), data.user);
+      queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      queryClient.invalidateQueries({ queryKey: ["cartelas"] });
+      queryClient.invalidateQueries({ queryKey: ["games"] });
     },
   });
 }
@@ -84,6 +141,18 @@ export function useSetPasswordMutation() {
       authApi.setPassword(otp, newPassword),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
+    },
+  });
+}
+
+export function useLogoutMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => authApi.logout(),
+    onSuccess: () => {
+      queryClient.setQueryData(authKeys.currentUser(), null);
+      queryClient.clear();
     },
   });
 }

@@ -3,14 +3,20 @@
 import React from "react";
 import Image from "next/image";
 import { useTma } from "@/lib/telegram/tma-provider";
+import { useAuth } from "@/features/auth";
 import { useWalletQuery } from "@/features/wallet/wallet.queries";
 import { SoundToggle } from "./sound-toggle";
 import { LanguageSwitcher } from "./language-switcher";
 import { Link } from "@/i18n/navigation";
+import { haptics } from "@/lib/telegram/haptics";
 
 export function Header() {
-  const { user } = useTma();
+  const { user: tgUser } = useTma();
+  const { user, isAuthenticated, openAuthModal } = useAuth();
   const { data: wallet } = useWalletQuery();
+
+  const displayName =
+    user?.fullName?.split(" ")[0] || tgUser?.first_name || null;
 
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-card/90 px-4 backdrop-blur-md transition-colors">
@@ -30,20 +36,35 @@ export function Header() {
             FRIENDS BINGO
           </span>
           <span className="text-[10px] text-muted-foreground font-medium leading-tight">
-            {user?.first_name ? `Hi, ${user.first_name}` : "Telegram Mini App"}
+            {displayName ? `Hi, ${displayName}` : "Play & Win Real ETB"}
           </span>
         </div>
       </Link>
 
       <div className="flex items-center gap-2">
-        <Link
-          href="/wallet"
-          className="flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1 text-xs font-bold text-foreground shadow-sm transition hover:border-amber-500/50"
-        >
-          <span className="text-amber-500">💰</span>
-          <span>{(wallet?.balance ?? 0).toLocaleString()}</span>
-          <span className="text-[10px] text-muted-foreground">ETB</span>
-        </Link>
+        {isAuthenticated ? (
+          <Link
+            href="/wallet"
+            onClick={() => haptics.selection()}
+            className="flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1 text-xs font-bold text-foreground shadow-sm transition hover:border-amber-500/50"
+          >
+            <span className="text-amber-500">💰</span>
+            <span>{(wallet?.balance ?? 0).toLocaleString()}</span>
+            <span className="text-[10px] text-muted-foreground">ETB</span>
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              openAuthModal("guest_prompt");
+            }}
+            className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-purple-700 to-indigo-600 px-3 py-1 text-xs font-bold text-white shadow-sm transition active:scale-95 dark:from-amber-500 dark:to-amber-600 dark:text-slate-950"
+          >
+            <span>🔑</span>
+            <span>Sign In</span>
+          </button>
+        )}
         <LanguageSwitcher />
         <SoundToggle />
       </div>

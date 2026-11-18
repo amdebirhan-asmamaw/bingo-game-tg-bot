@@ -97,10 +97,14 @@ apiClient.interceptors.response.use(
             initData,
           });
 
-          if (data.status === "authenticated" && data.tokens?.accessToken) {
-            tokenStorage.setAccessToken(data.tokens.accessToken);
-            if (data.tokens.refreshToken) {
-              tokenStorage.setRefreshToken(data.tokens.refreshToken);
+          const tokenPair = data.tokens || data.data || data;
+          const newAccessToken = tokenPair.accessToken;
+          const newRefreshToken = tokenPair.refreshToken;
+
+          if (data.status === "authenticated" && newAccessToken) {
+            tokenStorage.setAccessToken(newAccessToken);
+            if (newRefreshToken) {
+              tokenStorage.setRefreshToken(newRefreshToken);
             }
             processQueue(null);
             return apiClient(originalRequest);

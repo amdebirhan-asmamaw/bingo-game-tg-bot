@@ -1,0 +1,183 @@
+"use client";
+
+import React, { useState } from "react";
+import { AuthInput } from "../auth-input";
+import { OtpCodeInput } from "../otp-code-input";
+import { useRequestTelegramOtpMutation, useCompleteTelegramAuthMutation } from "../../auth.queries";
+import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
+import { haptics } from "@/lib/telegram/haptics";
+import { toast } from "sonner";
+import { Phone, ArrowRight, ArrowLeft, ShieldCheck } from "lucide-react";
+
+interface PhoneLinkViewProps {
+  ticket: string;
+  onSuccess: () => void;
+}
+
+export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
+  const [step, setStep] = useState<"phone" | "otp">("phone");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [otp, setOtp] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [otpError, setOtpError] = useState<string | null>(null);
+
+  const requestOtpMutation = useRequestTelegramOtpMutation();
+  const completeAuthMutation = useCompleteTelegramAuthMutation();
+
+  const handleSendOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!phoneNumber.trim() || !isValidEthiopianPhone(phoneNumber)) {
+      setPhoneError("Enter a valid Ethiopian phone number");
+      haptics.notification("error");
+      return;
+    }
+    setPhoneError(null);
+
+    try {
+      haptics.impact("medium");
+      const res = await requestOtpMutation.mutateAsync({
+        ticket,
+        phoneNumber,
+      });
+      haptics.notification("success");
+      toast.success(res.message || "Verification code sent via SMS!");
+      setStep("otp");
+    } catch (err: unknown) {
+      haptics.notification("error");
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Failed to send SMS code";
+      toast.error(msg);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    try {
+      await requestOtpMutation.mutateAsync({ ticket, phoneNumber });
+      const resendMsg = "New code sent via SMS!";
+      toast.success(resendMsg);
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Failed to resend code";
+      toast.error(msg);
+    }
+  };
+
+  const handleVerifyOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (otp.length < 6) {
+      setOtpError("Please enter all 6 digits");
+      haptics.notification("error");
+      return;
+    }
+    setOtpError(null);
+
+    try {
+      haptics.impact("medium");
+      const res = await completeAuthMutation.mutateAsync({
+        ticket,
+        phoneNumber,
+        otp,
+      });
+
+      haptics.notification("success");
+      const bonusText = res.welcomeBonusCartelasAwarded
+        ? ` 🎉 Awarded ${res.welcomeBonusCartelasAwarded} Free Cartelas!`
+        : "";
+      const successMsg = `Account linked successfully!${bonusText}`;
+      toast.success(successMsg);
+      onSuccess();
+    } catch (err: unknown) {
+      haptics.notification("error");
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        "Invalid OTP code";
+      setOtpError(msg);
+      toast.error(msg);
+    }
+  };
+
+  const isSubmitting = requestOtpMutation.isPending || completeAuthMutation.isPending;
+
+  return (
+    <div className="space-y-4">
+      <div className="text-center">
+        <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-700/10 text-purple-700 dark:bg-amber-500/10 dark:text-amber-400">
+          <ShieldCheck className="h-6 w-6" />
+        </div>
+        <h2 className="text-xl font-black tracking-tight text-foreground">
+          Link Phone Number
+        </h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {step === "phone"
+            ? "Link your Ethiopian phone number to receive cash payouts and save your game stats."
+            : `Enter the SMS code sent to ${toLocalEthiopianPhone(phoneNumber)}`}
+        </p>
+      </div>
+
+      {step === "phone" ? (
+        <form onSubmit={handleSendOtp} className="space-y-3.5">
+          <AuthInput
+            label="Ethiopian Phone Number"
+            type="tel"
+            placeholder="09XXXXXXXX or 07XXXXXXXX"
+            value={phoneNumber}
+            onChange={(e) => {
+              setPhoneNumber(e.target.value);
+              if (phoneError) setPhoneError(null);
+            }}
+            error={phoneError || undefined}
+            icon={<Phone className="h-4 w-4" />}
+            disabled={isSubmitting}
+            autoComplete="tel"
+            autoFocus
+          />
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-purple-700 py-3.5 text-sm font-black text-white shadow-lg shadow-purple-900/25 transition-all hover:bg-purple-600 active:scale-95 disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
+          >
+            {requestOtpMutation.isPending ? "Sending code..." : "Send Verification Code"}
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={handleVerifyOtp} className="space-y-4">
+          <div className="py-1">
+            <OtpCodeInput
+              value={otp}
+              onChange={(val) => {
+                setOtp(val);
+                if (otpError) setOtpError(null);
+              }}
+              onComplete={() => handleVerifyOtp()}
+              onResend={handleResendOtp}
+              error={otpError || undefined}
+              disabled={isSubmitting}
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSubmitting || otp.length < 6}
+            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-sm font-black text-white shadow-lg shadow-emerald-900/25 transition-all hover:bg-emerald-500 active:scale-95 disabled:opacity-50"
+          >
+            {completeAuthMutation.isPending ? "Verifying..." : "Confirm & Continue"}
+            <ArrowRight className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStep("phone")}
+            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Change Phone Number
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

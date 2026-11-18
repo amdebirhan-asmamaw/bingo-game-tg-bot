@@ -60,5 +60,16 @@
   "walletSnapshot": "Cuunfaa Boorsaa",
   "available": "Kan Jiru",
   "locked": "Tapharratti Qabame",
-  "security": "Nageenya"
+  "security": "Nageenya",
+  "signIn": "Seeni",
+  "signUp": "Herrega Bani",
+  "signOut": "Ba'i",
+  "loginTitle": "Gara Firiinds Biingootti Seeni",
+  "loginSubtitle": "Tapha itti fufuuf bilbilaafi jecha iccitii kee galchi",
+  "phoneNumber": "Lakkoofsa Bilbilaa",
+  "password": "Jecha Iccitii",
+  "fullName": "Maqaa Guutuu",
+  "forgotPassword": "Jecha iccitii irraanfatte?",
+  "guestPromptTitle": "Taphachuufi Mo'achuuf Nutti Dabalami",
+  "guestPromptSubtitle": "Kaartelaa galmeessuufi badhaasa maallaqaa baasuuf seeni yookaan herrega bani."
 }

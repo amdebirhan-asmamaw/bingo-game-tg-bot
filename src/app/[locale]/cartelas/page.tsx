@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import { useAuth } from "@/features/auth";
 import { useCurrentOperations } from "@/features/games";
 import { useMyCartelas, CartelaCard } from "@/features/cartelas";
 import {
@@ -16,6 +17,7 @@ import { toast } from "sonner";
 
 export default function CartelasPage() {
   const t = useTranslations();
+  const { isAuthenticated, openAuthModal } = useAuth();
   const { data: operations } = useCurrentOperations();
 
   const activeSession =
@@ -146,7 +148,25 @@ export default function CartelasPage() {
           )}
         </div>
 
-        {isLoading ? (
+        {!isAuthenticated ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-amber-500/30 bg-amber-500/5 p-6 text-center space-y-2">
+            <span className="text-3xl">🔑</span>
+            <p className="text-xs font-bold text-foreground">Sign In to Register Cartelas</p>
+            <p className="text-[11px] text-muted-foreground max-w-xs">
+              Log in or register to buy cards, track your selections, and claim real cash payouts.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                openAuthModal("guest_prompt");
+              }}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-2xl bg-purple-700 dark:bg-amber-500 px-4 py-2 text-xs font-black text-white dark:text-slate-950 shadow-md active:scale-95 transition"
+            >
+              Sign In / Register
+            </button>
+          </div>
+        ) : isLoading ? (
           <div className="py-8 text-center text-xs text-muted-foreground">
             Loading your cartelas...
           </div>

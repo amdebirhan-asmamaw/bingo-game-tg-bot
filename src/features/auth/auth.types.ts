@@ -60,3 +60,58 @@ export interface TelegramAuthStartNeedsPhone {
 }
 
 export type TelegramStartResponse = TelegramAuthStartSuccess | TelegramAuthStartNeedsPhone;
+
+export type AuthModalMode =
+  | "guest_prompt"
+  | "login"
+  | "register"
+  | "forgot_password"
+  | "link_phone";
+
+export interface LoginCredentials {
+  phoneNumber: string;
+  password: string;
+  deviceId?: string;
+}
+
+export interface RegisterCredentials {
+  fullName: string;
+  phoneNumber: string;
+  password: string;
+  otp: string;
+  deviceId?: string;
+}
+
+export interface RegisterDraft {
+  fullName: string;
+  phoneNumber: string;
+  password: string;
+}
+
+export interface ResetPasswordCredentials {
+  phoneNumber: string;
+  otp: string;
+  newPassword: string;
+}
+
+export interface AuthSuccessResponse {
+  accessToken: string;
+  refreshToken: string;
+  user: User;
+  welcomeBonusCartelasAwarded?: number;
+}
+
+export interface AuthContextValue {
+  user: User | null;
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  isTelegramUser: boolean;
+  authModalOpen: boolean;
+  authModalMode: AuthModalMode;
+  pendingPhoneTicket: string | null;
+  openAuthModal: (mode?: AuthModalMode, ticket?: string | null) => void;
+  closeAuthModal: () => void;
+  requireAuth: (onAuthorized: () => void, promptMode?: AuthModalMode) => void;
+  logout: () => Promise<void>;
+  refetchUser: () => Promise<unknown>;
+}

@@ -35,7 +35,7 @@ import {
 import { ClaimButton } from "@/features/claims";
 import { useSocket } from "@/lib/socket/socket-provider";
 import { soundEffects } from "@/lib/audio/sound-effects";
-import { useCurrentUser } from "@/features/auth";
+import { useAuth } from "@/features/auth";
 import { useRouter } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
 import {
@@ -68,7 +68,7 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
   const t = useTranslations();
   const { data: operations } = useCurrentOperations();
   const { on, joinSession, leaveSession, isConnected } = useSocket();
-  const { data: user } = useCurrentUser();
+  const { user, isAuthenticated, requireAuth } = useAuth();
 
   const [liveState, dispatch] = useReducer(liveGameReducer, initialLiveState);
   const syncCoordinatorRef = useRef(new LiveResumeSyncCoordinator(750));
@@ -141,13 +141,18 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
 
   const handleRegisterSelected = async () => {
     if (!sessionId || selectedPickerIds.size === 0) return;
+    if (!isAuthenticated) {
+      requireAuth(() => handleRegisterSelected(), "guest_prompt");
+      return;
+    }
     try {
       await registerMutation.mutateAsync({
         sessionId,
         cartelaIds: Array.from(selectedPickerIds),
       });
       haptics.notification("success");
-      toast.success(`Successfully registered ${selectedPickerIds.size} cartela(s)!`);
+      const successMsg = `Successfully registered ${selectedPickerIds.size} cartela(s)!`;
+      toast.success(successMsg);
       setSelectedPickerIds(new Set());
     } catch (err: unknown) {
       haptics.notification("error");
@@ -160,9 +165,14 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
 
   const handleQuickBuy = async (count: number = 1) => {
     if (!sessionId) return;
+    if (!isAuthenticated) {
+      requireAuth(() => handleQuickBuy(count), "guest_prompt");
+      return;
+    }
     const available = availableData?.cartelas || [];
     if (available.length === 0) {
-      toast.error("No cartelas available for this round yet");
+      const noCartelasMsg = "No cartelas available for this round yet";
+      toast.error(noCartelasMsg);
       return;
     }
     const selected = available.slice(0, count).map((c) => c.id);
@@ -172,7 +182,8 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
         cartelaIds: selected,
       });
       haptics.notification("success");
-      toast.success(`Registered ${selected.length} cartela${selected.length > 1 ? "s" : ""}!`);
+      const successMsg = `Registered ${selected.length} cartela${selected.length > 1 ? "s" : ""}!`;
+      toast.success(successMsg);
     } catch (err: unknown) {
       haptics.notification("error");
       const msg =

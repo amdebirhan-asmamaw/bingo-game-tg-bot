@@ -36,11 +36,13 @@ export function SecurityPasswordModal({
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPassword.length < 6) {
-      toast.error("New password must be at least 6 characters");
+      const errLen = "New password must be at least 6 characters";
+      toast.error(errLen);
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match");
+      const errMatch = "Passwords do not match";
+      toast.error(errMatch);
       return;
     }
 
@@ -50,7 +52,8 @@ export function SecurityPasswordModal({
         newPassword,
       });
       haptics.notification("success");
-      toast.success("Password changed successfully!");
+      const successChangeMsg = "Password changed successfully!";
+      toast.success(successChangeMsg);
       onClose();
     } catch (err: unknown) {
       haptics.notification("error");
@@ -66,7 +69,8 @@ export function SecurityPasswordModal({
       await requestOtpMutation.mutateAsync();
       setOtpSent(true);
       haptics.notification("success");
-      toast.success("OTP sent to your registered phone number!");
+      const otpSentMsg = "OTP sent to your registered phone number!";
+      toast.success(otpSentMsg);
     } catch (err: unknown) {
       haptics.notification("error");
       const msg =
@@ -79,15 +83,18 @@ export function SecurityPasswordModal({
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otp || otp.length < 4) {
-      toast.error("Please enter the OTP received on SMS");
+      const errOtp = "Please enter the OTP received on SMS";
+      toast.error(errOtp);
       return;
     }
     if (newPassword.length < 6) {
-      toast.error("New password must be at least 6 characters");
+      const errLen = "New password must be at least 6 characters";
+      toast.error(errLen);
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match");
+      const errMatch = "Passwords do not match";
+      toast.error(errMatch);
       return;
     }
 
@@ -97,7 +104,8 @@ export function SecurityPasswordModal({
         newPassword,
       });
       haptics.notification("success");
-      toast.success("Password set successfully!");
+      const successSetMsg = "Password set successfully!";
+      toast.success(successSetMsg);
       onClose();
     } catch (err: unknown) {
       haptics.notification("error");

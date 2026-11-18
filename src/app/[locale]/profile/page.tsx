@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useRouter, usePathname, Link } from "@/i18n/navigation";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { useCurrentUser, authApi } from "@/features/auth";
+import { useAuth } from "@/features/auth";
 import { SecurityPasswordModal } from "@/features/auth";
 import { useWalletQuery } from "@/features/wallet";
 import {
@@ -22,17 +22,14 @@ import {
 } from "@/lib/theme/dabber-theme";
 import { toast } from "sonner";
 import { CURRENCY } from "@/lib/utils/money.util";
-import { useQueryClient } from "@tanstack/react-query";
-
 export default function ProfilePage() {
   const t = useTranslations();
   const currentLocale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
-  const queryClient = useQueryClient();
 
   const { user: tgUser } = useTma();
-  const { data: user, isLoading: isUserLoading } = useCurrentUser();
+  const { user, isLoading: isUserLoading, isAuthenticated, openAuthModal, logout } = useAuth();
   const { data: wallet } = useWalletQuery();
 
   const [soundEnabled, setSoundEnabled] = useState(() => !soundEffects.getMuted());
@@ -71,26 +68,12 @@ export default function ProfilePage() {
     router.replace(pathname, { locale: newLocale });
   };
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
     setIsLoggingOut(true);
     setIsLogoutConfirmOpen(false);
     haptics.notification("warning");
-    authApi.logout();
-    queryClient.clear();
-    toast.success(t("loggedOut") || "Logged out successfully");
-
-    setTimeout(() => {
-      try {
-        const webApp = (window as unknown as { Telegram?: { WebApp?: { close?: () => void } } })
-          ?.Telegram?.WebApp;
-        if (webApp?.close) {
-          webApp.close();
-        }
-      } catch {
-        router.replace("/play");
-      }
-      setIsLoggingOut(false);
-    }, 500);
+    await logout();
+    setIsLoggingOut(false);
   };
 
   const balance = wallet?.balance ?? 0;
@@ -100,71 +83,107 @@ export default function ProfilePage() {
   return (
     <div className="space-y-4 pb-24">
       {/* Profile Header */}
-      <div className="flex items-center gap-4 rounded-3xl border border-border bg-card p-5 shadow-sm transition-colors">
-        <button
-          type="button"
-          onClick={() => {
-            haptics.selection();
-            setIsEditProfileOpen(true);
-          }}
-          className="relative group transition-transform active:scale-95"
-          title="Change Avatar"
-        >
-          {activeAvatarPreset ? (
-            <div
-              className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr ${activeAvatarPreset.bgGradient} text-3xl shadow-lg shadow-purple-900/20 ring-2 ring-white/20`}
-            >
-              {activeAvatarPreset.emoji}
-            </div>
-          ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-lg shadow-amber-500/20 ring-2 ring-white/20">
-              {user?.fullName?.[0] || tgUser?.first_name?.[0] || "P"}
-            </div>
-          )}
-          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-surface-raised border border-border text-[10px] text-foreground shadow">
-            ✏️
-          </span>
-        </button>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between">
-            <h2 className="truncate text-base font-black text-foreground">
-              {user?.fullName || tgUser?.first_name || "Bingo Player"}
-            </h2>
+      {!isAuthenticated ? (
+        <div className="flex flex-col items-center text-center gap-3 rounded-3xl border border-border bg-card p-6 shadow-sm transition-colors">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-800 to-indigo-600 text-3xl font-black text-white shadow-lg">
+            👤
+          </div>
+          <div>
+            <h2 className="text-base font-black text-foreground">Guest Player</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Sign in to customize your profile, set passwords & track stats
+            </p>
+          </div>
+          <div className="flex items-center gap-2 w-full pt-1">
             <button
               type="button"
               onClick={() => {
                 haptics.selection();
-                setIsEditProfileOpen(true);
+                openAuthModal("login");
               }}
-              className="text-[11px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
+              className="flex-1 rounded-2xl bg-purple-700 dark:bg-amber-500 py-3 text-xs font-black text-white dark:text-slate-950 shadow-md active:scale-95 transition"
             >
-              Edit Avatar
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                openAuthModal("register");
+              }}
+              className="flex-1 rounded-2xl border border-border bg-surface-raised py-3 text-xs font-bold text-foreground active:scale-95 transition"
+            >
+              Create Account
             </button>
           </div>
-          <p className="truncate text-xs text-muted-foreground">
-            {user?.phoneNumber || (tgUser?.username ? `@${tgUser.username}` : "Telegram Player")}
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            {user?.role && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-purple-700/10 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:text-amber-400 border border-purple-700/20">
-                {user.role === "ADMIN" ? "👑 Admin" : "🎮 Player"}
-              </span>
-            )}
-            {user?.status && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
-                  user.status === "ACTIVE"
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                    : "bg-rose-500/10 text-rose-500 border-rose-500/20"
-                }`}
+        </div>
+      ) : (
+        <div className="flex items-center gap-4 rounded-3xl border border-border bg-card p-5 shadow-sm transition-colors">
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              setIsEditProfileOpen(true);
+            }}
+            className="relative group transition-transform active:scale-95"
+            title="Change Avatar"
+          >
+            {activeAvatarPreset ? (
+              <div
+                className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr ${activeAvatarPreset.bgGradient} text-3xl shadow-lg shadow-purple-900/20 ring-2 ring-white/20`}
               >
-                {user.status === "ACTIVE" ? "✓ Active" : "⚠ Blocked"}
-              </span>
+                {activeAvatarPreset.emoji}
+              </div>
+            ) : (
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-lg shadow-amber-500/20 ring-2 ring-white/20">
+                {user?.fullName?.[0] || tgUser?.first_name?.[0] || "P"}
+              </div>
             )}
+            <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-surface-raised border border-border text-[10px] text-foreground shadow">
+              ✏️
+            </span>
+          </button>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between">
+              <h2 className="truncate text-base font-black text-foreground">
+                {user?.fullName || tgUser?.first_name || "Bingo Player"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.selection();
+                  setIsEditProfileOpen(true);
+                }}
+                className="text-[11px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
+              >
+                Edit Avatar
+              </button>
+            </div>
+            <p className="truncate text-xs text-muted-foreground">
+              {user?.phoneNumber || (tgUser?.username ? `@${tgUser.username}` : "Telegram Player")}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {user?.role && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-purple-700/10 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:text-amber-400 border border-purple-700/20">
+                  {user.role === "ADMIN" ? "👑 Admin" : "🎮 Player"}
+                </span>
+              )}
+              {user?.status && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                    user.status === "ACTIVE"
+                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                      : "bg-rose-500/10 text-rose-500 border-rose-500/20"
+                  }`}
+                >
+                  {user.status === "ACTIVE" ? "✓ Active" : "⚠ Blocked"}
+                </span>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Account Details */}
       <div className="rounded-3xl border border-border bg-card p-4 shadow-sm transition-colors">
@@ -468,18 +487,31 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Logout Button */}
-      <button
-        type="button"
-        onClick={() => {
-          haptics.notification("warning");
-          setIsLogoutConfirmOpen(true);
-        }}
-        disabled={isLoggingOut}
-        className="w-full rounded-2xl border border-rose-500/40 bg-rose-500/10 py-3.5 text-sm font-black text-rose-500 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
-      >
-        {isLoggingOut ? "Logging out..." : "🚪 Log Out"}
-      </button>
+      {/* Logout or Sign In Button */}
+      {isAuthenticated ? (
+        <button
+          type="button"
+          onClick={() => {
+            haptics.notification("warning");
+            setIsLogoutConfirmOpen(true);
+          }}
+          disabled={isLoggingOut}
+          className="w-full rounded-2xl border border-rose-500/40 bg-rose-500/10 py-3.5 text-sm font-black text-rose-500 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
+        >
+          {isLoggingOut ? "Logging out..." : "🚪 Log Out"}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            haptics.selection();
+            openAuthModal("guest_prompt");
+          }}
+          className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3.5 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95"
+        >
+          🔑 Sign In / Create Account
+        </button>
+      )}
 
       {/* Logout Confirmation Dialog */}
       {isLogoutConfirmOpen && (
