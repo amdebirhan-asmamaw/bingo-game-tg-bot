@@ -1,6 +1,6 @@
 # Friends Bingo — Telegram Bot & Mini App Engineering Rules & Invariants
 
-This repository houses the **Telegram Bot** (powered by GrammY) and the **Telegram Mini App (TMA)** (built on Next.js 16 App Router & React 19) for the Friends Bingo gaming platform.
+This repository houses the **Telegram Mini App (TMA)** (built on Next.js 16 App Router & React 19) for the Friends Bingo gaming platform. The Telegram Bot webhook and commands are owned exclusively by `Friends-bingo-backend`.
 
 These rules are strictly enforced for every modification in this repository.
 
@@ -11,7 +11,7 @@ These rules are strictly enforced for every modification in this repository.
 Every component, service, and module must adhere to the 5 SOLID design principles:
 
 ### S — Single Responsibility Principle (SRP)
-- **Bot Handlers** (`src/bot/commands/`): Only parse Telegram commands/callbacks, construct keyboards, and dispatch messages. Never contain direct database or complex game logic.
+- **Bot Webhook**: Owned by `Friends-bingo-backend` (`POST /telegram/webhook`). This repository has no bot code.
 - **API Clients** (`src/features/<feature>/<feature>.api.ts`): Responsible solely for HTTP transport (`axios` calls to backend `/api/v1`). No UI, React hooks, or TanStack query state.
 - **Query Hooks** (`src/features/<feature>/<feature>.queries.ts`): Own TanStack Query keys, cache invalidation, and async query/mutation wiring.
 - **Pattern Evaluator** (`src/features/cartelas/cartela-evaluator.ts`): Pure mathematical evaluation of 5x5 Bingo matrix patterns. Zero side effects or React state dependencies.
@@ -20,7 +20,6 @@ Every component, service, and module must adhere to the 5 SOLID design principle
 ### O — Open / Closed Principle (OCP)
 - **Winning Patterns**: Evaluator supports extensible pattern rules (horizontal lines, vertical lines, diagonals, 4 corners, blackout) without changing the calling game coordinator.
 - **Payment Providers**: The wallet interface allows registration of additional Ethiopian banking / payment channels (`TELEBIRR`, `CBE`, `AWASH`, `BOA`) via config strategies without altering existing payment workflows.
-- **Bot Middleware**: GrammY commands are registered as composable middleware plugins.
 
 ### L — Liskov Substitution Principle (LSP)
 - **Audio Service**: `IAudioManager` permits seamless interchange between Web Audio API playback, silent fallback, and native haptic feedback.
@@ -50,21 +49,14 @@ src/
 │   │   ├── cartelas/page.tsx # Cartela Purchase & Selection Grid
 │   │   ├── wallet/           # Wallet, Deposits & Withdrawals
 │   │   └── profile/page.tsx  # User Settings & Language
-│   ├── api/
-│   │   └── bot/route.ts      # GrammY Telegram Webhook endpoint
 │   └── globals.css           # Tailwind v4 theme & CSS tokens
-├── bot/                      # GrammY Bot Subsystem
-│   ├── bot.ts                # Bot instantiation & middleware
-│   ├── polling.ts            # Local development runner (pnpm bot:dev)
-│   ├── commands/             # Individual command handlers (/start, /play, /wallet)
-│   └── keyboards/            # Inline & reply keyboards (WebApp buttons)
 ├── components/
 │   ├── shared/               # Cross-feature UI (BottomNav, CountdownTimer, CurrencyDisplay)
 │   └── ui/                   # Primitive UI components (Button, Dialog, Sheet, Card)
 ├── features/                 # Domain Feature Slices
 │   ├── auth/                 # Telegram initData Auth & Phone Linking
 │   ├── games/                # Game Operations, Lobby, Called Balls, Winner Dialog
-│   ├── cartelas/             # Cartela 5x5 Matrix & Pattern Evaluator
+│   ├── cartelas/             # Cartela 5×5 Matrix & Pattern Evaluator
 │   ├── claims/               # Bingo Claim Trigger & Status
 │   ├── wallet/               # Balances, Deposit Guides & Withdrawals
 │   └── profile/              # User Profile & Preferences

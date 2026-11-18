@@ -1,6 +1,6 @@
-# Friends Bingo — Telegram Bot & Mini App (TMA)
+# Friends Bingo — Telegram Mini App (TMA)
 
-The official **Telegram Bot** and **Telegram Mini App (TMA)** for the **Friends Bingo** gaming platform. This project provides a native Telegram player entry point alongside the existing Flutter mobile application, connecting to the central NestJS backend, real-time Socket.IO game engine, and PostgreSQL database.
+The official **Telegram Mini App (TMA)** for the **Friends Bingo** gaming platform. This project provides a native Telegram player entry point alongside the existing Flutter mobile application. The Telegram Bot webhook and commands are owned by `Friends-bingo-backend` (`POST /telegram/webhook`).
 
 ---
 
@@ -8,11 +8,9 @@ The official **Telegram Bot** and **Telegram Mini App (TMA)** for the **Friends 
 
 ```mermaid
 flowchart TD
-    User([Telegram User]) -->|Interacts with Bot| Bot[GrammY Bot Subsystem\n/start, /play, /wallet]
-    User -->|Opens Mini App| TMA[Next.js 16 + React 19 Mini App\nGame Lobby, Live Arena, Wallet]
+    User([Telegram User]) -->|Opens Mini App| TMA[Next.js 16 + React 19 Mini App\nGame Lobby, Live Arena, Wallet]
 
     subgraph Telegram_Platform["Telegram Platform"]
-        Bot
         TMA
     end
 
@@ -21,9 +19,9 @@ flowchart TD
         GameEngine["Game Engine & Lifecycle\nAuto-Call, Round Scheduling"]
         WalletService["Wallet & Transactions\nTelebirr, CBE, Awash, BOA"]
         RealtimeGW["Socket.IO Gateway\n/realtime namespace"]
+        BotWebhook["Telegram Bot Webhook\nPOST /telegram/webhook"]
     end
 
-    Bot -->|Deep Links / WebApp Button| TMA
     TMA -->|HMAC initData Auth| AuthService
     TMA -->|REST API v1| GameEngine
     TMA -->|REST API v1| WalletService
@@ -62,8 +60,7 @@ flowchart TD
 
 - **Node.js**: `20.x` or later
 - **Package Manager**: `pnpm` (version 10+)
-- **Backend Service**: Running instance of `Friends-bingo-backend` (port 3000 by default)
-- **Telegram Bot Token**: Generated via [@BotFather](https://t.me/BotFather)
+- **Backend Service**: Running instance of `Friends-bingo-backend` (port 4000 by default)
 
 ---
 
@@ -86,13 +83,9 @@ cp .env.example .env.local
 Edit `.env.local`:
 
 ```env
-# Telegram Bot Token from @BotFather
-TELEGRAM_BOT_TOKEN=123456789:ABCdefGHIjklMNOpqrSTUvwxYZ
-TELEGRAM_BOT_USERNAME=FriendsBingoBot
-
 # Backend Endpoints
-NEXT_PUBLIC_API_URL=http://localhost:3000/api/v1
-NEXT_PUBLIC_SOCKET_URL=http://localhost:3000
+NEXT_PUBLIC_API_URL=http://localhost:4000
+NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
 
 # Public URL of the Mini App (Must be HTTPS for Telegram in-app testing)
 NEXT_PUBLIC_TMA_URL=http://localhost:3000
@@ -100,43 +93,17 @@ NEXT_PUBLIC_TMA_URL=http://localhost:3000
 
 ### 3. Running in Development
 
-You can run both the Next.js Mini App and the Telegram Bot concurrently:
-
 ```bash
-# Terminal 1: Run Next.js Mini App (Web server)
 pnpm dev
-
-# Terminal 2: Run Telegram Bot in Long-Polling Mode (Local testing without tunnel)
-pnpm bot:dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
-## Configuring Telegram Bot with @BotFather
+## Telegram Bot Configuration
 
-To connect the bot and set up the Telegram Mini App:
-
-1. Open Telegram and start a chat with [@BotFather](https://t.me/BotFather).
-2. Create your bot using `/newbot` and follow the prompts to get your `TELEGRAM_BOT_TOKEN`.
-3. Set up the **Menu Button** (launches the Mini App directly from the bot chat):
-   - Send `/setmenubutton` to BotFather.
-   - Select your bot.
-   - Send the HTTPS URL of your Mini App (e.g., `https://your-domain.com` or your `ngrok` URL: `https://xxxx.ngrok-free.app`).
-   - Set the button title to: `🎮 Play Bingo`.
-4. Configure Bot Commands:
-   - Send `/setcommands` to BotFather and enter:
-     ```text
-     play - Launch Friends Bingo Mini App
-     wallet - Check your balance & deposits
-     help - Game rules & customer support
-     ```
-5. *(Optional for local testing)* Start an HTTPS tunnel with ngrok or Cloudflare Tunnel:
-   ```bash
-   ngrok http 3000
-   ```
-   Set `NEXT_PUBLIC_TMA_URL` in `.env.local` to the generated HTTPS forwarding URL.
+The Telegram Bot webhook and commands are managed from `Friends-bingo-backend`. See the backend README for setup instructions using `npm run telegram:setup`.
 
 ---
 
@@ -144,7 +111,7 @@ To connect the bot and set up the Telegram Mini App:
 
 ```text
 src/
-├── app/                      # Next.js App Router (TMA WebApp shell & Webhook)
+├── app/                      # Next.js App Router (TMA WebApp shell)
 │   ├── (tma)/                # Mini App routes optimized for Telegram viewport
 │   │   ├── layout.tsx        # TMA Root Layout (TmaProvider, BottomNav, Header)
 │   │   ├── page.tsx          # Main Lobby & Operations
@@ -152,17 +119,11 @@ src/
 │   │   ├── cartelas/page.tsx # Cartela Purchase & Selection Grid
 │   │   ├── wallet/           # Wallet, Deposits & Withdrawals
 │   │   └── profile/page.tsx  # User Settings & Language
-│   ├── api/bot/route.ts      # GrammY Telegram Webhook endpoint (production)
 │   └── globals.css           # Styling & CSS variables
-├── bot/                      # GrammY Bot Subsystem
-│   ├── bot.ts                # Bot instantiation & middleware
-│   ├── polling.ts            # Local development runner (pnpm bot:dev)
-│   ├── commands/             # Bot command handlers (/start, /play, /wallet)
-│   └── keyboards/            # WebApp launch keyboards
 ├── features/                 # Self-contained domain modules (Clean Architecture)
 │   ├── auth/                 # Telegram initData Auth & Phone Linking
 │   ├── games/                # Game Operations, Lobby, Called Balls, Winner Dialog
-│   ├── cartelas/             # Cartela 5x5 Matrix & Pattern Evaluator
+│   ├── cartelas/             # Cartela 5×5 Matrix & Pattern Evaluator
 │   ├── claims/               # Bingo Claim Trigger & Status
 │   ├── wallet/               # Balances, Deposit Guides & Withdrawals
 │   └── profile/              # User Profile & Preferences
@@ -185,15 +146,14 @@ src/
 pnpm build
 ```
 
-### 2. Setting Up Webhook Mode
+### 2. Deploying to Vercel
 
-In production, rather than long-polling, Telegram sends incoming updates via an HTTPS webhook to `https://your-domain.com/api/bot`.
+Deploy the Mini App to Vercel. Ensure the following environment variables are configured in your Vercel project:
+- `NEXT_PUBLIC_API_URL` — Backend HTTPS URL
+- `NEXT_PUBLIC_SOCKET_URL` — Backend HTTPS URL
+- `NEXT_PUBLIC_TMA_URL` — This Mini App's public HTTPS URL
 
-Set the webhook URL with curl or browser:
-
-```bash
-curl -F "url=https://your-domain.com/api/bot" -F "secret_token=YOUR_WEBHOOK_SECRET" https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook
-```
+The Telegram Bot webhook is configured separately via `Friends-bingo-backend` using `npm run telegram:setup`.
 
 ---
 

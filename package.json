@@ -6,9 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint && tsc --noEmit",
-    "bot:dev": "tsx src/bot/polling.ts",
-    "bot:setup": "tsx scripts/setup-bot.ts"
+    "lint": "eslint && tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -25,7 +23,6 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^3.6.0",
-    "grammy": "^1.46.0",
     "lucide-react": "^1.29.0",
     "next": "16.4.6",
     "next-auth": "4.24.15",
