@@ -12,7 +12,7 @@ import { haptics } from "@/lib/telegram/haptics";
 
 export function Header() {
   const { user: tgUser } = useTma();
-  const { user, isAuthenticated, openAuthModal } = useAuth();
+  const { user, isAuthenticated, isLoading, openAuthModal } = useAuth();
   const { data: wallet } = useWalletQuery();
 
   const displayName =
@@ -42,7 +42,11 @@ export function Header() {
       </Link>
 
       <div className="flex items-center gap-2">
-        {isAuthenticated ? (
+        {isLoading ? (
+          <div className="flex h-7 w-20 items-center justify-center rounded-full border border-border bg-surface-raised px-3 py-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+          </div>
+        ) : isAuthenticated ? (
           <Link
             href="/wallet"
             onClick={() => haptics.selection()}

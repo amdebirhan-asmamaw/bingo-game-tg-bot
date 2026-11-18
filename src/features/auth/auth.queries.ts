@@ -12,8 +12,8 @@ export const authKeys = {
   currentUser: () => [...authKeys.all, "current-user"] as const,
 };
 
-export function useCurrentUser() {
-  const token = tokenStorage.getAccessToken();
+export function useCurrentUser(accessTokenProp?: string | null) {
+  const token = accessTokenProp !== undefined ? accessTokenProp : tokenStorage.getAccessToken();
 
   return useQuery({
     queryKey: authKeys.currentUser(),

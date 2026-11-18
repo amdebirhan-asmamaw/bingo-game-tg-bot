@@ -60,16 +60,5 @@
   "walletSnapshot": "የዋሌት ማጠቃለያ",
   "available": "ዝግጁ ሒሳብ",
   "locked": "በጨዋታ የተያዘ",
-  "security": "ደህንነት",
-  "signIn": "ግባ",
-  "signUp": "አካውንት ፍጠር",
-  "signOut": "ውጣ",
-  "loginTitle": "ወደ ፍሬንድስ ቢንጎ ይግቡ",
-  "loginSubtitle": "ጨዋታውን ለመቀጠል ስልክ ቁጥርዎን እና የይለፍ ቃልዎን ያስገቡ",
-  "phoneNumber": "ስልክ ቁጥር",
-  "password": "የይለፍ ቃል",
-  "fullName": "ሙሉ ስም",
-  "forgotPassword": "የይለፍ ቃል ረሱ?",
-  "guestPromptTitle": "ለመጫወት እና ለማሸነፍ ይቀላቀሉ",
-  "guestPromptSubtitle": "ካርቴላዎችን ለመመዝገብ፣ የቀጥታ ዙሮችን ለመጫወት እና ሽልማቶችን ለማውጣት ይግቡ ወይም አካውንት ይፍጠሩ።"
+  "security": "ደህንነት"
 }

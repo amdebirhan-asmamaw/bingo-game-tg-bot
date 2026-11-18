@@ -77,8 +77,8 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       setOtpError(null);
     }
 
-    if (!newPassword || newPassword.length < 6) {
-      setPasswordError("Password must be at least 6 characters");
+    if (!newPassword || newPassword.length < 8) {
+      setPasswordError("Password must be at least 8 characters");
       isValid = false;
     } else {
       setPasswordError(null);

@@ -83,7 +83,15 @@ export default function ProfilePage() {
   return (
     <div className="space-y-4 pb-24">
       {/* Profile Header */}
-      {!isAuthenticated ? (
+      {isUserLoading ? (
+        <div className="flex items-center gap-4 rounded-3xl border border-border bg-card p-5 shadow-sm animate-pulse">
+          <div className="h-16 w-16 rounded-2xl bg-surface-raised" />
+          <div className="flex-1 space-y-2">
+            <div className="h-4 w-32 rounded bg-surface-raised" />
+            <div className="h-3 w-24 rounded bg-surface-raised" />
+          </div>
+        </div>
+      ) : !isAuthenticated ? (
         <div className="flex flex-col items-center text-center gap-3 rounded-3xl border border-border bg-card p-6 shadow-sm transition-colors">
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-800 to-indigo-600 text-3xl font-black text-white shadow-lg">
             👤
@@ -488,7 +496,9 @@ export default function ProfilePage() {
       </div>
 
       {/* Logout or Sign In Button */}
-      {isAuthenticated ? (
+      {isUserLoading ? (
+        <div className="h-12 w-full animate-pulse rounded-2xl bg-card border border-border" />
+      ) : isAuthenticated ? (
         <button
           type="button"
           onClick={() => {

@@ -60,16 +60,5 @@
   "walletSnapshot": "Wallet Snapshot",
   "available": "Available",
   "locked": "In-Game Hold",
-  "security": "Security",
-  "signIn": "Sign In",
-  "signUp": "Create Account",
-  "signOut": "Log Out",
-  "loginTitle": "Sign in to Friends Bingo",
-  "loginSubtitle": "Enter your phone and password to continue playing",
-  "phoneNumber": "Phone Number",
-  "password": "Password",
-  "fullName": "Full Name",
-  "forgotPassword": "Forgot Password?",
-  "guestPromptTitle": "Join Friends Bingo to Play",
-  "guestPromptSubtitle": "Sign in or create an account to reserve lucky cartelas, play live draws, and withdraw real cash prizes."
+  "security": "Security"
 }

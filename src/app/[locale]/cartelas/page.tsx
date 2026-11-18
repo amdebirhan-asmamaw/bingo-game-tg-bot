@@ -17,7 +17,7 @@ import { toast } from "sonner";
 
 export default function CartelasPage() {
   const t = useTranslations();
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { isAuthenticated, isLoading: isAuthLoading, openAuthModal } = useAuth();
   const { data: operations } = useCurrentOperations();
 
   const activeSession =
@@ -148,7 +148,11 @@ export default function CartelasPage() {
           )}
         </div>
 
-        {!isAuthenticated ? (
+        {isAuthLoading ? (
+          <div className="py-8 text-center text-xs text-muted-foreground animate-pulse">
+            Checking cartela permissions...
+          </div>
+        ) : !isAuthenticated ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-amber-500/30 bg-amber-500/5 p-6 text-center space-y-2">
             <span className="text-3xl">🔑</span>
             <p className="text-xs font-bold text-foreground">Sign In to Register Cartelas</p>

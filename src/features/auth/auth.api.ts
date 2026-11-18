@@ -10,6 +10,7 @@ import {
 } from "./auth.types";
 import { tokenStorage } from "@/lib/auth/token-storage";
 import { normalizeEthiopianPhone } from "@/lib/utils/phone.util";
+import { getDeviceId } from "@/lib/auth/device-id";
 
 export function parseTelegramInitData(initData: string) {
   const params = new URLSearchParams(initData);
@@ -47,7 +48,7 @@ export const authApi = {
       telegram?: NonNullable<ReturnType<typeof parseTelegramInitData>>;
       deviceId: string;
     } = {
-      deviceId: deviceId || "telegram-miniapp",
+      deviceId: deviceId || getDeviceId(),
     };
 
     if (rawInitData) {
@@ -99,7 +100,7 @@ export const authApi = {
       ticket,
       phoneNumber: normalizedPhone,
       otp: otp.trim(),
-      deviceId: deviceId || "telegram-miniapp",
+      deviceId: deviceId || getDeviceId(),
     });
 
     if (data.accessToken && data.refreshToken) {
@@ -114,7 +115,7 @@ export const authApi = {
     const { data } = await apiClient.post<AuthSuccessResponse>("/auth/login", {
       phoneNumber,
       password: credentials.password,
-      deviceId: credentials.deviceId || "telegram-miniapp",
+      deviceId: credentials.deviceId || getDeviceId(),
     });
 
     if (data.accessToken && data.refreshToken) {
@@ -139,7 +140,7 @@ export const authApi = {
       phoneNumber,
       password: credentials.password,
       otp: credentials.otp.trim(),
-      deviceId: credentials.deviceId || "telegram-miniapp",
+      deviceId: credentials.deviceId || getDeviceId(),
     });
 
     if (data.accessToken && data.refreshToken) {
@@ -200,7 +201,7 @@ export const authApi = {
   async getSessions(): Promise<AuthSession[]> {
     const refreshToken = tokenStorage.getRefreshToken() || "";
     const { data } = await apiClient.get<AuthSession[]>("/auth/sessions", {
-      params: { refreshToken, deviceId: "telegram-miniapp" },
+      params: { refreshToken, deviceId: getDeviceId() },
     });
     return Array.isArray(data) ? data : [];
   },
@@ -211,12 +212,12 @@ export const authApi = {
       try {
         await apiClient.post("/auth/logout", {
           refreshToken,
-          deviceId: "telegram-miniapp",
+          deviceId: getDeviceId(),
         });
       } catch {
         // Silently continue clearing client state even if network call fails
       }
     }
-    tokenStorage.clearTokens();
+    tokenStorage.setSignedOut(true);
   },
 };

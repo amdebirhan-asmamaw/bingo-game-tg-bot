@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { useRouter, usePathname, Link } from "@/i18n/navigation";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { useCurrentUser, authApi, SecurityPasswordModal } from "@/features/auth";
+import { useAuth, SecurityPasswordModal } from "@/features/auth";
 import { useWalletQuery } from "@/features/wallet";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
@@ -22,7 +22,7 @@ export default function MorePage() {
 
   const { theme, setTheme, resolvedTheme } = useTheme();
   const { user: tgUser } = useTma();
-  const { data: user, isLoading: isUserLoading } = useCurrentUser();
+  const { user, isAuthenticated, isLoading: isUserLoading, openAuthModal, logout } = useAuth();
   const { data: wallet } = useWalletQuery();
 
   const [soundEnabled, setSoundEnabled] = useState(() => !soundEffects.getMuted());
@@ -72,9 +72,7 @@ export default function MorePage() {
     setIsLoggingOut(true);
     haptics.notification("warning");
     try {
-      await authApi.logout();
-      queryClient.clear();
-      toast.success(t("loggedOut") || "Logged out successfully");
+      await logout();
       router.replace("/play");
     } catch {
       toast.error("Failed to log out");
@@ -426,18 +424,33 @@ export default function MorePage() {
         <p className="text-[10px] text-muted-foreground">Version 1.0.0 • Verified Fair Gaming</p>
       </div>
 
-      {/* 10. Logout Button */}
-      <button
-        type="button"
-        onClick={() => {
-          haptics.notification("warning");
-          setIsLogoutConfirmOpen(true);
-        }}
-        disabled={isLoggingOut}
-        className="w-full rounded-2xl border border-rose-500/40 bg-rose-500/10 py-3.5 text-sm font-black text-rose-500 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
-      >
-        {isLoggingOut ? "Logging out..." : "🚪 Log Out"}
-      </button>
+      {/* 10. Logout or Sign In Button */}
+      {isUserLoading ? (
+        <div className="h-12 w-full animate-pulse rounded-2xl bg-card border border-border" />
+      ) : isAuthenticated ? (
+        <button
+          type="button"
+          onClick={() => {
+            haptics.notification("warning");
+            setIsLogoutConfirmOpen(true);
+          }}
+          disabled={isLoggingOut}
+          className="w-full rounded-2xl border border-rose-500/40 bg-rose-500/10 py-3.5 text-sm font-black text-rose-500 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
+        >
+          {isLoggingOut ? "Logging out..." : "🚪 Log Out"}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            haptics.selection();
+            openAuthModal("guest_prompt");
+          }}
+          className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3.5 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95"
+        >
+          🔑 Sign In / Create Account
+        </button>
+      )}
 
       {/* Logout Confirmation Dialog */}
       {isLogoutConfirmOpen && (

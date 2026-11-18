@@ -10,13 +10,22 @@ import { CURRENCY } from "@/lib/utils/money.util";
 
 export default function WalletOverviewPage() {
   const t = useTranslations();
-  const { isAuthenticated, openAuthModal } = useAuth();
-  const { data: wallet, isLoading } = useWalletQuery();
+  const { isAuthenticated, isLoading: isAuthLoading, openAuthModal } = useAuth();
+  const { data: wallet, isLoading: isWalletLoading } = useWalletQuery();
   const { data: transactions = [] } = useTransactionsQuery();
 
   const balance = wallet?.balance ?? 0;
   const lockedBalance = wallet?.lockedBalance ?? 0;
   const bonusCartelas = wallet?.bonusCartelas ?? 0;
+
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4 pb-20 animate-pulse">
+        <div className="h-44 rounded-3xl bg-card border border-border" />
+        <div className="h-28 rounded-3xl bg-card border border-border" />
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -78,7 +87,7 @@ export default function WalletOverviewPage() {
 
         <div className="mt-2 flex items-baseline gap-2">
           <span className="text-3xl font-black tracking-tight text-foreground">
-            {isLoading ? "..." : balance.toLocaleString()}
+            {isWalletLoading ? "..." : balance.toLocaleString()}
           </span>
           <span className="text-sm font-bold text-amber-600 dark:text-amber-400">{CURRENCY}</span>
         </div>

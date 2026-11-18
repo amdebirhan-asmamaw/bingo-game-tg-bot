@@ -35,8 +35,8 @@ export function SecurityPasswordModal({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 6) {
-      const errLen = "New password must be at least 6 characters";
+    if (newPassword.length < 8) {
+      const errLen = "New password must be at least 8 characters";
       toast.error(errLen);
       return;
     }
@@ -87,8 +87,8 @@ export function SecurityPasswordModal({
       toast.error(errOtp);
       return;
     }
-    if (newPassword.length < 6) {
-      const errLen = "New password must be at least 6 characters";
+    if (newPassword.length < 8) {
+      const errLen = "New password must be at least 8 characters";
       toast.error(errLen);
       return;
     }

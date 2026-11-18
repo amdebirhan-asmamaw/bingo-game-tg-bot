@@ -60,16 +60,5 @@
   "walletSnapshot": "ሕጽር ዝበለ ዋሌት",
   "available": "ዘሎ ሕሳብ",
   "locked": "ኣብ ጸወታ ዘሎ",
-  "security": "ድሕንነት",
-  "signIn": "እቶ",
-  "signUp": "ሓድሽ ሕሳብ ፍጠር",
-  "signOut": "ውጻእ",
-  "loginTitle": "ናብ ፍሬንድስ ቢንጎ እተዉ",
-  "loginSubtitle": "ጸወታ ንምቕጻል ቁጽሪ ስልክኹምን ናይ ምስጢር ቃልኩምን ኣእትዉ",
-  "phoneNumber": "ቁጽሪ ስልኪ",
-  "password": "ናይ ምስጢር ቓል",
-  "fullName": "ሙሉእ ስም",
-  "forgotPassword": "ናይ ምስጢር ቃል ረሲዕኩም?",
-  "guestPromptTitle": "ንምጽዋትን ንምዕዋትን ተጸንበሩ",
-  "guestPromptSubtitle": "ካርተላ ንምምዝጋብን ሽልማት ገንዘብ ንምውጻእን እተዉ ወይ ሓድሽ ሕሳብ ፍጠሩ።"
+  "security": "ድሕንነት"
 }

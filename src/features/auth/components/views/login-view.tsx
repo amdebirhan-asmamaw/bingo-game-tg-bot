@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Phone, Lock, Send, ArrowRight } from "lucide-react";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { AuthModalMode } from "../../auth.types";
+import { appConfig } from "@/config/app-config";
 
 interface LoginViewProps {
   onSuccess: () => void;
@@ -40,8 +41,8 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
     if (!password) {
       setPasswordError("Password is required");
       isValid = false;
-    } else if (password.length < 6) {
-      setPasswordError("Password must be at least 6 characters");
+    } else if (password.length < 8) {
+      setPasswordError("Password must be at least 8 characters");
       isValid = false;
     } else {
       setPasswordError(null);
@@ -77,6 +78,14 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
   };
 
   const handleTelegramAuth = async () => {
+    // If accessing from a standalone web browser without Telegram initData, open Widget
+    if (!initData && !isTma) {
+      haptics.selection();
+      const widgetUrl = `${appConfig.apiUrl}/auth/telegram/widget`;
+      window.open(widgetUrl, "telegram_auth_widget", "width=550,height=470,menubar=no,toolbar=no");
+      return;
+    }
+
     try {
       haptics.impact("medium");
       const res = await telegramAuthMutation.mutateAsync(initData);

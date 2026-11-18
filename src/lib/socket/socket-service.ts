@@ -9,18 +9,20 @@ class SocketService {
   private listeners = new Map<string, Set<SocketEventListener>>();
   private joinedSessionId: string | null = null;
   private isConnecting = false;
+  private tokenUnsubscribe: (() => void) | null = null;
 
   public connect(): void {
     if (typeof window === "undefined") return;
     if (this.socket?.connected || this.isConnecting) return;
 
-    const token = tokenStorage.getAccessToken();
     this.isConnecting = true;
 
+    // Use dynamic auth callback so every handshake and reconnect uses the freshest JWT token
     this.socket = io(`${appConfig.socketUrl}/realtime`, {
       path: "/socket.io",
-      auth: {
-        token: token || "",
+      auth: (cb) => {
+        const currentToken = tokenStorage.getAccessToken() || "";
+        cb({ token: currentToken });
       },
       transports: ["websocket", "polling"],
       reconnection: true,
@@ -52,6 +54,15 @@ class SocketService {
         callbacks.forEach((cb) => cb(data));
       });
     });
+
+    // Listen to token updates: if access token rotates, update socket auth property
+    if (!this.tokenUnsubscribe) {
+      this.tokenUnsubscribe = tokenStorage.onTokenChange((newToken) => {
+        if (this.socket) {
+          this.socket.auth = { token: newToken || "" };
+        }
+      });
+    }
   }
 
   public disconnect(): void {
@@ -60,6 +71,10 @@ class SocketService {
       this.socket = null;
       this.joinedSessionId = null;
       this.isConnecting = false;
+    }
+    if (this.tokenUnsubscribe) {
+      this.tokenUnsubscribe();
+      this.tokenUnsubscribe = null;
     }
   }
 
@@ -104,7 +119,11 @@ class SocketService {
   }
 
   public isConnected(): boolean {
-    return this.socket?.connected ?? false;
+    return Boolean(this.socket?.connected);
+  }
+
+  public getConnected(): boolean {
+    return this.isConnected();
   }
 }
 
