@@ -26,6 +26,12 @@ const SOUND_EVENT_ITEMS: SoundToggleItem[] = [
     previewSound: "ball_called",
   },
   {
+    key: "gameStart",
+    title: "Game & Round Start",
+    description: "Introductory chime when registration ends and live game begins",
+    previewSound: "game_start",
+  },
+  {
     key: "voiceAnnouncerEnabled",
     title: "Voice Number Caller",
     description: "Speak the letter & number aloud via device speech synthesis",

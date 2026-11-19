@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import confetti from "canvas-confetti";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -25,9 +25,12 @@ export function ClaimButton({
 }: ClaimButtonProps) {
   const t = useTranslations();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const lastClickRef = useRef<number>(0);
 
   const handleClaim = async () => {
-    if (!eligibleCartelaId || isSubmitting || disabled) return;
+    const now = Date.now();
+    if (!eligibleCartelaId || isSubmitting || disabled || now - lastClickRef.current < 2000) return;
+    lastClickRef.current = now;
 
     setIsSubmitting(true);
     haptics.impact("heavy");

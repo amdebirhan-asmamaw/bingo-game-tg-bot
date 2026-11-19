@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Flame, Sparkles, Ticket } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Link, useRouter } from "@/i18n/navigation";
 import {
+  gameKeys,
   gamesApi,
   useCancelReservationMutation,
   useConfirmReservationMutation,
@@ -24,6 +26,7 @@ import {
   BulkRegistrationBar,
   CartelaCard,
   CartelaPickerGrid,
+  cartelaKeys,
   flattenCartelaMatrix,
   FREE_CELL_INDEX,
   useAvailableCartelas,
@@ -38,15 +41,12 @@ import { evaluateCartelaRule, type GameRuleType } from "../cartela-pattern-evalu
 import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
 import {
   type CalledBall,
+  initialLiveState,
   liveGameReducer,
-  type LiveGameState,
   LiveResumeSyncCoordinator,
   serverClock,
 } from "../live-state-engine";
-import {
-  resolveLivePresentationPhase,
-  secondsUntilIso,
-} from "../live-presentation-phase";
+import { resolveLivePresentationPhase } from "../live-presentation-phase";
 import type { CartelaReservationResult } from "../games.types";
 import { claimsApi, ClaimButton } from "@/features/claims";
 import { useSocket } from "@/lib/socket/socket-provider";
@@ -68,21 +68,11 @@ interface LiveArenaViewProps {
 
 type SortMode = "smart" | "lines" | "manual";
 
-const initialLiveState: LiveGameState = {
-  sessionId: null,
-  status: "DISCONNECTED",
-  highestOrder: 0,
-  calledBalls: [],
-  calledNumbersSet: new Set(),
-  lastSyncAt: 0,
-  isSyncing: false,
-  syncGapDetected: false,
-};
-
 export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveArenaViewProps) {
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const { data: operations } = useCurrentOperations();
   const { on, joinSession, leaveSession, isConnected } = useSocket();
   const { user, isAuthenticated, requireAuth } = useAuth();
@@ -143,7 +133,21 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     name?: string;
     prize?: number;
     cartelaNumber?: number;
+    matrix?: number[][];
+    winningIndices?: number[];
   }>({ isOpen: false });
+
+  // Reset marks, session state and dedupes seamlessly when game session transitions
+  const lastSessionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (sessionId && lastSessionIdRef.current && lastSessionIdRef.current !== sessionId) {
+      setMarksMap({});
+      dispatch({ type: "RESET_SESSION" });
+      autoClaimedKeysRef.current.clear();
+      setWinnerInfo({ isOpen: false });
+    }
+    lastSessionIdRef.current = sessionId || null;
+  }, [sessionId]);
 
   useTelegramBackButton(() => {
     router.replace("/");
@@ -237,6 +241,15 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     }
   }, [liveState.syncGapDetected, syncSessionSnapshot]);
 
+  const playedStartRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (activeSession?.status === "PLAYING" && playedStartRef.current !== activeSession.id) {
+      playedStartRef.current = activeSession.id;
+      void soundEffects.playSound("game_start");
+    }
+  }, [activeSession?.status, activeSession?.id]);
+
   useEffect(() => {
     if (activeSession?.status === "PLAYING" || activeSession?.status === "WINNER_WINDOW") {
       enableClosingConfirmation();
@@ -246,11 +259,12 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     return () => disableClosingConfirmation();
   }, [activeSession?.status]);
 
-  // Socket room lifecycle & live game listeners
+  // Socket room lifecycle & full live game listener suite
   useEffect(() => {
     if (!sessionId) return;
     joinSession(sessionId);
 
+    // 1. Number called
     const unsubCalled = on(SOCKET_EVENTS.GAME_NUMBER_CALLED, (payload: unknown) => {
       const p = payload as {
         number: number;
@@ -270,34 +284,177 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
       soundEffects.announceBall(ball.letter, ball.number);
     });
 
+    // 2. Game status changed (NEXT -> READY -> PLAYING -> CHECKING -> WINNER_WINDOW -> FINISHED)
+    const unsubStatus = on(SOCKET_EVENTS.GAME_STATUS_CHANGED, (payload: unknown) => {
+      const p = payload as {
+        sessionId?: string;
+        newStatus?: string;
+        status?: string;
+        previousStatus?: string;
+      };
+      if (p.sessionId && p.sessionId !== sessionId) return;
+
+      const nextStatus = p.newStatus || p.status;
+      if (nextStatus) {
+        dispatch({ type: "SET_STATUS", status: nextStatus });
+        if (nextStatus === "PLAYING") {
+          void soundEffects.playSound("game_start");
+        } else if (nextStatus === "WINNER_WINDOW") {
+          void soundEffects.playSound("winner_window");
+        }
+      }
+
+      void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
+      void queryClient.invalidateQueries({ queryKey: gameKeys.session(sessionId) });
+    });
+
+    // 3. Claim checking pause
+    const unsubChecking = on(SOCKET_EVENTS.GAME_BINGO_CHECKING, (payload: unknown) => {
+      const p = payload as {
+        sessionId?: string;
+        claimAttemptId?: string;
+        claimantName?: string;
+        claimantUserId?: string;
+      };
+      if (p.sessionId && p.sessionId !== sessionId) return;
+
+      dispatch({
+        type: "SET_CHECKING",
+        isChecking: true,
+        claimant: p.claimantName || "Player",
+      });
+    });
+
+    // 4. Bingo valid (winner identified)
     const unsubValid = on(SOCKET_EVENTS.GAME_BINGO_VALID, (payload: unknown) => {
       const p = payload as {
         winnerName?: string;
         prizeAmount?: number;
         cartelaNumber?: number;
         sessionId?: string;
+        matrix?: number[][];
+        winningIndices?: number[];
       };
       if (p.sessionId && p.sessionId !== sessionId) return;
+
+      dispatch({ type: "SET_CHECKING", isChecking: false });
       setWinnerInfo({
         isOpen: true,
         name: p.winnerName || "Lucky Player",
         prize: p.prizeAmount ?? activeSession?.prizePool,
         cartelaNumber: p.cartelaNumber,
+        matrix: p.matrix,
+        winningIndices: p.winningIndices,
       });
+      void soundEffects.playSound("winner_window");
+      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
     });
 
+    // 5. Bingo invalid (claim rejected)
     const unsubInvalid = on(SOCKET_EVENTS.GAME_BINGO_INVALID, (payload: unknown) => {
       const p = payload as { reason?: string; message?: string; sessionId?: string };
       if (p.sessionId && p.sessionId !== sessionId) return;
+
+      dispatch({ type: "SET_CHECKING", isChecking: false });
       const errMsg = p.reason || p.message || t("claimInvalid");
       toast.error(errMsg);
+    });
+
+    // 6. Winner window started (multi-winner countdown)
+    const unsubWinnerWindow = on(
+      SOCKET_EVENTS.GAME_WINNER_WINDOW_STARTED,
+      (payload: unknown) => {
+        const p = payload as {
+          sessionId?: string;
+          endsAt?: string;
+          durationMs?: number;
+        };
+        if (p.sessionId && p.sessionId !== sessionId) return;
+
+        const endsAt =
+          p.endsAt ||
+          new Date(Date.now() + (p.durationMs ?? 10000)).toISOString();
+        dispatch({ type: "START_WINNER_WINDOW", endsAt });
+        void soundEffects.playSound("winner_window");
+      },
+    );
+
+    // 7. Cartelas updated (reservations / registrations by any player)
+    const unsubCartelasUpdated = on(
+      SOCKET_EVENTS.SESSION_CARTELAS_UPDATED,
+      (payload: unknown) => {
+        const p = payload as { sessionId?: string };
+        if (p.sessionId && p.sessionId !== sessionId) return;
+
+        void queryClient.invalidateQueries({
+          queryKey: cartelaKeys.available(sessionId),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: gameKeys.registrationState(sessionId),
+        });
+      },
+    );
+
+    // 8. My cartela registered confirmation
+    const unsubMyCartela = on(
+      SOCKET_EVENTS.MY_CARTELA_REGISTERED,
+      (payload: unknown) => {
+        const p = payload as { sessionId?: string };
+        if (p.sessionId && p.sessionId !== sessionId) return;
+
+        void queryClient.invalidateQueries({
+          queryKey: cartelaKeys.myCartelas(sessionId),
+        });
+        void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      },
+    );
+
+    // 9. Game finished (settlement & round recap)
+    const unsubFinished = on(SOCKET_EVENTS.GAME_FINISHED, (payload: unknown) => {
+      const p = payload as {
+        sessionId?: string;
+        winners?: Array<{
+          winnerName: string;
+          prizeAmount: number;
+          cartelaNumber: number;
+          matrix?: number[][];
+          winningIndices?: number[];
+        }>;
+      };
+      if (p.sessionId && p.sessionId !== sessionId) return;
+
+      if (p.winners && p.winners.length > 0) {
+        const primary = p.winners[0];
+        setWinnerInfo({
+          isOpen: true,
+          name: primary.winnerName,
+          prize: primary.prizeAmount,
+          cartelaNumber: primary.cartelaNumber,
+          matrix: primary.matrix,
+          winningIndices: primary.winningIndices,
+        });
+      }
+      void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
+      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+    });
+
+    // 10. Wallet updated
+    const unsubWallet = on(SOCKET_EVENTS.WALLET_UPDATED, () => {
+      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
     });
 
     return () => {
       leaveSession(sessionId);
       unsubCalled();
+      unsubStatus();
+      unsubChecking();
       unsubValid();
       unsubInvalid();
+      unsubWinnerWindow();
+      unsubCartelasUpdated();
+      unsubMyCartela();
+      unsubFinished();
+      unsubWallet();
     };
   }, [
     sessionId,
@@ -306,6 +463,7 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     joinSession,
     leaveSession,
     activeSession?.prizePool,
+    queryClient,
     t,
   ]);
 
@@ -476,9 +634,23 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
       }, "guest_prompt");
       return;
     }
+
+    const cartelasToRegister = Array.from(selectedPickerIds).map((id) => {
+      const item = pickerItems.find((p) => p.id === id);
+      return {
+        cartelaId: id,
+        cartelaNumber: item?.cartelaNumber ?? 1,
+      };
+    });
+
+    const resolvedSlotId =
+      activeSession?.gameSlotId || activeSession?.gameSlot?.id || activeSession?.id;
+
     try {
       await registerMutation.mutateAsync({
         sessionId,
+        slotId: resolvedSlotId,
+        cartelas: cartelasToRegister,
         cartelaIds: Array.from(selectedPickerIds),
         paymentSource,
       });
@@ -579,7 +751,7 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
       {/* Winner Window / Chain Inter-Round Pause Countdown */}
       {(phase === "winnerWindow" || phase === "interRoundPause") && (
         <WinnerWindowBanner
-          winnerWindowEndsAt={activeSession.winnerWindowEndsAt}
+          winnerWindowEndsAt={liveState.winnerWindowEndsAt || activeSession.winnerWindowEndsAt}
           isChainPause={phase === "interRoundPause"}
           roundPausedUntil={activeSession.roundPausedUntil}
         />
@@ -590,6 +762,28 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
         <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-center">
           <p className="text-xs font-black text-amber-600 dark:text-amber-300">
             Registration Closed — Preparing First Ball...
+          </p>
+        </div>
+      )}
+
+      {/* Checking Claim Pause Banner */}
+      {(liveState.isChecking || phase === "checking") && (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-500/50 bg-amber-500/15 px-4 py-3 text-center animate-pulse">
+          <span className="h-2 w-2 rounded-full bg-amber-500 animate-ping" />
+          <p className="text-xs font-black text-amber-500">
+            Verifying BINGO claim by {liveState.checkingClaimant || "a player"}... Number calls paused.
+          </p>
+        </div>
+      )}
+
+      {/* Game Finished / Round Review Banner */}
+      {phase === "review" && (
+        <div className="rounded-2xl border border-purple-500/40 bg-purple-500/10 px-4 py-3 text-center space-y-1">
+          <p className="text-xs font-black text-purple-700 dark:text-purple-300">
+            Game Round Finished
+          </p>
+          <p className="text-[10px] text-muted-foreground">
+            Waiting for next game to begin... Next round queues automatically.
           </p>
         </div>
       )}
@@ -803,12 +997,20 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
 
       <WinnerDialog
         isOpen={winnerInfo.isOpen}
-        onClose={() => setWinnerInfo({ isOpen: false })}
+        onClose={() => {
+          setWinnerInfo({ isOpen: false });
+          setMarksMap({});
+        }}
         winnerName={winnerInfo.name}
         prizeAmount={winnerInfo.prize}
         cartelaNumber={winnerInfo.cartelaNumber}
+        matrix={winnerInfo.matrix}
+        winningIndices={winnerInfo.winningIndices}
         pauseEndsAt={
-          activeSession.roundPausedUntil || activeSession.winnerWindowEndsAt || null
+          activeSession.roundPausedUntil ||
+          liveState.winnerWindowEndsAt ||
+          activeSession.winnerWindowEndsAt ||
+          null
         }
       />
     </div>

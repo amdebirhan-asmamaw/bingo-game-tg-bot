@@ -23,6 +23,8 @@ interface WinnerDialogProps {
   winnerName?: string;
   prizeAmount?: number;
   cartelaNumber?: number;
+  matrix?: number[][];
+  winningIndices?: number[];
   pauseEndsAt?: number | string | null;
 }
 
@@ -33,6 +35,8 @@ export function WinnerDialog({
   winnerName = "Lucky Player",
   prizeAmount = 0,
   cartelaNumber,
+  matrix,
+  winningIndices,
   pauseEndsAt,
 }: WinnerDialogProps) {
   const t = useTranslations();
@@ -47,9 +51,11 @@ export function WinnerDialog({
         winnerName,
         prizeAmount,
         cartelaNumber: cartelaNumber ?? 1,
+        matrix,
+        winningIndices,
       },
     ];
-  }, [winnersProp, winnerName, prizeAmount, cartelaNumber]);
+  }, [winnersProp, winnerName, prizeAmount, cartelaNumber, matrix, winningIndices]);
 
   useEffect(() => {
     if (isOpen) {
@@ -203,11 +209,14 @@ export function WinnerDialog({
         {/* Action Button with Countdown */}
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            haptics.selection();
+            onClose();
+          }}
           className="relative w-full overflow-hidden rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 py-3 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/30 transition hover:opacity-95 active:scale-95"
         >
           <span>
-            CONTINUE {secondsRemaining !== null && `(${secondsRemaining}s)`}
+            READY FOR NEXT ROUND {secondsRemaining !== null && `(${secondsRemaining}s)`}
           </span>
         </button>
       </div>

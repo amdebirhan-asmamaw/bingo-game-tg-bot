@@ -87,6 +87,8 @@ class SoundEffectsManager {
     switch (soundName) {
       case "ball_called":
         return p.ballCalled;
+      case "game_start":
+        return p.gameStart;
       case "countdown_tick":
         return p.countdownTick;
       case "card_dab":
@@ -161,6 +163,7 @@ class SoundEffectsManager {
           this.soundBuffers.set(soundName, decodedBuffer);
         } catch {
           if (soundName === "ball_called") this.playSynthesizedTone(587.33, 0.2);
+          else if (soundName === "game_start") this.playSynthesizedTone(440.0, 0.35);
           else if (soundName === "bingo_valid") this.playSynthesizedTone(880.0, 0.4);
           else if (soundName === "winner_window") this.playSynthesizedTone(1046.5, 0.5);
           else this.playSynthesizedTone(440.0, 0.25);

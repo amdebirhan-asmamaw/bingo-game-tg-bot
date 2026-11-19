@@ -37,16 +37,30 @@ export function useRegisterCartelaMutation() {
   return useMutation({
     mutationFn: async ({
       sessionId,
+      slotId,
+      cartelas,
       cartelaIds,
       cartelaId,
       paymentSource = "MONEY_WALLET",
     }: {
       sessionId: string;
+      slotId?: string;
+      cartelas?: Array<{ cartelaId: string; cartelaNumber: number }>;
       cartelaIds?: string[];
       cartelaId?: string;
       paymentSource?: RegistrationPaymentSource;
     }) => {
+      // 1. Bulk atomic registration when slotId and cartelas list are provided
+      if (slotId && cartelas && cartelas.length > 0) {
+        return cartelasApi.registerSlotCartelasBulk(slotId, cartelas, paymentSource);
+      }
+
+      // 2. Single or fallback item registration
       const ids = cartelaIds || (cartelaId ? [cartelaId] : []);
+      if (ids.length === 1) {
+        return cartelasApi.registerCartela(sessionId, ids[0], paymentSource);
+      }
+
       const results = [];
       for (const id of ids) {
         const res = await cartelasApi.registerCartela(sessionId, id, paymentSource);
@@ -58,6 +72,7 @@ export function useRegisterCartelaMutation() {
       void queryClient.invalidateQueries({
         queryKey: cartelaKeys.myCartelas(variables.sessionId),
       });
+      void queryClient.invalidateQueries({ queryKey: cartelaKeys.available(variables.sessionId) });
       void queryClient.invalidateQueries({ queryKey: ["wallet"] });
       void queryClient.invalidateQueries({ queryKey: ["games"] });
     },

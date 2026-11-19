@@ -24,7 +24,9 @@ export interface ResolvedSessionResult {
   clearCookie: boolean;
 }
 
-export async function getServerSessionJwt(req: NextRequest): Promise<JWT | null> {
+export async function getServerSessionJwt(
+  req: NextRequest,
+): Promise<JWT | null> {
   return getToken({
     req,
     secret: getNextAuthSecret(),
@@ -87,11 +89,21 @@ export async function resolveServerAccessToken(
   const jwt = await getServerSessionJwt(req);
 
   if (!jwt) {
-    return { accessToken: null, jwt: null, updatedJwt: null, clearCookie: false };
+    return {
+      accessToken: null,
+      jwt: null,
+      updatedJwt: null,
+      clearCookie: false,
+    };
   }
 
   if (jwt.error === "RefreshAccessTokenError") {
-    return { accessToken: null, jwt: null, updatedJwt: null, clearCookie: true };
+    return {
+      accessToken: null,
+      jwt: null,
+      updatedJwt: null,
+      clearCookie: true,
+    };
   }
 
   const isFresh =
@@ -110,7 +122,10 @@ export async function resolveServerAccessToken(
 
   // Strategy 1: Refresh backend token pair using HTTP-only cookie refreshToken
   if (jwt.refreshToken) {
-    const refreshed = await refreshBackendSession(jwt.refreshToken, jwt.deviceId);
+    const refreshed = await refreshBackendSession(
+      jwt.refreshToken,
+      jwt.deviceId,
+    );
     if (refreshed) {
       const updatedJwt: JWT = {
         ...jwt,
@@ -133,7 +148,10 @@ export async function resolveServerAccessToken(
   if (options?.allowTelegramFallback) {
     const freshInitData = req.headers.get("x-telegram-init-data")?.trim();
     if (freshInitData) {
-      const reauthed = await tryBoundedTelegramReauth(freshInitData, jwt.deviceId);
+      const reauthed = await tryBoundedTelegramReauth(
+        freshInitData,
+        jwt.deviceId,
+      );
       if (reauthed) {
         const updatedJwt: JWT = {
           ...jwt,

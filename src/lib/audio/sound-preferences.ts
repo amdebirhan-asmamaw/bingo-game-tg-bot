@@ -1,6 +1,7 @@
 export interface SoundPreferences {
   masterEnabled: boolean;
   ballCalled: boolean;
+  gameStart: boolean;
   countdownTick: boolean;
   cardDab: boolean;
   bingoFanfare: boolean;
@@ -15,6 +16,7 @@ const LEGACY_MUTE_KEY = "fb_sound_muted";
 export const DEFAULT_SOUND_PREFERENCES: SoundPreferences = {
   masterEnabled: true,
   ballCalled: true,
+  gameStart: true,
   countdownTick: true,
   cardDab: true,
   bingoFanfare: true,

@@ -21,6 +21,9 @@ export interface LiveGameState {
   lastSyncAt: number;
   isSyncing: boolean;
   syncGapDetected: boolean;
+  isChecking: boolean;
+  checkingClaimant: string | null;
+  winnerWindowEndsAt: string | null;
 }
 
 export type LiveGameAction =
@@ -28,7 +31,24 @@ export type LiveGameAction =
   | { type: "RECONCILE_SNAPSHOT"; sessionId: string; status: string; balls: CalledBall[] }
   | { type: "ADD_CALLED_BALL"; sessionId: string; ball: CalledBall }
   | { type: "SET_SYNCING"; isSyncing: boolean }
+  | { type: "SET_CHECKING"; isChecking: boolean; claimant?: string | null }
+  | { type: "START_WINNER_WINDOW"; endsAt: string }
+  | { type: "SET_STATUS"; status: string }
   | { type: "RESET_SESSION" };
+
+export const initialLiveState: LiveGameState = {
+  sessionId: null,
+  status: "DISCONNECTED",
+  highestOrder: 0,
+  calledBalls: [],
+  calledNumbersSet: new Set(),
+  lastSyncAt: 0,
+  isSyncing: false,
+  syncGapDetected: false,
+  isChecking: false,
+  checkingClaimant: null,
+  winnerWindowEndsAt: null,
+};
 
 export function liveGameReducer(state: LiveGameState, action: LiveGameAction): LiveGameState {
   switch (action.type) {
@@ -36,6 +56,7 @@ export function liveGameReducer(state: LiveGameState, action: LiveGameAction): L
       const balls = action.balls || [];
       const highest = balls.reduce((max, b) => Math.max(max, b.order), 0);
       return {
+        ...state,
         sessionId: action.sessionId,
         status: action.status,
         highestOrder: highest,
@@ -44,6 +65,9 @@ export function liveGameReducer(state: LiveGameState, action: LiveGameAction): L
         lastSyncAt: Date.now(),
         isSyncing: false,
         syncGapDetected: false,
+        isChecking: false,
+        checkingClaimant: null,
+        winnerWindowEndsAt: null,
       };
     }
 
@@ -102,17 +126,28 @@ export function liveGameReducer(state: LiveGameState, action: LiveGameAction): L
     case "SET_SYNCING":
       return { ...state, isSyncing: action.isSyncing };
 
-    case "RESET_SESSION":
+    case "SET_CHECKING":
       return {
-        sessionId: null,
-        status: "DISCONNECTED",
-        highestOrder: 0,
-        calledBalls: [],
-        calledNumbersSet: new Set(),
-        lastSyncAt: 0,
-        isSyncing: false,
-        syncGapDetected: false,
+        ...state,
+        isChecking: action.isChecking,
+        checkingClaimant: action.claimant ?? null,
       };
+
+    case "START_WINNER_WINDOW":
+      return {
+        ...state,
+        winnerWindowEndsAt: action.endsAt,
+        isChecking: false,
+      };
+
+    case "SET_STATUS":
+      return {
+        ...state,
+        status: action.status,
+      };
+
+    case "RESET_SESSION":
+      return initialLiveState;
 
     default:
       return state;

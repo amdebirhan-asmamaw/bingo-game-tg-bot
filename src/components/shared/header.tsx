@@ -2,10 +2,9 @@
 
 import React from "react";
 import Image from "next/image";
-import { Bell, Headphones, KeyRound, Wallet } from "lucide-react";
+import { Bell, Headphones, KeyRound } from "lucide-react";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { useAuth } from "@/features/auth";
-import { useWalletQuery } from "@/features/wallet/wallet.queries";
 import { useBroadcastsQuery } from "@/features/notifications";
 import { useSupportUnreadCountQuery } from "@/features/support";
 import { useSocket } from "@/lib/socket/socket-provider";
@@ -17,7 +16,6 @@ import { haptics } from "@/lib/telegram/haptics";
 export function Header() {
   const { user: tgUser } = useTma();
   const { user, isAuthenticated, isLoading, openAuthModal } = useAuth();
-  const { data: wallet } = useWalletQuery();
   const { data: broadcasts } = useBroadcastsQuery();
   const { data: supportUnread = 0 } = useSupportUnreadCountQuery();
   const { isConnected } = useSocket();
@@ -58,21 +56,7 @@ export function Header() {
       </Link>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {isLoading ? (
-          <div className="flex h-7 w-16 items-center justify-center rounded-full border border-border bg-surface-raised px-2.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
-          </div>
-        ) : isAuthenticated ? (
-          <Link
-            href="/wallet"
-            onClick={() => haptics.selection()}
-            className="flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2.5 py-1 text-xs font-extrabold text-foreground shadow-sm transition hover:border-amber-500/50 tabular-nums"
-          >
-            <Wallet className="h-3.5 w-3.5 text-amber-500" />
-            <span>{Number(wallet?.balance ?? 0).toLocaleString()}</span>
-            <span className="text-[9px] font-bold text-muted-foreground">ETB</span>
-          </Link>
-        ) : (
+        {!isLoading && !isAuthenticated && (
           <button
             type="button"
             onClick={() => {
