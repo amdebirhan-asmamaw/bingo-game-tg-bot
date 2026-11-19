@@ -16,6 +16,7 @@ export function AuthModal() {
     authModalOpen,
     authModalMode,
     pendingPhoneTicket,
+    openAuthModal,
     closeAuthModal,
     refetchUser,
   } = useAuth();
@@ -25,6 +26,14 @@ export function AuthModal() {
   if (!authModalOpen) return null;
 
   const currentMode = localMode ?? authModalMode;
+
+  const handleNavigate = (mode: AuthModalMode, ticket?: string) => {
+    haptics.selection();
+    if (ticket) {
+      openAuthModal(mode, ticket);
+    }
+    setLocalMode(mode);
+  };
 
   const handleSuccess = async () => {
     setLocalMode(null);
@@ -91,20 +100,14 @@ export function AuthModal() {
         {currentMode === "guest_prompt" && (
           <GuestPromptView
             onSuccess={handleSuccess}
-            onNavigate={(mode) => {
-              haptics.selection();
-              setLocalMode(mode);
-            }}
+            onNavigate={handleNavigate}
           />
         )}
 
         {currentMode === "login" && (
           <LoginView
             onSuccess={handleSuccess}
-            onNavigate={(mode) => {
-              haptics.selection();
-              setLocalMode(mode);
-            }}
+            onNavigate={handleNavigate}
           />
         )}
 

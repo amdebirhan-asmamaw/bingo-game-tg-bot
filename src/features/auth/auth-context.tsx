@@ -8,6 +8,10 @@ import React, {
   useCallback,
   useEffect,
 } from "react";
+import { signOut, useSession } from "next-auth/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import {
   AuthContextValue,
   AuthModalMode,
@@ -18,14 +22,9 @@ import {
   useTelegramAuthMutation,
   useLogoutMutation,
 } from "./auth.queries";
-import { tokenStorage } from "@/lib/auth/token-storage";
-import { getDeviceId } from "@/lib/auth/device-id";
+import { authPreferences } from "@/lib/auth/auth-preferences";
+import { registerSessionExpiredHandler } from "@/lib/http/api-client";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { toast } from "sonner";
-import { useTranslations } from "next-intl";
-import { useQueryClient } from "@tanstack/react-query";
-import axios from "axios";
-import { appConfig } from "@/config/app-config";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -33,124 +32,92 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const { initData, isReady, isMock, isTma } = useTma();
-
-  // Reactive access token state bound to tokenStorage listeners
-  const [accessToken, setAccessToken] = useState<string | null>(() => tokenStorage.getAccessToken());
-
-  useEffect(() => {
-    return tokenStorage.onTokenChange((newToken) => {
-      setAccessToken(newToken);
-    });
-  }, []);
+  const { data: session, status, update: updateSession } = useSession();
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("guest_prompt");
   const [pendingPhoneTicket, setPendingPhoneTicket] = useState<string | null>(null);
 
-  // Synchronously initialize session restoration state to avoid flashing guest UI on page reload
-  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(() => {
-    return Boolean(
-      typeof window !== "undefined" &&
-      tokenStorage.getRefreshToken() &&
-      !tokenStorage.isSignedOut() &&
-      !tokenStorage.getAccessToken(),
-    );
-  });
-
   const pendingActionRef = useRef<(() => void) | null>(null);
   const authAttemptedRef = useRef(false);
+  const isHandlingExpiryRef = useRef(false);
 
-  // useCurrentUser is reactive to accessToken updates
-  const { data: user, isLoading: isUserLoading, refetch: refetchUser } = useCurrentUser(accessToken);
+  const {
+    data: fetchedUser,
+    isLoading: isUserLoading,
+    refetch: refetchUser,
+  } = useCurrentUser();
+
   const telegramAuthMutation = useTelegramAuthMutation();
   const logoutMutation = useLogoutMutation();
 
-  const hasToken = Boolean(accessToken || tokenStorage.getAccessToken());
-  const hasSavedSession = Boolean(tokenStorage.getRefreshToken() && !tokenStorage.isSignedOut());
-  const isAuthenticated = Boolean(hasToken && user);
-
-  // True whenever credentials exist and profile is still being verified
-  const isLoading =
-    !isReady ||
-    isRestoringSession ||
-    (hasSavedSession && !user) ||
-    (Boolean(hasToken) && isUserLoading && !user) ||
-    (telegramAuthMutation.isPending && !hasToken);
-
-  // Initial session restoration / silent Telegram authentication
+  // Remove any legacy localStorage tokens from older client builds
   useEffect(() => {
-    if (!isReady || authAttemptedRef.current) return;
+    authPreferences.clearLegacyLocalStorageTokens();
+  }, []);
 
-    // Respect explicit user logout: do not silently auto-log back in
-    if (tokenStorage.isSignedOut()) {
-      authAttemptedRef.current = true;
-      setIsRestoringSession(false);
-      return;
-    }
-
-    const savedRefreshToken = tokenStorage.getRefreshToken();
-
-    // Strategy A: If we have a persisted refresh token, restore access token into memory
-    if (savedRefreshToken && !tokenStorage.getAccessToken()) {
-      authAttemptedRef.current = true;
-      setIsRestoringSession(true);
-      axios
-        .post(`${appConfig.apiUrl}/auth/refresh`, {
-          refreshToken: savedRefreshToken,
-          deviceId: getDeviceId(),
-        })
-        .then(({ data }) => {
-          const newAccess = data.accessToken || data.data?.accessToken;
-          const newRefresh = data.refreshToken || data.data?.refreshToken;
-          const userData = data.user || data.data?.user;
-
-          if (userData) {
-            queryClient.setQueryData(authKeys.currentUser(), userData);
-          }
-          if (newAccess) tokenStorage.setAccessToken(newAccess);
-          if (newRefresh) tokenStorage.setRefreshToken(newRefresh);
-          refetchUser();
-        })
-        .catch(() => {
-          // If refresh token fails, fallback to fresh Telegram initData below
-          tokenStorage.clearTokens();
-          if (initData || isMock) {
-            telegramAuthMutation.mutate(initData, {
-              onSuccess: (data) => {
-                if (data.status === "needs_phone") {
-                  setPendingPhoneTicket(data.ticket);
-                  setAuthModalMode("link_phone");
-                  setAuthModalOpen(true);
-                } else if (data.status === "authenticated") {
-                  if (data.user) {
-                    queryClient.setQueryData(authKeys.currentUser(), data.user);
-                  }
-                  refetchUser();
-                }
-              },
-            });
-          }
+  // Register BFF 401 session expiration handler
+  useEffect(() => {
+    registerSessionExpiredHandler(() => {
+      if (isHandlingExpiryRef.current) return;
+      isHandlingExpiryRef.current = true;
+      signOut({ redirect: false })
+        .then(() => {
+          queryClient.setQueryData(authKeys.currentUser(), null);
+          queryClient.clear();
+          const sessionExpiredMsg = "Session expired. Please sign in again.";
+          toast.info(sessionExpiredMsg);
+          setAuthModalMode("guest_prompt");
+          setAuthModalOpen(true);
         })
         .finally(() => {
-          setIsRestoringSession(false);
+          isHandlingExpiryRef.current = false;
         });
+    });
+
+    return () => {
+      registerSessionExpiredHandler(null);
+    };
+  }, [queryClient]);
+
+  // If NextAuth JWT refresh failed on the server, reset client session cleanly
+  useEffect(() => {
+    if (session?.error === "RefreshAccessTokenError" && !isHandlingExpiryRef.current) {
+      isHandlingExpiryRef.current = true;
+      signOut({ redirect: false })
+        .then(() => {
+          queryClient.setQueryData(authKeys.currentUser(), null);
+          queryClient.clear();
+        })
+        .finally(() => {
+          isHandlingExpiryRef.current = false;
+        });
+    }
+  }, [session?.error, queryClient]);
+
+  // Silent Telegram authentication when NextAuth session is unauthenticated
+  useEffect(() => {
+    if (!isReady || status !== "unauthenticated" || authAttemptedRef.current) {
       return;
     }
 
-    // Strategy B: If no saved tokens, perform silent Telegram authentication
-    if ((initData || isMock) && !tokenStorage.getAccessToken()) {
+    // Respect explicit user logout: do not silently auto-log back in
+    if (authPreferences.isSignedOut()) {
+      authAttemptedRef.current = true;
+      return;
+    }
+
+    if (initData || isMock) {
       authAttemptedRef.current = true;
       telegramAuthMutation.mutate(initData, {
-        onSuccess: (data) => {
+        onSuccess: async (data) => {
           if (data.status === "needs_phone") {
             setPendingPhoneTicket(data.ticket);
             setAuthModalMode("link_phone");
             setAuthModalOpen(true);
           } else if (data.status === "authenticated") {
-            if (data.user) {
-              queryClient.setQueryData(authKeys.currentUser(), data.user);
-            }
-            refetchUser();
+            await updateSession();
+            await refetchUser();
             if (pendingActionRef.current) {
               const action = pendingActionRef.current;
               pendingActionRef.current = null;
@@ -159,11 +126,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         },
         onError: () => {
-          // Silent auth failure: remain in guest mode
+          // Silent auth failure: stay in guest mode
         },
       });
     }
-  }, [isReady, initData, isMock, refetchUser, telegramAuthMutation, queryClient]);
+  }, [
+    isReady,
+    status,
+    initData,
+    isMock,
+    telegramAuthMutation,
+    updateSession,
+    refetchUser,
+  ]);
+
+  const activeUser =
+    status === "authenticated" && session?.authenticated && !session?.error
+      ? fetchedUser ?? session.user ?? null
+      : null;
+
+  const isAuthenticated = Boolean(
+    status === "authenticated" &&
+      session?.authenticated &&
+      !session?.error &&
+      activeUser,
+  );
+
+  const isLoading =
+    !isReady ||
+    status === "loading" ||
+    (telegramAuthMutation.isPending && status === "unauthenticated") ||
+    (status === "authenticated" &&
+      Boolean(session?.authenticated) &&
+      isUserLoading &&
+      !activeUser);
 
   // Execute queued non-financial action when user becomes authenticated
   useEffect(() => {
@@ -178,15 +174,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isAuthenticated]);
 
-  const openAuthModal = useCallback((mode: AuthModalMode = "guest_prompt", ticket: string | null = null) => {
-    // Explicit user action clears signed-out suppression
-    tokenStorage.clearSignedOut();
-    if (ticket) {
-      setPendingPhoneTicket(ticket);
-    }
-    setAuthModalMode(mode);
-    setAuthModalOpen(true);
-  }, []);
+  const openAuthModal = useCallback(
+    (mode: AuthModalMode = "guest_prompt", ticket: string | null = null) => {
+      authPreferences.setSignedOut(false);
+      if (ticket) {
+        setPendingPhoneTicket(ticket);
+      }
+      setAuthModalMode(mode);
+      setAuthModalOpen(true);
+    },
+    [],
+  );
 
   const closeAuthModal = useCallback(() => {
     setAuthModalOpen(false);
@@ -207,24 +205,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      tokenStorage.setSignedOut(true);
       await logoutMutation.mutateAsync();
-      queryClient.setQueryData(authKeys.currentUser(), null);
-      queryClient.removeQueries({ queryKey: authKeys.all });
       const logoutMsg = t("loggedOut") || "Logged out successfully";
       toast.success(logoutMsg);
     } catch {
-      tokenStorage.setSignedOut(true);
+      authPreferences.setSignedOut(true);
+      await signOut({ redirect: false });
       queryClient.setQueryData(authKeys.currentUser(), null);
-      queryClient.removeQueries({ queryKey: authKeys.all });
+      queryClient.clear();
     }
   }, [logoutMutation, t, queryClient]);
 
+  const handleRefetchUser = useCallback(async () => {
+    await updateSession();
+    return refetchUser();
+  }, [updateSession, refetchUser]);
+
   const value: AuthContextValue = {
-    user: user || null,
+    user: activeUser,
     isLoading,
     isAuthenticated,
-    isTelegramUser: Boolean(user?.telegramId || isTma),
+    isTelegramUser: Boolean(activeUser?.telegramId || isTma),
     authModalOpen,
     authModalMode,
     pendingPhoneTicket,
@@ -232,9 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     closeAuthModal,
     requireAuth,
     logout,
-    refetchUser: async () => {
-      await refetchUser();
-    },
+    refetchUser: handleRefetchUser,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

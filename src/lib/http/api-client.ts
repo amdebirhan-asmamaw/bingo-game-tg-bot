@@ -1,39 +1,38 @@
-import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
-import { appConfig } from "@/config/app-config";
-import { tokenStorage } from "@/lib/auth/token-storage";
-import { getDeviceId } from "@/lib/auth/device-id";
 import { getTelegramInitData } from "@/lib/telegram/telegram-sdk";
 
-export const apiClient = axios.create({
-  baseURL: appConfig.apiUrl,
-  headers: {
-    "Content-Type": "application/json",
-  },
-  timeout: 15000,
-});
+const DEFAULT_BASE_URL = "/api/bff";
+const DEFAULT_TIMEOUT_MS = 15_000;
 
-let isRefreshing = false;
-let failedQueue: Array<{
-  resolve: (value?: unknown) => void;
-  reject: (reason?: unknown) => void;
-}> = [];
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly data: unknown;
+  public readonly response: { data: unknown; status: number };
 
-const processQueue = (error: Error | null) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve();
-    }
-  });
-  failedQueue = [];
-};
+  constructor(status: number, message: string, data?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data ?? null;
+    // Preserve `.response` shape for callers reading `err?.response?.data?.message`
+    this.response = { data: this.data, status };
+  }
+}
 
-/**
- * Checks whether Telegram initData was generated within a safe bounded freshness window.
- * Default max age: 2 hours (7200s) to balance session continuity with replay defense.
- */
-function isTelegramInitDataFresh(initData: string, maxAgeSeconds = 7200): boolean {
+export interface RequestOptions {
+  params?: Record<string, string | number | boolean | undefined | null>;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  baseUrl?: string;
+  cache?: RequestCache;
+  timeoutMs?: number;
+}
+
+export interface ApiResponse<T = unknown> {
+  data: T;
+  status: number;
+}
+
+function isInitDataWithinFreshnessWindow(initData: string, maxAgeSeconds = 7200): boolean {
   try {
     const params = new URLSearchParams(initData);
     const authDateStr = params.get("auth_date");
@@ -41,178 +40,188 @@ function isTelegramInitDataFresh(initData: string, maxAgeSeconds = 7200): boolea
     const authDate = Number(authDateStr);
     if (Number.isNaN(authDate)) return false;
     const nowSeconds = Math.floor(Date.now() / 1000);
-    return nowSeconds - authDate <= maxAgeSeconds;
+    return authDate <= nowSeconds + 300 && nowSeconds - authDate <= maxAgeSeconds;
   } catch {
     return false;
   }
 }
 
-/**
- * Proactive refresh timer: schedules a token refresh 60 seconds before JWT expiration,
- * avoiding mid-game 401s during live ball calls.
- */
-let proactiveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let sessionExpiredHandler: (() => void) | null = null;
 
-function scheduleProactiveRefresh(accessToken: string): void {
-  if (proactiveRefreshTimer) {
-    clearTimeout(proactiveRefreshTimer);
-    proactiveRefreshTimer = null;
+export function registerSessionExpiredHandler(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
+function buildRequestUrl(
+  path: string,
+  baseUrl: string,
+  params?: RequestOptions["params"],
+): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+  const url = new URL(`${cleanBase}${cleanPath}`, origin);
+
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null) {
+        url.searchParams.set(key, String(value));
+      }
+    }
   }
 
-  if (typeof window === "undefined" || !accessToken) return;
+  return url.toString();
+}
+
+function createRequestSignal(
+  externalSignal?: AbortSignal,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  if (timeoutMs > 0) {
+    timer = setTimeout(() => {
+      controller.abort(new ApiError(408, "Request timed out"));
+    }, timeoutMs);
+  }
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      if (timer !== undefined) clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+    },
+  };
+}
+
+function extractErrorMessage(payload: unknown, status: number): string {
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    if (typeof record.message === "string" && record.message.trim().length > 0) {
+      return record.message;
+    }
+    if (Array.isArray(record.message) && record.message.length > 0) {
+      return String(record.message[0]);
+    }
+    if (typeof record.error === "string" && record.error.trim().length > 0) {
+      return record.error;
+    }
+  }
+  return `Request failed with status ${status}`;
+}
+
+async function request<T = unknown>(
+  method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH",
+  path: string,
+  body?: unknown,
+  options?: RequestOptions,
+): Promise<ApiResponse<T>> {
+  const baseUrl = options?.baseUrl ?? DEFAULT_BASE_URL;
+  const targetUrl = buildRequestUrl(path, baseUrl, options?.params);
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+
+  const headers: Record<string, string> = {
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
+    ...(options?.headers ?? {}),
+  };
+
+  // Provide fresh Telegram initData (<= 2h) so the BFF can perform bounded fallback
+  // if the backend refresh token has been rotated/expired mid-session.
+  if (typeof window !== "undefined") {
+    const initData = getTelegramInitData();
+    if (initData && isInitDataWithinFreshnessWindow(initData, 7200)) {
+      headers["x-telegram-init-data"] = initData;
+    }
+  }
+
+  const { signal, cleanup } = createRequestSignal(
+    options?.signal,
+    options?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  );
 
   try {
-    const parts = accessToken.split(".");
-    if (parts.length < 2) return;
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split("")
-        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-        .join(""),
-    );
-    const payload = JSON.parse(jsonPayload);
-    if (!payload.exp) return;
+    const serializedBody =
+      body === undefined ? undefined : isFormData ? (body as BodyInit) : JSON.stringify(body);
 
-    const expiresAtMs = payload.exp * 1000;
-    // Refresh 60 seconds before expiration, with a minimum 10-second guard
-    const msUntilRefresh = Math.max(10_000, expiresAtMs - Date.now() - 60_000);
+    const response = await fetch(targetUrl, {
+      method,
+      headers,
+      body: serializedBody,
+      credentials: "include",
+      cache: options?.cache,
+      signal,
+    });
 
-    proactiveRefreshTimer = setTimeout(async () => {
-      const refreshToken = tokenStorage.getRefreshToken();
-      if (!refreshToken || isRefreshing) return;
-
+    const rawText = await response.text();
+    let parsed: unknown = null;
+    if (rawText) {
       try {
-        const { data } = await axios.post(`${appConfig.apiUrl}/auth/refresh`, {
-          refreshToken,
-          deviceId: getDeviceId(),
-        });
-        const newAccessToken = data.accessToken || data.data?.accessToken;
-        const newRefreshToken = data.refreshToken || data.data?.refreshToken;
-        if (newAccessToken) {
-          tokenStorage.setAccessToken(newAccessToken);
-        }
-        if (newRefreshToken) {
-          tokenStorage.setRefreshToken(newRefreshToken);
-        }
-      } catch (err) {
-        console.warn("[ApiClient] Proactive token refresh failed; will rely on reactive 401 fallback", err);
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = rawText;
       }
-    }, msUntilRefresh);
-  } catch {
-    // Ignore payload parse errors
+    }
+
+    if (!response.ok) {
+      if (response.status === 401 && sessionExpiredHandler) {
+        sessionExpiredHandler();
+      }
+      throw new ApiError(
+        response.status,
+        extractErrorMessage(parsed, response.status),
+        parsed,
+      );
+    }
+
+    return {
+      data: parsed as T,
+      status: response.status,
+    };
+  } finally {
+    cleanup();
   }
 }
 
-// Hook proactive refresh scheduler into tokenStorage updates
-tokenStorage.onTokenChange((token) => {
-  if (token) {
-    scheduleProactiveRefresh(token);
-  } else if (proactiveRefreshTimer) {
-    clearTimeout(proactiveRefreshTimer);
-    proactiveRefreshTimer = null;
-  }
-});
-
-apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = tokenStorage.getAccessToken();
-    if (token && config.headers) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
+export const apiClient = {
+  get<T = unknown>(path: string, options?: RequestOptions): Promise<ApiResponse<T>> {
+    return request<T>("GET", path, undefined, options);
   },
-  (error) => Promise.reject(error),
-);
-
-apiClient.interceptors.response.use(
-  (response) => response,
-  async (error: AxiosError) => {
-    const originalRequest = error.config as InternalAxiosRequestConfig & {
-      _retry?: boolean;
-    };
-
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      if (originalRequest.url?.includes("/auth/refresh") || originalRequest.url?.includes("/auth/telegram")) {
-        tokenStorage.clearTokens();
-        return Promise.reject(error);
-      }
-
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then(() => apiClient(originalRequest))
-          .catch((err) => Promise.reject(err));
-      }
-
-      originalRequest._retry = true;
-      isRefreshing = true;
-
-      const refreshToken = tokenStorage.getRefreshToken();
-
-      // Strategy 1: Attempt standard refresh token rotation with unique deviceId
-      if (refreshToken) {
-        try {
-          const { data } = await axios.post(`${appConfig.apiUrl}/auth/refresh`, {
-            refreshToken,
-            deviceId: getDeviceId(),
-          });
-
-          const newAccessToken = data.accessToken || data.data?.accessToken;
-          const newRefreshToken = data.refreshToken || data.data?.refreshToken;
-
-          if (newAccessToken) {
-            tokenStorage.setAccessToken(newAccessToken);
-          }
-          if (newRefreshToken) {
-            tokenStorage.setRefreshToken(newRefreshToken);
-          }
-
-          processQueue(null);
-          isRefreshing = false;
-          return apiClient(originalRequest);
-        } catch {
-          // If refresh token fails (e.g. expired or rotated), fallback to fresh Telegram initData
-        }
-      }
-
-      // Strategy 2: Silent Telegram re-authentication using bounded fresh initData
-      const initData = getTelegramInitData();
-      if (initData && initData.length > 0 && isTelegramInitDataFresh(initData)) {
-        try {
-          const { data } = await axios.post(`${appConfig.apiUrl}/auth/telegram/start`, {
-            initData,
-            deviceId: getDeviceId(),
-          });
-
-          const tokenPair = data.tokens || data.data || data;
-          const newAccessToken = tokenPair.accessToken;
-          const newRefreshToken = tokenPair.refreshToken;
-
-          if (data.status === "authenticated" && newAccessToken) {
-            tokenStorage.setAccessToken(newAccessToken);
-            if (newRefreshToken) {
-              tokenStorage.setRefreshToken(newRefreshToken);
-            }
-            processQueue(null);
-            isRefreshing = false;
-            return apiClient(originalRequest);
-          }
-        } catch (silentErr) {
-          processQueue(silentErr as Error);
-          tokenStorage.clearTokens();
-          isRefreshing = false;
-          return Promise.reject(silentErr);
-        }
-      }
-
-      tokenStorage.clearTokens();
-      isRefreshing = false;
-      processQueue(error);
-      return Promise.reject(error);
-    }
-
-    return Promise.reject(error);
+  post<T = unknown>(
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<T>> {
+    return request<T>("POST", path, body, options);
   },
-);
+  put<T = unknown>(
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<T>> {
+    return request<T>("PUT", path, body, options);
+  },
+  patch<T = unknown>(
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<T>> {
+    return request<T>("PATCH", path, body, options);
+  },
+  delete<T = unknown>(path: string, options?: RequestOptions): Promise<ApiResponse<T>> {
+    return request<T>("DELETE", path, undefined, options);
+  },
+};

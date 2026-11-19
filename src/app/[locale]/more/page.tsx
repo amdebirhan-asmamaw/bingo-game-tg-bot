@@ -8,17 +8,15 @@ import { useAuth, SecurityPasswordModal } from "@/features/auth";
 import { useWalletQuery } from "@/features/wallet";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
-import { useTheme, type ThemeMode } from "@/providers/theme-provider";
+import { useTheme } from "@/providers/theme-provider";
 import { getSavedAvatarId, AVATAR_PRESETS } from "@/features/profile";
 import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
 
 export default function MorePage() {
   const t = useTranslations();
   const currentLocale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
-  const queryClient = useQueryClient();
 
   const { theme, setTheme, resolvedTheme } = useTheme();
   const { user: tgUser } = useTma();
@@ -75,7 +73,8 @@ export default function MorePage() {
       await logout();
       router.replace("/play");
     } catch {
-      toast.error("Failed to log out");
+      const logoutErrMsg = "Failed to log out";
+      toast.error(logoutErrMsg);
     } finally {
       setIsLoggingOut(false);
       setIsLogoutConfirmOpen(false);

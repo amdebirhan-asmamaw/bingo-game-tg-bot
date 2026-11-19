@@ -47,8 +47,6 @@ export type TelegramAuthStatus = "authenticated" | "needs_phone";
 
 export interface TelegramAuthStartSuccess {
   status: "authenticated";
-  accessToken: string;
-  refreshToken: string;
   user: User;
   welcomeBonusCartelasAwarded?: number;
 }
@@ -95,8 +93,6 @@ export interface ResetPasswordCredentials {
 }
 
 export interface AuthSuccessResponse {
-  accessToken: string;
-  refreshToken: string;
   user: User;
   welcomeBonusCartelasAwarded?: number;
 }

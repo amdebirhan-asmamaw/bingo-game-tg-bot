@@ -13,7 +13,7 @@ import { appConfig } from "@/config/app-config";
 
 interface LoginViewProps {
   onSuccess: () => void;
-  onNavigate: (mode: AuthModalMode) => void;
+  onNavigate: (mode: AuthModalMode, ticket?: string) => void;
 }
 
 export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
@@ -41,8 +41,8 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
     if (!password) {
       setPasswordError("Password is required");
       isValid = false;
-    } else if (password.length < 8) {
-      setPasswordError("Password must be at least 8 characters");
+    } else if (password.length < 6) {
+      setPasswordError("Password must be at least 6 characters");
       isValid = false;
     } else {
       setPasswordError(null);
@@ -72,6 +72,7 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
       haptics.notification("error");
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err instanceof Error ? err.message : null) ||
         "Invalid phone number or password";
       toast.error(msg);
     }
@@ -95,12 +96,13 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
         toast.success(tgSuccessMsg);
         onSuccess();
       } else if (res.status === "needs_phone") {
-        onNavigate("link_phone");
+        onNavigate("link_phone", res.ticket);
       }
     } catch (err: unknown) {
       haptics.notification("error");
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err instanceof Error ? err.message : null) ||
         "Failed to authenticate with Telegram";
       toast.error(msg);
     }

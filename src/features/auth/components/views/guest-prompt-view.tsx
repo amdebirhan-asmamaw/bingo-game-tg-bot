@@ -10,7 +10,7 @@ import { Send, LogIn, UserPlus, Sparkles } from "lucide-react";
 
 interface GuestPromptViewProps {
   onSuccess: () => void;
-  onNavigate: (mode: AuthModalMode) => void;
+  onNavigate: (mode: AuthModalMode, ticket?: string) => void;
 }
 
 export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps) {
@@ -27,12 +27,13 @@ export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps)
         toast.success(successMsg);
         onSuccess();
       } else if (res.status === "needs_phone") {
-        onNavigate("link_phone");
+        onNavigate("link_phone", res.ticket);
       }
     } catch (err: unknown) {
       haptics.notification("error");
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err instanceof Error ? err.message : null) ||
         "Failed to connect Telegram";
       toast.error(msg);
     }

@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
 import { cartelasApi } from "./cartelas.api";
 
 export const cartelaKeys = {
@@ -8,10 +9,16 @@ export const cartelaKeys = {
 };
 
 export function useMyCartelas(sessionId?: string) {
+  const { data: session, status } = useSession();
+  const isEnabled =
+    status === "authenticated" &&
+    Boolean(session?.authenticated) &&
+    Boolean(sessionId);
+
   return useQuery({
     queryKey: cartelaKeys.myCartelas(sessionId || ""),
     queryFn: () => cartelasApi.getMyCartelas(sessionId!),
-    enabled: Boolean(sessionId),
+    enabled: isEnabled,
     staleTime: 2000,
   });
 }

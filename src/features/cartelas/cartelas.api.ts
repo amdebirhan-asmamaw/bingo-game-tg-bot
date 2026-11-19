@@ -8,7 +8,7 @@ export const cartelasApi = {
   },
 
   async getAvailableCartelas(sessionId?: string): Promise<{ cartelas: Array<{ id: string; cartelaNumber: number }> }> {
-    const { data } = await apiClient.get(`/cartelas`, {
+    const { data } = await apiClient.get<{ cartelas: Array<{ id: string; cartelaNumber: number }> }>(`/cartelas`, {
       params: { sessionId },
     });
     return data;
@@ -42,7 +42,7 @@ export const cartelasApi = {
       ? crypto.randomUUID()
       : `bulk-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
-    const { data } = await apiClient.post(
+    const { data } = await apiClient.post<{ success: boolean; cartelas: Cartela[] }>(
       `/games/sessions/${sessionId}/reserve-cartelas-bulk`,
       {
         cartelaIds,

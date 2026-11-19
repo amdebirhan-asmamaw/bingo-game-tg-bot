@@ -24,12 +24,12 @@ export const walletApi = {
   },
 
   async createDeposit(payload: CreateDepositDto): Promise<{ success: boolean; message: string }> {
-    const { data } = await apiClient.post("/deposits", payload);
+    const { data } = await apiClient.post<{ success: boolean; message: string }>("/deposits", payload);
     return data;
   },
 
   async createWithdrawal(payload: CreateWithdrawalDto): Promise<{ success: boolean; message: string }> {
-    const { data } = await apiClient.post("/withdrawals", payload);
+    const { data } = await apiClient.post<{ success: boolean; message: string }>("/withdrawals", payload);
     return data;
   },
 };

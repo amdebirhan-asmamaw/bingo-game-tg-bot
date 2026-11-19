@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
 import { authApi } from "./auth.api";
-import { tokenStorage } from "@/lib/auth/token-storage";
 import {
   LoginCredentials,
   RegisterCredentials,
@@ -12,13 +12,16 @@ export const authKeys = {
   currentUser: () => [...authKeys.all, "current-user"] as const,
 };
 
-export function useCurrentUser(accessTokenProp?: string | null) {
-  const token = accessTokenProp !== undefined ? accessTokenProp : tokenStorage.getAccessToken();
+export function useCurrentUser() {
+  const { data: session, status } = useSession();
+  const isSessionAuthenticated =
+    status === "authenticated" && Boolean(session?.authenticated);
 
   return useQuery({
     queryKey: authKeys.currentUser(),
     queryFn: () => authApi.getMe(),
-    enabled: Boolean(token),
+    enabled: isSessionAuthenticated,
+    initialData: isSessionAuthenticated ? session?.user : undefined,
     staleTime: 1000 * 60 * 5,
     retry: false,
   });

@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
 import { walletApi } from "./wallet.api";
 import { CreateDepositDto, CreateWithdrawalDto } from "./wallet.types";
-import { tokenStorage } from "@/lib/auth/token-storage";
 
 export const walletKeys = {
   all: ["wallet"] as const,
@@ -11,23 +11,25 @@ export const walletKeys = {
 };
 
 export function useWalletQuery() {
-  const token = tokenStorage.getAccessToken();
+  const { data: session, status } = useSession();
+  const isEnabled = status === "authenticated" && Boolean(session?.authenticated);
 
   return useQuery({
     queryKey: walletKeys.balance(),
     queryFn: () => walletApi.getWallet(),
-    enabled: Boolean(token),
+    enabled: isEnabled,
     staleTime: 5000,
   });
 }
 
 export function useTransactionsQuery() {
-  const token = tokenStorage.getAccessToken();
+  const { data: session, status } = useSession();
+  const isEnabled = status === "authenticated" && Boolean(session?.authenticated);
 
   return useQuery({
     queryKey: walletKeys.transactions(),
     queryFn: () => walletApi.getTransactions(),
-    enabled: Boolean(token),
+    enabled: isEnabled,
     staleTime: 10000,
   });
 }

@@ -15,8 +15,9 @@ export function Header() {
   const { user, isAuthenticated, isLoading, openAuthModal } = useAuth();
   const { data: wallet } = useWalletQuery();
 
-  const displayName =
-    user?.fullName?.split(" ")[0] || tgUser?.first_name || null;
+  const displayName = isAuthenticated
+    ? user?.fullName?.split(" ")[0] || tgUser?.first_name || "Player"
+    : null;
 
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-card/90 px-4 backdrop-blur-md transition-colors">

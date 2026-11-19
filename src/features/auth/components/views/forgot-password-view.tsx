@@ -70,8 +70,8 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
     e.preventDefault();
     let isValid = true;
 
-    if (otp.length < 6) {
-      setOtpError("Please enter all 6 digits of the code");
+    if (otp.length < 4) {
+      setOtpError("Please enter all 4 digits of the code");
       isValid = false;
     } else {
       setOtpError(null);
@@ -185,6 +185,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           <div className="py-1">
             <OtpCodeInput
               value={otp}
+              length={4}
               onChange={(val) => {
                 setOtp(val);
                 if (otpError) setOtpError(null);
@@ -198,7 +199,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           <AuthInput
             label="New Password"
             isPassword
-            placeholder="At least 6 characters"
+            placeholder="At least 8 characters"
             value={newPassword}
             onChange={(e) => {
               setNewPassword(e.target.value);

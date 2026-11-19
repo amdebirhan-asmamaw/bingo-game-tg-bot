@@ -13,7 +13,9 @@ export const gamesApi = {
   },
 
   async getCalledNumbers(sessionId: string): Promise<Array<{ number: number; order: number; letter: string }>> {
-    const { data } = await apiClient.get(`/called-numbers/${sessionId}`);
+    const { data } = await apiClient.get<Array<{ number: number; order: number; letter: string }>>(
+      `/called-numbers/${sessionId}`,
+    );
     return data;
   },
 };

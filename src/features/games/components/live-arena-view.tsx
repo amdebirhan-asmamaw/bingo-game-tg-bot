@@ -143,7 +143,8 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     if (!sessionId || selectedPickerIds.size === 0) return;
     if (!isAuthenticated) {
       requireAuth(() => {
-        toast.info("Signed in! Please review and confirm your cartela selection.");
+        const confirmMsg = "Signed in! Please review and confirm your cartela selection.";
+        toast.info(confirmMsg);
       }, "guest_prompt");
       return;
     }
@@ -169,7 +170,8 @@ export function LiveArenaView({ sessionIdProp, showBackButton = false }: LiveAre
     if (!sessionId) return;
     if (!isAuthenticated) {
       requireAuth(() => {
-        toast.info("Signed in! Tap quick buy to confirm purchasing cartelas.");
+        const quickBuyMsg = "Signed in! Tap quick buy to confirm purchasing cartelas.";
+        toast.info(quickBuyMsg);
       }, "guest_prompt");
       return;
     }

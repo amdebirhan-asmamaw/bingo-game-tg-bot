@@ -1,6 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
 import { socketService } from "./socket-service";
 
 interface SocketContextType {
@@ -19,6 +20,8 @@ const SocketContext = createContext<SocketContextType>({
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const [isConnected, setIsConnected] = useState(false);
+  const { data: session, status } = useSession();
+  const prevAuthKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     socketService.connect();
@@ -47,6 +50,20 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, []);
+
+  // Re-authenticate socket handshake when NextAuth login/logout state changes
+  useEffect(() => {
+    if (status === "loading") return;
+    const authKey =
+      status === "authenticated" && session?.user?.id
+        ? `auth:${session.user.id}`
+        : "guest";
+
+    if (prevAuthKeyRef.current !== null && prevAuthKeyRef.current !== authKey) {
+      socketService.reconnectWithCurrentAuth();
+    }
+    prevAuthKeyRef.current = authKey;
+  }, [status, session?.user?.id]);
 
   return (
     <SocketContext.Provider

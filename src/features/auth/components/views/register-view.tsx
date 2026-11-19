@@ -118,8 +118,8 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
 
   const handleCompleteRegister = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (otp.length < 6) {
-      setOtpError("Please enter all 6 digits");
+    if (otp.length < 4) {
+      setOtpError("Please enter the 4-digit verification code");
       haptics.notification("error");
       return;
     }
@@ -145,6 +145,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
       haptics.notification("error");
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err instanceof Error ? err.message : null) ||
         "Registration failed. Invalid code or phone already registered.";
       setOtpError(msg);
       toast.error(msg);
@@ -256,7 +257,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
               Verify Phone Number
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Enter the 6-digit code sent to{" "}
+              Enter the 4-digit code sent to{" "}
               <strong className="text-foreground">{toLocalEthiopianPhone(phoneNumber)}</strong>
             </p>
           </div>
@@ -264,6 +265,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
           <div className="py-2">
             <OtpCodeInput
               value={otp}
+              length={4}
               onChange={(val) => {
                 setOtp(val);
                 if (otpError) setOtpError(null);
@@ -277,7 +279,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || otp.length < 6}
+            disabled={isSubmitting || otp.length < 4}
             className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-sm font-black text-white shadow-lg shadow-emerald-900/25 transition-all hover:bg-emerald-500 active:scale-95 disabled:opacity-50"
           >
             {registerMutation.isPending ? "Verifying & Creating..." : "Complete Registration"}

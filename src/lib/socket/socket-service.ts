@@ -1,15 +1,26 @@
 import { io, Socket } from "socket.io-client";
 import { appConfig } from "@/config/app-config";
-import { tokenStorage } from "@/lib/auth/token-storage";
+import { apiClient } from "@/lib/http/api-client";
 
 export type SocketEventListener = (data: unknown) => void;
+
+async function fetchScopedSocketToken(): Promise<string> {
+  try {
+    const { data } = await apiClient.get<{ token?: string }>("/api/auth/socket-token", {
+      baseUrl: "",
+      cache: "no-store",
+    });
+    return data?.token || "";
+  } catch {
+    return "";
+  }
+}
 
 class SocketService {
   private socket: Socket | null = null;
   private listeners = new Map<string, Set<SocketEventListener>>();
   private joinedSessionId: string | null = null;
   private isConnecting = false;
-  private tokenUnsubscribe: (() => void) | null = null;
 
   public connect(): void {
     if (typeof window === "undefined") return;
@@ -17,12 +28,13 @@ class SocketService {
 
     this.isConnecting = true;
 
-    // Use dynamic auth callback so every handshake and reconnect uses the freshest JWT token
+    // Dynamically obtain a fresh server-minted access token via the HTTP-only session
     this.socket = io(`${appConfig.socketUrl}/realtime`, {
       path: "/socket.io",
       auth: (cb) => {
-        const currentToken = tokenStorage.getAccessToken() || "";
-        cb({ token: currentToken });
+        void fetchScopedSocketToken().then((token) => {
+          cb({ token });
+        });
       },
       transports: ["websocket", "polling"],
       reconnection: true,
@@ -54,15 +66,18 @@ class SocketService {
         callbacks.forEach((cb) => cb(data));
       });
     });
+  }
 
-    // Listen to token updates: if access token rotates, update socket auth property
-    if (!this.tokenUnsubscribe) {
-      this.tokenUnsubscribe = tokenStorage.onTokenChange((newToken) => {
-        if (this.socket) {
-          this.socket.auth = { token: newToken || "" };
-        }
-      });
+  public reconnectWithCurrentAuth(): void {
+    if (typeof window === "undefined") return;
+    const prevSessionId = this.joinedSessionId;
+    if (this.socket) {
+      this.socket.disconnect();
+      this.socket = null;
+      this.isConnecting = false;
     }
+    this.joinedSessionId = prevSessionId;
+    this.connect();
   }
 
   public disconnect(): void {
@@ -71,10 +86,6 @@ class SocketService {
       this.socket = null;
       this.joinedSessionId = null;
       this.isConnecting = false;
-    }
-    if (this.tokenUnsubscribe) {
-      this.tokenUnsubscribe();
-      this.tokenUnsubscribe = null;
     }
   }
 

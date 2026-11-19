@@ -66,8 +66,8 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
 
   const handleVerifyOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (otp.length < 6) {
-      setOtpError("Please enter all 6 digits");
+    if (otp.length < 4) {
+      setOtpError("Please enter all 4 digits");
       haptics.notification("error");
       return;
     }
@@ -92,6 +92,7 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
       haptics.notification("error");
       const msg =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err instanceof Error ? err.message : null) ||
         "Invalid OTP code";
       setOtpError(msg);
       toast.error(msg);
@@ -148,6 +149,7 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
           <div className="py-1">
             <OtpCodeInput
               value={otp}
+              length={4}
               onChange={(val) => {
                 setOtp(val);
                 if (otpError) setOtpError(null);
@@ -161,7 +163,7 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || otp.length < 6}
+            disabled={isSubmitting || otp.length < 4}
             className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-sm font-black text-white shadow-lg shadow-emerald-900/25 transition-all hover:bg-emerald-500 active:scale-95 disabled:opacity-50"
           >
             {completeAuthMutation.isPending ? "Verifying..." : "Confirm & Continue"}

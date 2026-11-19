@@ -12,7 +12,7 @@ Every component, service, and module must adhere to the 5 SOLID design principle
 
 ### S — Single Responsibility Principle (SRP)
 - **Bot Webhook**: Owned by `Friends-bingo-backend` (`POST /telegram/webhook`). This repository has no bot code.
-- **API Clients** (`src/features/<feature>/<feature>.api.ts`): Responsible solely for HTTP transport (`axios` calls to backend `/api/v1`). No UI, React hooks, or TanStack query state.
+- **API Clients** (`src/features/<feature>/<feature>.api.ts`): Responsible solely for HTTP transport (native `fetch`-based `apiClient` calls to BFF `/api/bff`). No UI, React hooks, TanStack query state, or external HTTP libraries (`axios` is prohibited).
 - **Query Hooks** (`src/features/<feature>/<feature>.queries.ts`): Own TanStack Query keys, cache invalidation, and async query/mutation wiring.
 - **Pattern Evaluator** (`src/features/cartelas/cartela-evaluator.ts`): Pure mathematical evaluation of 5x5 Bingo matrix patterns. Zero side effects or React state dependencies.
 - **Presentational Components** (`components/`): Render UI based purely on props or localized hooks; delegate business logic to feature hooks.
@@ -62,7 +62,7 @@ src/
 │   └── profile/              # User Profile & Preferences
 ├── lib/                      # Platform Utilities & Singletons
 │   ├── audio/                # Web Audio sound engine
-│   ├── http/                 # Axios client with bearer token refresh
+│   ├── http/                 # Native fetch client with Telegram initData injection & 401 handling
 │   ├── i18n/                 # Multi-language dictionary (EN, AM, OM, TI)
 │   ├── socket/               # Socket.IO client (/realtime namespace)
 │   └── telegram/             # Telegram WebApp SDK helpers & haptics
