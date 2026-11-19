@@ -154,6 +154,11 @@ export default function ProfilePage() {
               >
                 {user?.status === "ACTIVE" ? "Verified Active" : user?.status}
               </span>
+              {user?.createdAt && (
+                <span className="rounded-full border border-border bg-surface-raised px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                  Joined {new Date(user.createdAt).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
+                </span>
+              )}
             </div>
           </div>
         </div>

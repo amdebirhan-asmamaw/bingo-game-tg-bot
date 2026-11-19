@@ -123,10 +123,15 @@ export default function ActiveSessionsPage() {
                       <Smartphone className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate text-xs font-extrabold text-foreground">
                           {s.deviceLabel || "Telegram / Web Session"}
                         </p>
+                        {s.platform && (
+                          <span className="rounded-md border border-border bg-surface-raised px-1.5 py-0.2 text-[9px] font-bold uppercase text-muted-foreground">
+                            {s.platform}
+                          </span>
+                        )}
                         {s.isCurrent && (
                           <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-500">
                             Current
@@ -140,7 +145,7 @@ export default function ActiveSessionsPage() {
                       )}
                       <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
                         Active:{" "}
-                        {new Date(s.lastActiveAt || s.createdAt).toLocaleString()}
+                        {new Date(s.lastUsedAt || s.lastActiveAt || s.createdAt).toLocaleString()}
                       </p>
                     </div>
                   </div>

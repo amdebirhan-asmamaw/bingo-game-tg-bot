@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Bell, CheckCircle2, Radio, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -18,7 +18,7 @@ const LOCAL_PREF_KEY = "fb_notification_preferences";
 function getInitialPrefs(): LocalNotificationPreferences {
   if (typeof window === "undefined") {
     return {
-      gamePushMode: "ALWAYS",
+      gamePushMode: "REGISTERED_ONLY",
       newRoundAlert: true,
       depositStatusAlert: true,
       withdrawalStatusAlert: true,
@@ -29,7 +29,7 @@ function getInitialPrefs(): LocalNotificationPreferences {
     const raw = localStorage.getItem(LOCAL_PREF_KEY);
     if (!raw) {
       return {
-        gamePushMode: "ALWAYS",
+        gamePushMode: "REGISTERED_ONLY",
         newRoundAlert: true,
         depositStatusAlert: true,
         withdrawalStatusAlert: true,
@@ -37,7 +37,7 @@ function getInitialPrefs(): LocalNotificationPreferences {
       };
     }
     return {
-      gamePushMode: "ALWAYS",
+      gamePushMode: "REGISTERED_ONLY",
       newRoundAlert: true,
       depositStatusAlert: true,
       withdrawalStatusAlert: true,
@@ -46,7 +46,7 @@ function getInitialPrefs(): LocalNotificationPreferences {
     };
   } catch {
     return {
-      gamePushMode: "ALWAYS",
+      gamePushMode: "REGISTERED_ONLY",
       newRoundAlert: true,
       depositStatusAlert: true,
       withdrawalStatusAlert: true,
@@ -79,10 +79,22 @@ const PUSH_MODE_OPTIONS: Array<{
 
 export default function NotificationPreferencesPage() {
   const t = useTranslations();
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { user, isAuthenticated, openAuthModal } = useAuth();
   const mutation = useUpdateNotificationPreferencesMutation();
 
-  const [prefs, setPrefs] = useState<LocalNotificationPreferences>(() => getInitialPrefs());
+  const [prefs, setPrefs] = useState<LocalNotificationPreferences>(() => {
+    const initial = getInitialPrefs();
+    if (user?.gamePushMode) {
+      initial.gamePushMode = user.gamePushMode;
+    }
+    return initial;
+  });
+
+  useEffect(() => {
+    if (user?.gamePushMode && user.gamePushMode !== prefs.gamePushMode) {
+      setPrefs((prev) => ({ ...prev, gamePushMode: user.gamePushMode! }));
+    }
+  }, [user?.gamePushMode]);
 
   const persistLocal = (next: LocalNotificationPreferences) => {
     setPrefs(next);

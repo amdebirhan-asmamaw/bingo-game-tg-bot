@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/http/api-client";
+import type { User } from "@/features/auth";
 import type {
   FeatureSettings,
   GamePushMode,
@@ -22,8 +23,8 @@ export const settingsApi = {
 
   async updateNotificationPreferences(
     gamePushMode: GamePushMode,
-  ): Promise<{ gamePushMode: GamePushMode }> {
-    const { data } = await apiClient.patch<{ gamePushMode: GamePushMode }>(
+  ): Promise<User> {
+    const { data } = await apiClient.patch<User>(
       "/users/me/notification-preferences",
       { gamePushMode },
     );

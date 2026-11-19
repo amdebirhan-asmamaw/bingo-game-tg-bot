@@ -200,10 +200,14 @@ export const authApi = {
   },
 
   async getSessions(): Promise<AuthSession[]> {
-    const { data } = await apiClient.get<AuthSession[]>("/auth/sessions", {
+    const { data } = await apiClient.get<AuthSession[] | { sessions: AuthSession[] }>("/auth/sessions", {
       params: { deviceId: getDeviceId() },
     });
-    return Array.isArray(data) ? data : [];
+    if (Array.isArray(data)) return data;
+    if (data && typeof data === "object" && "sessions" in data && Array.isArray((data as { sessions: AuthSession[] }).sessions)) {
+      return (data as { sessions: AuthSession[] }).sessions;
+    }
+    return [];
   },
 
   async revokeSession(sessionId: string): Promise<StatusMessageResponse> {

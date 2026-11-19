@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/features/auth";
+import { authKeys, useAuth, type User } from "@/features/auth";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS, type UserFeatureSettingsPayload } from "@/lib/socket/socket-events";
 import { settingsApi } from "./settings.api";
@@ -36,6 +36,20 @@ export function useFeatureSettingsQuery() {
         featureSettingsVersion:
           payload.featureSettingsVersion ?? prev?.featureSettingsVersion ?? 0,
       }));
+
+      queryClient.setQueryData<User>(authKeys.currentUser(), (prev) =>
+        prev
+          ? {
+              ...prev,
+              autoMarkGranted: payload.autoMarkGranted ?? prev.autoMarkGranted,
+              autoMarkEnabled: payload.autoMarkEnabled ?? prev.autoMarkEnabled,
+              autoBingoGranted: payload.autoBingoGranted ?? prev.autoBingoGranted,
+              autoBingoEnabled: payload.autoBingoEnabled ?? prev.autoBingoEnabled,
+              featureSettingsVersion:
+                payload.featureSettingsVersion ?? prev.featureSettingsVersion,
+            }
+          : prev,
+      );
     });
 
     return () => unsub();
@@ -57,14 +71,31 @@ export function useUpdateFeatureSettingsMutation() {
       settingsApi.updateFeatureSettings(payload),
     onSuccess: (updated) => {
       queryClient.setQueryData(settingsKeys.featureSettings(), updated);
+      queryClient.setQueryData<User>(authKeys.currentUser(), (prev) =>
+        prev
+          ? {
+              ...prev,
+              autoMarkEnabled: updated.autoMarkEnabled,
+              autoBingoEnabled: updated.autoBingoEnabled,
+              autoMarkGranted: updated.autoMarkGranted,
+              autoBingoGranted: updated.autoBingoGranted,
+              featureSettingsVersion: updated.featureSettingsVersion,
+            }
+          : prev,
+      );
     },
   });
 }
 
 export function useUpdateNotificationPreferencesMutation() {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (gamePushMode: GamePushMode) =>
       settingsApi.updateNotificationPreferences(gamePushMode),
+    onSuccess: (updatedUser) => {
+      queryClient.setQueryData(authKeys.currentUser(), updatedUser);
+    },
   });
 }
 

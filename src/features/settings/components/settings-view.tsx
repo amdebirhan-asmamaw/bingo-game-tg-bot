@@ -165,7 +165,7 @@ export function SettingsView() {
               </div>
               <p className="truncate text-xs text-muted-foreground tabular-nums">
                 {isAuthenticated
-                  ? user?.phone || `@${user?.username || "player"}`
+                  ? user?.phoneNumber || user?.phone || (user?.telegramUsername ? `@${user.telegramUsername}` : `@${user?.username || "player"}`)
                   : "Sign in to sync wallet & settings"}
               </p>
               {isAuthenticated && wallet && (

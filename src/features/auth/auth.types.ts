@@ -11,16 +11,23 @@ export interface User {
   phoneNumber: string;
   role: "PLAYER" | "ADMIN";
   status: "ACTIVE" | "BLOCKED";
+  gamePushMode?: "ALWAYS" | "REGISTERED_ONLY" | "OFF";
   telegramId?: string | null;
   telegramUsername?: string | null;
+  telegramFirstName?: string | null;
   username?: string | null;
   phone?: string | null;
   autoMarkGranted: boolean;
   autoBingoGranted: boolean;
   autoMarkEnabled: boolean;
   autoBingoEnabled: boolean;
+  effectiveAutoMark?: boolean;
+  effectiveAutoBingo?: boolean;
+  featureSettingsVersion?: number;
   hasPassword?: boolean;
+  telegramLinked?: boolean;
   createdAt?: string;
+  updatedAt?: string;
   wallet?: UserWallet | null;
 }
 
@@ -38,10 +45,14 @@ export interface SetPasswordRequest {
 
 export interface AuthSession {
   id: string;
-  createdAt: string;
-  lastActiveAt?: string;
-  userAgent?: string;
+  deviceId?: string;
+  platform?: string;
   deviceLabel?: string;
+  userAgent?: string;
+  lastUsedAt?: string;
+  lastActiveAt?: string;
+  createdAt: string;
+  expiresAt?: string;
   isCurrent?: boolean;
 }
 
