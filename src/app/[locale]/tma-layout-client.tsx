@@ -10,39 +10,54 @@ import { useLocale } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 import { AccountBanOverlay } from "@/features/security/components/account-ban-overlay";
-import { SystemBroadcastBanner } from "@/components/shared/system-broadcast-banner";
+import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notifications";
 import { socketService } from "@/lib/socket/socket-service";
+import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
   const { isReady, user: tgUser, startParam } = useTma();
   const { user: currentUser, isLoading: isAuthLoading } = useAuth();
-  const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(null);
+  const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(
+    null,
+  );
 
   const currentLocale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
 
-  // Derived ban status: immediately reflects initial user profile without extra effect/render cycles
   const isInitialBlocked = currentUser?.status === "BLOCKED";
   const isBanned = realtimeBan !== null ? realtimeBan.isBanned : isInitialBlocked;
   const banReason =
     realtimeBan?.reason || (isInitialBlocked ? "Account is blocked by administrator." : undefined);
 
-  // Listen to realtime account status changes (e.g. user banned or suspended)
   useEffect(() => {
-    const unsub = socketService.on("user:status_changed", (raw: unknown) => {
-      const data = raw as { userId: string; status: string; reason?: string };
-      if (currentUser && data.userId === currentUser.id) {
+    const unsubStatus = socketService.on("user:status_changed", (raw: unknown) => {
+      const data = raw as { userId?: string; status?: string; reason?: string };
+      if (currentUser && (!data.userId || data.userId === currentUser.id)) {
         if (data.status === "BLOCKED" || data.status === "BANNED" || data.status === "SUSPENDED") {
           setRealtimeBan({ isBanned: true, reason: data.reason });
-        } else {
+        } else if (data.status === "ACTIVE") {
           setRealtimeBan({ isBanned: false });
         }
       }
     });
 
+    const unsubBlocked = socketService.on(SOCKET_EVENTS.USER_BLOCKED, (raw: unknown) => {
+      const data = raw as { reason?: string } | null;
+      setRealtimeBan({
+        isBanned: true,
+        reason: data?.reason || "Account suspended by administrator.",
+      });
+    });
+
+    const unsubUnblocked = socketService.on(SOCKET_EVENTS.USER_UNBLOCKED, () => {
+      setRealtimeBan({ isBanned: false });
+    });
+
     return () => {
-      unsub();
+      unsubStatus();
+      unsubBlocked();
+      unsubUnblocked();
     };
   }, [currentUser]);
 
@@ -76,7 +91,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
     return (
       <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-background px-6 text-foreground shadow-2xl transition-colors">
         <div className="relative flex flex-col items-center">
-          <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl bg-surface-raised p-2 shadow-2xl border border-border">
+          <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border border-border bg-surface-raised p-2 shadow-2xl">
             <Image
               src="/app-logo.png"
               alt="Friends Bingo"
@@ -87,7 +102,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
             />
           </div>
           <div className="mt-6 flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-amber-500 animate-ping" />
+            <span className="h-2 w-2 animate-ping rounded-full bg-amber-500" />
             <span className="text-sm font-semibold tracking-wide text-foreground">
               Connecting to Friends Bingo...
             </span>
@@ -103,9 +118,12 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-background pb-20 text-foreground shadow-2xl transition-colors duration-200">
       <Header />
-      <SystemBroadcastBanner />
+      <BroadcastTopBanner />
       <main className="flex-1 px-4 py-4">{children}</main>
       <BottomNav />
+
+      {/* Forced Admin Broadcast Overlay */}
+      <ForcedBroadcastOverlay />
 
       {/* Account Ban Modal Overlay */}
       <AccountBanOverlay isBanned={isBanned} reason={banReason} />

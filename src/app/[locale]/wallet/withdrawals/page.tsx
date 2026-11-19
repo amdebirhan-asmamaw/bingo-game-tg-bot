@@ -1,77 +1,165 @@
 "use client";
 
-import React from "react";
-import { useTransactionsQuery } from "@/features/wallet";
-import { useRouter } from "@/i18n/navigation";
-import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
+import React, { useState } from "react";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import { useAuth } from "@/features/auth";
+import { useMyWithdrawalsQuery } from "@/features/wallet";
+import { SubpageHeader } from "@/components/shared/telegram-back-button";
+import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
 
 export default function WithdrawalsHistoryPage() {
-  const router = useRouter();
-  const { data: transactions = [], isLoading } = useTransactionsQuery();
+  const t = useTranslations();
+  const { isAuthenticated, openAuthModal } = useAuth();
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isFetching, refetch } = useMyWithdrawalsQuery(page, 20);
 
-  useTelegramBackButton(() => {
-    router.replace("/wallet");
-  }, true);
-
-  const withdrawals = transactions.filter(
-    (tx) =>
-      tx.type === "WITHDRAW_REQUEST" ||
-      tx.type === "WITHDRAW_PAID" ||
-      tx.type === "WITHDRAW_REFUND"
-  );
+  const withdrawals = data?.items ?? [];
+  const pagination = data?.pagination;
 
   return (
-    <div className="space-y-4 pb-20">
-      <div>
-        <h2 className="text-xl font-black text-foreground">Withdrawal History</h2>
-        <p className="text-xs text-muted-foreground">All payout requests and transfer statuses</p>
-      </div>
+    <div className="space-y-4 pb-24">
+      <SubpageHeader
+        title={t("withdrawals")}
+        subtitle="Payout requests & settlement status"
+        fallbackHref="/wallet"
+        rightSlot={
+          <div className="flex items-center gap-1.5">
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.selection();
+                  void refetch();
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-foreground"
+                aria-label="Refresh withdrawals"
+              >
+                <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+              </button>
+            )}
+            <Link
+              href="/wallet/withdraw"
+              onClick={() => haptics.selection()}
+              className="rounded-xl bg-emerald-600 px-3 py-2 text-[11px] font-black text-white"
+            >
+              {t("withdraw")}
+            </Link>
+          </div>
+        }
+      />
 
-      {isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="h-16 animate-pulse rounded-2xl bg-card border border-border" />
+      {!isAuthenticated ? (
+        <div className="rounded-3xl border border-border bg-card p-6 text-center shadow-sm">
+          <p className="text-sm font-black text-foreground">Sign in to view payouts</p>
+          <button
+            type="button"
+            onClick={() => openAuthModal()}
+            className="mt-4 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-950"
+          >
+            Sign In
+          </button>
+        </div>
+      ) : isLoading ? (
+        <div className="space-y-2.5">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-20 animate-pulse rounded-2xl border border-border bg-card"
+            />
           ))}
         </div>
       ) : withdrawals.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
-          <span className="text-3xl mb-2">📤</span>
+          <ArrowUpRight className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
           <p className="text-sm font-bold text-foreground">No Withdrawals Yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">Your requested payouts will appear here.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Your cashout requests will appear here once submitted.
+          </p>
         </div>
       ) : (
-        <div className="space-y-2">
-          {withdrawals.map((tx) => (
-            <div
-              key={tx.id}
-              className="flex items-center justify-between rounded-2xl border border-border bg-card p-3.5 shadow-sm"
-            >
-              <div>
-                <p className="font-bold text-sm text-foreground">{tx.provider || "Payout"}</p>
-                <p className="text-[10px] text-muted-foreground">
-                  {new Date(tx.createdAt).toLocaleDateString()}
-                </p>
-              </div>
+        <div className="space-y-2.5">
+          {withdrawals.map((wd) => {
+            const statusUpper = (wd.status || "").toUpperCase();
+            const statusClass =
+              statusUpper === "PAID" || statusUpper === "APPROVED"
+                ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
+                : statusUpper === "REJECTED"
+                  ? "bg-rose-500/15 text-rose-500 border-rose-500/30"
+                  : "bg-amber-500/15 text-amber-500 border-amber-500/30";
 
-              <div className="text-right">
-                <p className="font-black text-foreground text-sm">
-                  -{tx.amount.toLocaleString()} {CURRENCY}
+            const dest = wd.receiverPhone || wd.receiverAccount || "Account";
+
+            return (
+              <div
+                key={wd.id}
+                className="rounded-2xl border border-border bg-card p-3.5 shadow-sm space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
+                      <ArrowUpRight className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-black text-foreground">
+                        {wd.provider} Payout
+                      </p>
+                      <p className="truncate text-[10px] text-muted-foreground tabular-nums">
+                        To: {dest}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm font-black text-foreground tabular-nums">
+                      -{Number(wd.amount).toLocaleString()} {CURRENCY}
+                    </p>
+                    <span
+                      className={`inline-block rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${statusClass}`}
+                    >
+                      {wd.status}
+                    </span>
+                  </div>
+                </div>
+
+                {wd.rejectionReason && (
+                  <p className="rounded-lg bg-rose-500/10 px-2.5 py-1 text-[10px] font-medium text-rose-500">
+                    Reason: {wd.rejectionReason}
+                  </p>
+                )}
+
+                <p className="text-[10px] text-muted-foreground tabular-nums">
+                  {new Date(wd.createdAt).toLocaleString()}
                 </p>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${
-                    tx.status === "PENDING"
-                      ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                      : tx.status === "REJECTED"
-                        ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                        : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                  }`}
-                >
-                  {tx.status || "COMPLETED"}
-                </span>
               </div>
+            );
+          })}
+
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="text-xs font-bold text-muted-foreground tabular-nums">
+                Page {page} of {pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= pagination.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold disabled:opacity-40"
+              >
+                Next
+              </button>
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>

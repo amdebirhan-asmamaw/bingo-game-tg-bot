@@ -206,6 +206,55 @@ export const authApi = {
     return Array.isArray(data) ? data : [];
   },
 
+  async revokeSession(sessionId: string): Promise<StatusMessageResponse> {
+    const { data } = await apiClient.delete<StatusMessageResponse>(
+      `/auth/sessions/${encodeURIComponent(sessionId)}`,
+    );
+    return data || { success: true };
+  },
+
+  async logoutOtherSessions(): Promise<{ revokedCount?: number; message?: string }> {
+    const { data } = await apiClient.post<{ revokedCount?: number; message?: string }>(
+      "/auth/sessions/logout-others",
+      { deviceId: getDeviceId() },
+    );
+    return data || {};
+  },
+
+  async linkTelegramFromInitData(initData: string): Promise<User> {
+    const params = new URLSearchParams(initData.trim());
+    const userJson = params.get("user");
+    const authDateStr = params.get("auth_date");
+    const hash = params.get("hash");
+    if (!userJson || !authDateStr || !hash) {
+      throw new Error("Open Friends Bingo inside Telegram to link your Telegram account.");
+    }
+    const parsedUser = JSON.parse(userJson) as {
+      id: number;
+      first_name?: string;
+      last_name?: string;
+      username?: string;
+      photo_url?: string;
+    };
+    const { data } = await apiClient.post<User>("/auth/telegram/link", {
+      telegram: {
+        id: Number(parsedUser.id),
+        ...(parsedUser.first_name ? { first_name: parsedUser.first_name } : {}),
+        ...(parsedUser.last_name ? { last_name: parsedUser.last_name } : {}),
+        ...(parsedUser.username ? { username: parsedUser.username } : {}),
+        ...(parsedUser.photo_url ? { photo_url: parsedUser.photo_url } : {}),
+        auth_date: Number(authDateStr),
+        hash,
+      },
+    });
+    return data;
+  },
+
+  async unlinkTelegram(): Promise<User> {
+    const { data } = await apiClient.post<User>("/auth/telegram/unlink", {});
+    return data;
+  },
+
   async logout(): Promise<void> {
     authPreferences.setSignedOut(true);
     await signOut({ redirect: false });

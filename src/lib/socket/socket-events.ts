@@ -1,16 +1,64 @@
+export const SOCKET_EVENTS = {
+  // Game & Session events
+  GAME_NUMBER_CALLED: "game:number_called",
+  GAME_STATUS_CHANGED: "game:status_changed",
+  GAME_OPERATION_UPDATED: "game:operation_updated",
+  GAME_BINGO_CHECKING: "game:bingo_checking",
+  GAME_BINGO_CLAIMED: "game:bingo_claimed",
+  GAME_BINGO_VALID: "game:bingo_valid",
+  GAME_BINGO_INVALID: "game:bingo_invalid",
+  GAME_BINGO_CLAIM_FAILED: "game:bingo_claim_failed",
+  GAME_WINNER_WINDOW_STARTED: "game:winner_window_started",
+  GAME_WINNER_WINDOW_JOINED: "game:winner_window_joined",
+  GAME_FINISHED: "game:finished",
+  GAME_CANCELLED: "game:cancelled",
+  SESSION_UPDATED: "session:updated",
+  SESSION_CARTELAS_UPDATED: "session:cartelas_updated",
+  SESSION_PRIZE_UPDATED: "session:prize_updated",
+  MY_CARTELA_REGISTERED: "my_cartela:registered",
+  SLOT_CREATED: "slot:created",
+  SLOT_UPDATED: "slot:updated",
+  SLOT_STATUS_CHANGED: "slot:status_changed",
+  SLOT_ENTRY_FEE_UPDATED: "slot:entry_fee_updated",
+  CHAIN_ROUND_STARTED: "chain:round_started",
+  CHAIN_ROUND_FINISHED: "chain:round_finished",
+
+  // Wallet & Payments
+  WALLET_UPDATED: "wallet:updated",
+  WALLET_REGISTRATION_CASHBACK: "wallet:registration_cashback",
+  DEPOSIT_UPDATED: "deposit:updated",
+  WITHDRAWAL_UPDATED: "withdrawal:updated",
+
+  // Support & Broadcasts
+  ADMIN_BROADCAST: "admin:broadcast",
+  ADMIN_BROADCAST_REMIND: "admin:broadcast_remind",
+  ADMIN_BROADCAST_REMOVED: "admin:broadcast_removed",
+  SUPPORT_NEW_MESSAGE: "support:new_message",
+  SUPPORT_REPLY: "support:reply",
+  SUPPORT_UPDATED: "support:updated",
+
+  // User account & feature flags
+  USER_FEATURE_SETTINGS: "user:feature_settings",
+  USER_BLOCKED: "user:blocked",
+  USER_UNBLOCKED: "user:unblocked",
+} as const;
+
 export interface CalledNumberPayload {
+  sessionId?: string;
   number: number;
-  letter: "B" | "I" | "N" | "G" | "O";
-  order: number;
+  letter?: "B" | "I" | "N" | "G" | "O";
+  callOrder?: number;
+  order?: number;
   autoCallEnabled?: boolean;
-  nextAutoCallAt?: string;
-  noWinnerGraceEndsAt?: string;
+  nextAutoCallAt?: string | null;
+  noWinnerGraceEndsAt?: string | null;
 }
 
 export interface GameStatusChangedPayload {
   sessionId: string;
-  previousStatus: string;
-  newStatus: string;
+  previousStatus?: string;
+  newStatus?: string;
+  status?: string;
   reason?: string;
 }
 
@@ -30,9 +78,11 @@ export interface CartelasUpdatedPayload {
 
 export interface BingoClaimResolvedPayload {
   sessionId: string;
-  cartelaId: string;
-  claimId: string;
-  status: "VALID" | "INVALID" | "ALREADY_RESOLVED";
+  cartelaId?: string;
+  gameCartelaId?: string;
+  claimId?: string;
+  claimAttemptId?: string;
+  status?: "VALID" | "INVALID" | "ALREADY_RESOLVED";
   winnerName?: string;
   winnerPhone?: string;
   prizeAmount?: number;
@@ -40,7 +90,28 @@ export interface BingoClaimResolvedPayload {
 }
 
 export interface WalletUpdatedPayload {
-  userId: string;
-  balance: number;
-  bonusCartelas: number;
+  userId?: string;
+  balance?: number;
+  holdBalance?: number;
+  bonusCartelas?: number;
+  tickets?: number;
+}
+
+export interface UserFeatureSettingsPayload {
+  autoMarkGranted?: boolean;
+  autoMarkEnabled?: boolean;
+  autoBingoGranted?: boolean;
+  autoBingoEnabled?: boolean;
+  featureSettingsVersion?: number;
+}
+
+export interface BroadcastSocketPayload {
+  id: string;
+  title?: string;
+  body?: string;
+  message?: string;
+  requiresAck?: boolean;
+  isForced?: boolean;
+  createdAt?: string;
+  expiresAt?: string | null;
 }

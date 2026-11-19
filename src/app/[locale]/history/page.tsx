@@ -2,183 +2,168 @@
 
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { historyApi, AttendedGameEntry } from "@/features/history/history.api";
-import { useRouter } from "@/i18n/navigation";
-import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
+import { RefreshCw, Ticket, Trophy } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useAuth } from "@/features/auth";
+import { historyApi, type AttendedGameEntry } from "@/features/history/history.api";
+import { GameHistoryDetailModal } from "@/features/history/components/game-history-detail-modal";
+import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
 
 export default function GameHistoryPage() {
-  const router = useRouter();
-
-  useTelegramBackButton(() => {
-    router.replace("/");
-  }, true);
-
-  const { data: entries = [], isLoading, refetch } = useQuery({
-    queryKey: ["history", "attended"],
-    queryFn: () => historyApi.getAttendedHistory(),
-    staleTime: 1000 * 60 * 3,
-  });
-
+  const t = useTranslations();
+  const { isAuthenticated, openAuthModal } = useAuth();
+  const [page, setPage] = useState(1);
   const [selectedEntry, setSelectedEntry] = useState<AttendedGameEntry | null>(null);
 
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["history", "my-history", page],
+    queryFn: () => historyApi.getMyHistory(page, 20),
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  });
+
+  const entries = data?.items ?? [];
+  const pagination = data?.pagination;
+
   return (
-    <div className="space-y-4 pb-20">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-black text-foreground">Game History</h2>
-          <p className="text-xs text-muted-foreground">Past rounds you joined and results</p>
+    <div className="space-y-4 pb-24">
+      <SubpageHeader
+        title={t("gameHistory")}
+        subtitle="Verified rounds you joined & ball replays"
+        fallbackHref="/profile"
+        rightSlot={
+          isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                void refetch();
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-foreground hover:border-amber-500/40"
+              aria-label="Refresh history"
+            >
+              <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+            </button>
+          ) : undefined
+        }
+      />
+
+      {!isAuthenticated ? (
+        <div className="rounded-3xl border border-border bg-card p-6 text-center shadow-sm">
+          <p className="text-sm font-black text-foreground">Sign in to view your game history</p>
+          <button
+            type="button"
+            onClick={() => openAuthModal()}
+            className="mt-4 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-950"
+          >
+            Sign In
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            haptics.selection();
-            refetch();
-          }}
-          className="rounded-xl border border-border bg-surface-raised p-2 text-xs font-bold text-foreground hover:border-amber-500/40"
-        >
-          🔄 Refresh
-        </button>
-      </div>
-
-      {isLoading ? (
-        <div className="space-y-2">
+      ) : isLoading ? (
+        <div className="space-y-2.5">
           {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="h-20 animate-pulse rounded-2xl bg-card border border-border" />
+            <div
+              key={i}
+              className="h-20 animate-pulse rounded-2xl border border-border bg-card"
+            />
           ))}
         </div>
       ) : entries.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
-          <span className="text-3xl mb-2">🎟️</span>
+          <Ticket className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
           <p className="text-sm font-bold text-foreground">No Games Played Yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">Join a live round in the lobby to see your history!</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Join a live round in the lobby to see your history and ball replays.
+          </p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {entries.map((entry) => (
-            <div
-              key={entry.game.id}
+            <button
+              key={entry.id}
+              type="button"
               onClick={() => {
                 haptics.selection();
                 setSelectedEntry(entry);
               }}
-              className="flex items-center justify-between rounded-2xl border border-border bg-card p-3.5 shadow-sm transition hover:border-amber-500/40 active:scale-98 cursor-pointer"
+              className="flex w-full items-center justify-between rounded-2xl border border-border bg-card p-3.5 text-left shadow-sm transition hover:border-amber-500/40 active:scale-[0.99]"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div
-                  className={`flex h-12 w-12 items-center justify-center rounded-2xl text-xl font-black ${
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${
                     entry.hasWinningCartela
-                      ? "bg-amber-500/20 text-amber-500 border border-amber-500/40"
-                      : "bg-surface-raised text-muted-foreground border border-border"
+                      ? "border-amber-500/40 bg-amber-500/20 text-amber-500"
+                      : "border-border bg-surface-raised text-muted-foreground"
                   }`}
                 >
-                  {entry.hasWinningCartela ? "🏆" : "🎮"}
+                  {entry.hasWinningCartela ? (
+                    <Trophy className="h-5 w-5" />
+                  ) : (
+                    <Ticket className="h-5 w-5" />
+                  )}
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <p className="font-black text-sm text-foreground">
-                      Game #{entry.game.gameNumber}
+                    <p className="truncate text-sm font-black text-foreground tabular-nums">
+                      {entry.slotName} · #{entry.playCode}
                     </p>
                     {entry.hasWinningCartela && (
                       <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400">
-                        WON!
+                        WON
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    {new Date(entry.game.finishedAt).toLocaleDateString()} ·{" "}
-                    {entry.myCartelas.length}{" "}
+                  <p className="truncate text-[10px] text-muted-foreground tabular-nums">
+                    {new Date(entry.finishedAt).toLocaleString()} · {entry.myCartelas.length}{" "}
                     {entry.myCartelas.length === 1 ? "Cartela" : "Cartelas"}
                   </p>
                 </div>
               </div>
 
-              <div className="text-right">
-                <p className="font-black text-amber-600 dark:text-amber-400 text-sm">
-                  {entry.game.prizeAmount.toLocaleString()} {CURRENCY}
+              <div className="shrink-0 text-right pl-2">
+                <p className="text-sm font-black text-amber-600 dark:text-amber-400 tabular-nums">
+                  {entry.prizeAmount.toLocaleString()} {CURRENCY}
                 </p>
-                <span className="text-[10px] text-purple-700 dark:text-amber-400 font-bold">Inspect Details →</span>
+                <span className="text-[10px] font-bold text-purple-700 dark:text-amber-400">
+                  Replay →
+                </span>
               </div>
-            </div>
+            </button>
           ))}
-        </div>
-      )}
 
-      {/* Game Detail & Replay Modal */}
-      {selectedEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-          <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div>
-                <h3 className="text-base font-black text-foreground">Game #{selectedEntry.game.gameNumber} Details</h3>
-                <p className="text-xs text-muted-foreground">
-                  {new Date(selectedEntry.game.finishedAt).toLocaleString()}
-                </p>
-              </div>
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2">
               <button
                 type="button"
-                onClick={() => setSelectedEntry(null)}
-                className="rounded-full bg-surface-raised p-1.5 text-muted-foreground hover:text-foreground border border-border"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold disabled:opacity-40"
               >
-                ✕
+                Previous
+              </button>
+              <span className="text-xs font-bold text-muted-foreground tabular-nums">
+                Page {page} of {pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= pagination.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold disabled:opacity-40"
+              >
+                Next
               </button>
             </div>
-
-            {/* Prize & Status summary */}
-            <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-surface-raised p-3 text-xs border border-border">
-              <div>
-                <span className="text-muted-foreground">Prize Pool:</span>
-                <p className="font-black text-amber-600 dark:text-amber-400 text-sm">
-                  {selectedEntry.game.prizeAmount.toLocaleString()} {CURRENCY}
-                </p>
-              </div>
-              <div>
-                <span className="text-muted-foreground">My Outcome:</span>
-                <p
-                  className={`font-black text-sm ${
-                    selectedEntry.hasWinningCartela ? "text-amber-600 dark:text-amber-400" : "text-foreground"
-                  }`}
-                >
-                  {selectedEntry.hasWinningCartela ? "🎉 Winner!" : "Participated"}
-                </p>
-              </div>
-            </div>
-
-            {/* My Cartelas in this round */}
-            <div className="mt-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
-                My Cartelas in this Round ({selectedEntry.myCartelas.length})
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {selectedEntry.myCartelas.map((c) => (
-                  <span
-                    key={c.id}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-black border ${
-                      c.isWinner
-                        ? "border-amber-400 bg-amber-500/20 text-amber-700 dark:text-amber-300"
-                        : "border-border bg-surface-raised text-foreground"
-                    }`}
-                  >
-                    Card #{c.cartelaNumber} {c.isWinner ? "🏆 WINNER" : ""}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSelectedEntry(null)}
-              className="mt-6 w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3 text-xs font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90"
-            >
-              Close
-            </button>
-          </div>
+          )}
         </div>
       )}
+
+      <GameHistoryDetailModal
+        entry={selectedEntry}
+        onClose={() => setSelectedEntry(null)}
+      />
     </div>
   );
 }

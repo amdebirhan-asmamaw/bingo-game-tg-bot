@@ -1,72 +1,164 @@
 "use client";
 
-import React from "react";
-import { useTransactionsQuery } from "@/features/wallet";
-import { useRouter } from "@/i18n/navigation";
-import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
+import React, { useState } from "react";
+import { ArrowDownLeft, Plus, RefreshCw } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
+import { useAuth } from "@/features/auth";
+import { useMyDepositsQuery } from "@/features/wallet";
+import { SubpageHeader } from "@/components/shared/telegram-back-button";
+import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
 
 export default function DepositsHistoryPage() {
-  const router = useRouter();
-  const { data: transactions = [], isLoading } = useTransactionsQuery();
+  const t = useTranslations();
+  const { isAuthenticated, openAuthModal } = useAuth();
+  const [page, setPage] = useState(1);
+  const { data, isLoading, isFetching, refetch } = useMyDepositsQuery(page, 20);
 
-  useTelegramBackButton(() => {
-    router.replace("/wallet");
-  }, true);
-
-  const deposits = transactions.filter((tx) => tx.type === "DEPOSIT");
+  const deposits = data?.items ?? [];
+  const pagination = data?.pagination;
 
   return (
-    <div className="space-y-4 pb-20">
-      <div>
-        <h2 className="text-xl font-black text-foreground">Deposit History</h2>
-        <p className="text-xs text-muted-foreground">All top-ups and verification statuses</p>
-      </div>
+    <div className="space-y-4 pb-24">
+      <SubpageHeader
+        title={t("deposits")}
+        subtitle="Telebirr, CBE & bank receipts"
+        fallbackHref="/wallet"
+        rightSlot={
+          <div className="flex items-center gap-1.5">
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.selection();
+                  void refetch();
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-foreground"
+                aria-label="Refresh deposits"
+              >
+                <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+              </button>
+            )}
+            <Link
+              href="/wallet/deposit"
+              onClick={() => haptics.selection()}
+              className="flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-black text-slate-950"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{t("deposit")}</span>
+            </Link>
+          </div>
+        }
+      />
 
-      {isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="h-16 animate-pulse rounded-2xl bg-card border border-border" />
+      {!isAuthenticated ? (
+        <div className="rounded-3xl border border-border bg-card p-6 text-center shadow-sm">
+          <p className="text-sm font-black text-foreground">Sign in to view deposit history</p>
+          <button
+            type="button"
+            onClick={() => openAuthModal()}
+            className="mt-4 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-950"
+          >
+            Sign In
+          </button>
+        </div>
+      ) : isLoading ? (
+        <div className="space-y-2.5">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-20 animate-pulse rounded-2xl border border-border bg-card"
+            />
           ))}
         </div>
       ) : deposits.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
-          <span className="text-3xl mb-2">📥</span>
+          <ArrowDownLeft className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
           <p className="text-sm font-bold text-foreground">No Deposits Yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">Your deposit receipts will appear here.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Your Telebirr & CBE receipts will appear here.
+          </p>
         </div>
       ) : (
-        <div className="space-y-2">
-          {deposits.map((tx) => (
-            <div
-              key={tx.id}
-              className="flex items-center justify-between rounded-2xl border border-border bg-card p-3.5 shadow-sm"
-            >
-              <div>
-                <p className="font-bold text-sm text-foreground">{tx.provider || "Telebirr"}</p>
-                <p className="text-[10px] text-muted-foreground">
-                  Ref: {tx.referenceNumber || "—"} · {new Date(tx.createdAt).toLocaleDateString()}
-                </p>
-              </div>
+        <div className="space-y-2.5">
+          {deposits.map((dep) => {
+            const statusUpper = (dep.status || "").toUpperCase();
+            const statusClass =
+              statusUpper === "APPROVED"
+                ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
+                : statusUpper === "REJECTED"
+                  ? "bg-rose-500/15 text-rose-500 border-rose-500/30"
+                  : "bg-amber-500/15 text-amber-500 border-amber-500/30";
 
-              <div className="text-right">
-                <p className="font-black text-emerald-600 dark:text-emerald-400 text-sm">
-                  +{tx.amount.toLocaleString()} {CURRENCY}
+            return (
+              <div
+                key={dep.id}
+                className="rounded-2xl border border-border bg-card p-3.5 shadow-sm space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
+                      <ArrowDownLeft className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-black text-foreground">
+                        {dep.provider}
+                      </p>
+                      <p className="truncate text-[10px] text-muted-foreground tabular-nums">
+                        Ref: {dep.transactionRef}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm font-black text-emerald-500 tabular-nums">
+                      +{Number(dep.verifiedAmount || dep.amount).toLocaleString()} {CURRENCY}
+                    </p>
+                    <span
+                      className={`inline-block rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${statusClass}`}
+                    >
+                      {dep.status}
+                    </span>
+                  </div>
+                </div>
+
+                {dep.rejectionReason && (
+                  <p className="rounded-lg bg-rose-500/10 px-2.5 py-1 text-[10px] font-medium text-rose-500">
+                    Reason: {dep.rejectionReason}
+                  </p>
+                )}
+
+                <p className="text-[10px] text-muted-foreground tabular-nums">
+                  {new Date(dep.createdAt).toLocaleString()}
                 </p>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${
-                    tx.status === "COMPLETED"
-                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                      : tx.status === "PENDING"
-                        ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                        : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                  }`}
-                >
-                  {tx.status}
-                </span>
               </div>
+            );
+          })}
+
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="text-xs font-bold text-muted-foreground tabular-nums">
+                Page {page} of {pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= pagination.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold disabled:opacity-40"
+              >
+                Next
+              </button>
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>

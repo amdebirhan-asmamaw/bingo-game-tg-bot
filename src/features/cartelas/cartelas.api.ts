@@ -1,29 +1,45 @@
 import { apiClient } from "@/lib/http/api-client";
-import { Cartela, RegisterCartelasResponse } from "./cartelas.types";
+import type { Cartela, RegisterCartelasResponse } from "./cartelas.types";
+
+export type RegistrationPaymentSource =
+  | "MONEY_WALLET"
+  | "BONUS_CARTELA"
+  | "BIG_GAME_TICKET";
 
 export const cartelasApi = {
   async getMyCartelas(sessionId: string): Promise<Cartela[]> {
-    const { data } = await apiClient.get<Cartela[]>(`/games/sessions/${sessionId}/my-cartelas`);
-    return data;
+    const { data } = await apiClient.get<Cartela[]>(
+      `/games/sessions/${encodeURIComponent(sessionId)}/my-cartelas`,
+    );
+    return Array.isArray(data) ? data : [];
   },
 
-  async getAvailableCartelas(sessionId?: string): Promise<{ cartelas: Array<{ id: string; cartelaNumber: number }> }> {
-    const { data } = await apiClient.get<{ cartelas: Array<{ id: string; cartelaNumber: number }> }>(`/cartelas`, {
+  async getAvailableCartelas(
+    sessionId?: string,
+  ): Promise<{ cartelas: Array<{ id: string; cartelaNumber: number; matrix?: number[][] }> }> {
+    const { data } = await apiClient.get<{
+      cartelas: Array<{ id: string; cartelaNumber: number; matrix?: number[][] }>;
+    }>(`/cartelas`, {
       params: { sessionId },
     });
-    return data;
+    return data || { cartelas: [] };
   },
 
-  async registerCartela(sessionId: string, cartelaId: string): Promise<RegisterCartelasResponse> {
-    const idempotencyKey = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `reg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+  async registerCartela(
+    sessionId: string,
+    cartelaId: string,
+    paymentSource: RegistrationPaymentSource = "MONEY_WALLET",
+  ): Promise<RegisterCartelasResponse> {
+    const idempotencyKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `reg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
     const { data } = await apiClient.post<RegisterCartelasResponse>(
-      `/games/sessions/${sessionId}/register-cartela`,
+      `/games/sessions/${encodeURIComponent(sessionId)}/register-cartela`,
       {
         cartelaId,
-        paymentSource: "MONEY_WALLET",
+        paymentSource,
       },
       {
         headers: {
@@ -34,18 +50,21 @@ export const cartelasApi = {
     return data;
   },
 
-  async reserveCartelasBulk(
-    sessionId: string,
-    cartelaIds: string[],
-  ): Promise<{ success: boolean; cartelas: Cartela[] }> {
-    const idempotencyKey = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `bulk-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+  async registerSlotCartelasBulk(
+    slotId: string,
+    cartelas: Array<{ cartelaId: string; cartelaNumber: number }>,
+    paymentSource: RegistrationPaymentSource = "MONEY_WALLET",
+  ): Promise<RegisterCartelasResponse> {
+    const idempotencyKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `slotbulk-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
-    const { data } = await apiClient.post<{ success: boolean; cartelas: Cartela[] }>(
-      `/games/sessions/${sessionId}/reserve-cartelas-bulk`,
+    const { data } = await apiClient.post<RegisterCartelasResponse>(
+      `/games/slots/${encodeURIComponent(slotId)}/register-cartelas-bulk`,
       {
-        cartelaIds,
+        cartelas,
+        paymentSource,
       },
       {
         headers: {

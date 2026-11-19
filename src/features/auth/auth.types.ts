@@ -13,6 +13,8 @@ export interface User {
   status: "ACTIVE" | "BLOCKED";
   telegramId?: string | null;
   telegramUsername?: string | null;
+  username?: string | null;
+  phone?: string | null;
   autoMarkGranted: boolean;
   autoBingoGranted: boolean;
   autoMarkEnabled: boolean;

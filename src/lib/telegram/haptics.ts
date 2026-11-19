@@ -1,7 +1,14 @@
 import { getTelegramWebApp } from "./telegram-sdk";
+import { getSoundPreferences } from "@/lib/audio/sound-preferences";
+
+function canVibrate(): boolean {
+  if (typeof window === "undefined") return false;
+  return getSoundPreferences().hapticsEnabled;
+}
 
 export const haptics = {
   impact(style: "light" | "medium" | "heavy" | "rigid" | "soft" = "medium") {
+    if (!canVibrate()) return;
     try {
       const webApp = getTelegramWebApp();
       webApp?.HapticFeedback?.impactOccurred(style);
@@ -11,6 +18,7 @@ export const haptics = {
   },
 
   notification(type: "error" | "success" | "warning") {
+    if (!canVibrate()) return;
     try {
       const webApp = getTelegramWebApp();
       webApp?.HapticFeedback?.notificationOccurred(type);
@@ -20,6 +28,7 @@ export const haptics = {
   },
 
   selection() {
+    if (!canVibrate()) return;
     try {
       const webApp = getTelegramWebApp();
       webApp?.HapticFeedback?.selectionChanged();

@@ -1,363 +1,538 @@
 "use client";
 
-import React, { useState } from "react";
-import { useCreateDepositMutation, PaymentProvider } from "@/features/wallet";
-import { parseEthiopianSmsReceipt } from "@/features/wallet/smart-sms-parser";
-import { useRouter } from "@/i18n/navigation";
-import { useTelegramBackButton, getTelegramWebApp } from "@/lib/telegram/telegram-sdk";
-import { haptics } from "@/lib/telegram/haptics";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardPaste,
+  Copy,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { useAuth } from "@/features/auth";
+import {
+  type PaymentProvider,
+  type PendingDepositVerificationResponse,
+  useCreateDepositMutation,
+  useDepositConfigQuery,
+  walletApi,
+} from "@/features/wallet";
+import { parseEthiopianSmsReceipt } from "@/features/wallet/smart-sms-parser";
+import { SubpageHeader } from "@/components/shared/telegram-back-button";
+import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
+import { useRouter } from "@/i18n/navigation";
 
-const MERCHANTS: Array<{
-  id: PaymentProvider;
-  name: string;
-  account: string;
-  holder: string;
-  icon: string;
-  guide: string[];
-}> = [
-  {
-    id: "TELEBIRR",
-    name: "Telebirr",
-    account: "0912345678",
-    holder: "Friends Bingo",
-    icon: "📱",
-    guide: [
-      "Open your Telebirr app or dial *127#",
-      "Select 'Send Money' to 0912345678 (Friends Bingo)",
-      "Copy the SMS confirmation receipt received from Telebirr",
-      "Paste below to credit your account immediately",
-    ],
-  },
-  {
-    id: "CBE",
-    name: "Commercial Bank of Ethiopia (CBE)",
-    account: "1000123456789",
-    holder: "Friends Bingo PLC",
-    icon: "🏦",
-    guide: [
-      "Open CBE Mobile or CBE Birr",
-      "Transfer to account 1000123456789 (Friends Bingo PLC)",
-      "Copy the transaction reference number (e.g. FT24...)",
-      "Submit below for instant verification",
-    ],
-  },
-];
+function isPendingVerification(
+  value: unknown,
+): value is PendingDepositVerificationResponse {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as PendingDepositVerificationResponse).verificationStatus === "pending"
+  );
+}
 
 export default function DepositPage() {
+  const t = useTranslations();
   const router = useRouter();
+  const { isAuthenticated, openAuthModal } = useAuth();
+  const { data: depositConfig, isLoading: isConfigLoading } = useDepositConfigQuery();
   const createDepositMutation = useCreateDepositMutation();
 
-  useTelegramBackButton(() => {
-    router.replace("/wallet");
-  }, true);
+  const enabledProviders = useMemo(() => {
+    const list = (depositConfig?.providers ?? []).filter((p) => p.enabled !== false);
+    if (list.length > 0) return list;
+    return [
+      {
+        key: "TELEBIRR" as PaymentProvider,
+        name: "Telebirr",
+        receiptCodeLabel: "Transaction Reference / Receipt URL",
+        helpText: "Transfer to our merchant account then paste your SMS or reference ID.",
+        requiresAmount: true,
+        settlementAccount:
+          depositConfig?.telebirr?.accounts?.[0]?.phoneNumber || "See official Telebirr",
+        receiverName: depositConfig?.telebirr?.receiverName || "Friends Bingo",
+        enabled: true,
+        approvalMode: "AUTO",
+      },
+      {
+        key: "CBE" as PaymentProvider,
+        name: "Commercial Bank of Ethiopia (CBE)",
+        receiptCodeLabel: "CBE FT Reference",
+        helpText: "Send to our CBE account and enter the FT reference code.",
+        requiresAmount: true,
+        settlementAccount: "1000234567890",
+        receiverName: "Friends Bingo",
+        enabled: true,
+        approvalMode: "AUTO",
+      },
+    ];
+  }, [depositConfig]);
 
-  const [depositMode, setDepositMode] = useState<"smart" | "manual">("smart");
   const [selectedProvider, setSelectedProvider] = useState<PaymentProvider>("TELEBIRR");
-
-  // Smart SMS state
+  const [mode, setMode] = useState<"smart" | "manual">("smart");
   const [smsText, setSmsText] = useState("");
-  const [parsedTxId, setParsedTxId] = useState<string | null>(null);
-  const [parsedAmount, setParsedAmount] = useState<number | null>(null);
-
-  // Manual form state
   const [manualAmount, setManualAmount] = useState("");
-  const [manualRef, setManualRef] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return localStorage.getItem("fb_pending_deposit_ref") || "";
-  });
+  const [manualRef, setManualRef] = useState("");
+  const [dupWarning, setDupWarning] = useState<string | null>(null);
+  const [pendingAttempt, setPendingAttempt] =
+    useState<PendingDepositVerificationResponse | null>(null);
+  const [isCheckingAttempt, setIsCheckingAttempt] = useState(false);
 
-  const handleSmsChange = (text: string) => {
-    setSmsText(text);
-    const parsed = parseEthiopianSmsReceipt(text);
-    if (parsed.transactionId) {
-      setParsedTxId(parsed.transactionId);
-      haptics.selection();
-    }
-    if (parsed.amount) {
-      setParsedAmount(parsed.amount);
-    }
-    if (parsed.provider === "CBE") {
-      setSelectedProvider("CBE");
-    } else if (parsed.provider === "TELEBIRR") {
-      setSelectedProvider("TELEBIRR");
-    }
-  };
+  const activeProviderConfig =
+    enabledProviders.find((p) => p.key === selectedProvider) ?? enabledProviders[0];
 
-  const handlePasteClipboard = async () => {
-    haptics.selection();
-    const webApp = getTelegramWebApp();
+  const parsedSms = useMemo(() => {
+    if (!smsText.trim()) return null;
+    return parseEthiopianSmsReceipt(smsText);
+  }, [smsText]);
 
-    if (webApp?.readTextFromClipboard) {
-      webApp.readTextFromClipboard((clipText) => {
-        if (clipText) {
-          handleSmsChange(clipText);
-          const msg = "SMS pasted from clipboard!";
-          toast.success(msg);
-        }
-      });
-    } else if (navigator.clipboard) {
+  const resolvedProvider: PaymentProvider =
+    mode === "smart" && parsedSms?.provider && parsedSms.provider !== "UNKNOWN"
+      ? parsedSms.provider
+      : activeProviderConfig?.key ?? selectedProvider;
+
+  const resolvedRef = (
+    mode === "smart" ? parsedSms?.transactionId || "" : manualRef
+  ).trim();
+  const resolvedAmount =
+    mode === "smart" && parsedSms?.amount ? String(parsedSms.amount) : manualAmount.trim();
+
+  const effectiveDupWarning =
+    !isAuthenticated || resolvedRef.length < 6 ? null : dupWarning;
+
+  // Debounced duplicate ref check against server `/deposits/check-ref`
+  useEffect(() => {
+    if (!isAuthenticated || resolvedRef.length < 6) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      void walletApi
+        .checkDepositRef(resolvedProvider, resolvedRef)
+        .then((res) => {
+          if (res.exists || res.alreadySubmitted) {
+            setDupWarning(res.message || t("duplicateRefWarning"));
+          } else {
+            setDupWarning(null);
+          }
+        })
+        .catch(() => {
+          setDupWarning(null);
+        });
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, resolvedProvider, resolvedRef, t]);
+
+  const handleManualAttemptCheck = React.useCallback(
+    async (attemptId: string) => {
+      setIsCheckingAttempt(true);
       try {
-        const clipText = await navigator.clipboard.readText();
-        if (clipText) {
-          handleSmsChange(clipText);
-          const msg = "SMS pasted from clipboard!";
-          toast.success(msg);
+        const res = await walletApi.checkVerificationAttempt(attemptId);
+        if (isPendingVerification(res)) {
+          setPendingAttempt(res);
+        } else {
+          setPendingAttempt(null);
+          haptics.notification("success");
+          const okMsg =
+            (res as { message?: string })?.message ||
+            "Deposit verified and credited to your wallet!";
+          toast.success(okMsg);
+          router.push("/wallet");
         }
-      } catch {
-        const pasteMsg = "Please paste your SMS receipt in the box below";
-        toast.info(pasteMsg);
+      } catch (err) {
+        setPendingAttempt(null);
+        const errMsg = err instanceof Error ? err.message : "Verification check failed";
+        toast.error(errMsg);
+      } finally {
+        setIsCheckingAttempt(false);
       }
+    },
+    [router],
+  );
+
+  // Poll active verification attempt automatically when pending
+  useEffect(() => {
+    if (!pendingAttempt?.attemptId) return;
+
+    const delayMs = Math.max(3, pendingAttempt.retryAfterSeconds || 4) * 1000;
+    const timer = setTimeout(() => {
+      void handleManualAttemptCheck(pendingAttempt.attemptId);
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [pendingAttempt, handleManualAttemptCheck]);
+
+  const handleCopyAccount = (value: string) => {
+    haptics.selection();
+    void navigator.clipboard.writeText(value);
+    const copiedMsg = "Account number copied";
+    toast.success(copiedMsg);
+  };
+
+  const handlePasteSms = async () => {
+    haptics.selection();
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setSmsText(text);
+        const pastedMsg = "Receipt SMS pasted";
+        toast.success(pastedMsg);
+      }
+    } catch {
+      const manualPasteMsg = "Long press the box and paste your bank SMS.";
+      toast.info(manualPasteMsg);
     }
   };
 
-  const handleCopyAccount = (acc: string) => {
-    navigator.clipboard?.writeText(acc);
-    haptics.notification("success");
-    const copyMsg = `Account ${acc} copied!`;
-    toast.success(copyMsg);
-  };
-
-  const handleSmartSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const txId = parsedTxId || smsText.trim();
-    const amount = parsedAmount || 100;
+    haptics.selection();
 
-    if (!txId) {
-      const errValidation = "Please paste a valid Telebirr or CBE receipt SMS";
-      toast.error(errValidation);
+    if (!isAuthenticated) {
+      openAuthModal();
+      return;
+    }
+
+    if (resolvedRef.length < 6) {
+      const refErrMsg = "Enter a valid transaction reference or receipt URL.";
+      toast.error(refErrMsg);
+      return;
+    }
+
+    const numericAmount = Number(resolvedAmount);
+    if (!resolvedAmount || Number.isNaN(numericAmount) || numericAmount < 10) {
+      const amtErrMsg = "Minimum deposit amount is 10 ETB.";
+      toast.error(amtErrMsg);
+      return;
+    }
+
+    if (effectiveDupWarning) {
+      toast.error(effectiveDupWarning);
       return;
     }
 
     try {
-      localStorage.setItem("fb_pending_deposit_ref", txId);
       const res = await createDepositMutation.mutateAsync({
-        amount,
-        provider: selectedProvider,
-        referenceNumber: txId,
+        provider: resolvedProvider,
+        amount: resolvedAmount,
+        transactionRef: resolvedRef,
+        receiptParseStatus:
+          mode === "smart" ? (parsedSms?.transactionId ? "PARSED" : "UNPARSED") : "NOT_APPLICABLE",
       });
 
-      haptics.notification("success");
-      const resMsg = res?.message || "Deposit submitted! Balance will update shortly.";
-      toast.success(resMsg);
-      localStorage.removeItem("fb_pending_deposit_ref");
-      router.push("/wallet");
-    } catch (err: unknown) {
-      haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message || "Deposit verification failed";
-      toast.error(msg);
-    }
-  };
-
-  const handleManualSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const amt = parseFloat(manualAmount);
-    if (!amt || amt < 10) {
-      const minDepositMsg = "Minimum deposit is 10 ETB";
-      toast.error(minDepositMsg);
-      return;
-    }
-    if (!manualRef || manualRef.trim().length < 5) {
-      const refMsg = "Please enter a valid transaction reference number";
-      toast.error(refMsg);
-      return;
-    }
-
-    try {
-      localStorage.setItem("fb_pending_deposit_ref", manualRef);
-      const res = await createDepositMutation.mutateAsync({
-        amount: amt,
-        provider: selectedProvider,
-        referenceNumber: manualRef.trim(),
-      });
+      if (isPendingVerification(res)) {
+        setPendingAttempt(res);
+        haptics.impact("medium");
+        return;
+      }
 
       haptics.notification("success");
-      const successMsg = res?.message || "Deposit submitted successfully!";
-      toast.success(successMsg);
-      localStorage.removeItem("fb_pending_deposit_ref");
+      const okMsg =
+        (res as { message?: string })?.message ||
+        "Deposit submitted! Balance will update shortly.";
+      toast.success(okMsg);
       router.push("/wallet");
-    } catch (err: unknown) {
-      haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message || "Failed to submit deposit";
-      toast.error(msg);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Deposit verification failed";
+      toast.error(errMsg);
     }
   };
-
-  const activeMerchant = MERCHANTS.find((m) => m.id === selectedProvider) || MERCHANTS[0];
 
   return (
-    <div className="space-y-4 pb-20">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-black text-foreground">Deposit Funds</h2>
-          <p className="text-xs text-muted-foreground">Instant credit via Telebirr or CBE</p>
-        </div>
+    <div className="space-y-4 pb-24">
+      <SubpageHeader
+        title={t("deposit")}
+        subtitle="Instant Telebirr, CBE & bank verification"
+        fallbackHref="/wallet"
+      />
 
-        {/* Smart vs Manual Mode Toggle */}
-        <div className="flex rounded-xl border border-border bg-card p-0.5 text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => {
-              haptics.selection();
-              setDepositMode("smart");
-            }}
-            className={`rounded-lg px-3 py-1.5 transition ${
-              depositMode === "smart"
-                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            ⚡ Smart SMS
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              haptics.selection();
-              setDepositMode("manual");
-            }}
-            className={`rounded-lg px-3 py-1.5 transition ${
-              depositMode === "manual"
-                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Manual
-          </button>
-        </div>
-      </div>
-
-      {/* Merchant Account Card */}
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <span className="text-2xl">{activeMerchant.icon}</span>
-            <div>
-              <p className="text-xs font-bold text-foreground">{activeMerchant.name}</p>
-              <p className="text-[10px] text-muted-foreground">{activeMerchant.holder}</p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleCopyAccount(activeMerchant.account)}
-            className="flex items-center gap-1 rounded-xl bg-purple-700/10 border border-purple-700/20 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
-          >
-            <span>📋</span>
-            <span>Copy Account</span>
-          </button>
-        </div>
-
-        <div className="rounded-xl bg-surface-raised border border-border p-2.5 text-center">
-          <span className="text-lg font-mono font-black text-amber-600 dark:text-amber-400 tracking-wider">
-            {activeMerchant.account}
+      {/* Active Merchant Accounts from `/deposits/config` */}
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+            1. Select Channel & Transfer
           </span>
+          {isConfigLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
         </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {enabledProviders.map((prov) => (
+            <button
+              key={prov.key}
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setSelectedProvider(prov.key);
+              }}
+              className={`rounded-2xl border p-3 text-left transition-all ${
+                (activeProviderConfig?.key ?? selectedProvider) === prov.key
+                  ? "border-amber-500/60 bg-amber-500/10 ring-1 ring-amber-500/30"
+                  : "border-border bg-surface-raised"
+              }`}
+            >
+              <p className="truncate text-xs font-black text-foreground">{prov.name}</p>
+              <p className="mt-0.5 text-[10px] font-bold text-muted-foreground">
+                {prov.approvalMode === "AUTO" ? "⚡ Auto Verify" : "Review"}
+              </p>
+            </button>
+          ))}
+        </div>
+
+        {activeProviderConfig && (
+          <div className="rounded-2xl border border-border bg-surface-raised p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                  Official Merchant Account
+                </p>
+                <p className="truncate text-sm font-black text-foreground tabular-nums">
+                  {activeProviderConfig.settlementAccount}
+                </p>
+                <p className="truncate text-[11px] font-semibold text-primary dark:text-gold">
+                  {activeProviderConfig.receiverName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyAccount(activeProviderConfig.settlementAccount)}
+                className="flex shrink-0 items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:border-amber-500/40"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy</span>
+              </button>
+            </div>
+            {activeProviderConfig.helpText && (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {activeProviderConfig.helpText}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
-      {depositMode === "smart" ? (
-        /* SMART SMS PARSER SECTION */
-        <form onSubmit={handleSmartSubmit} className="space-y-3">
-          <div className="rounded-2xl border border-border bg-card p-4 space-y-3 shadow-sm">
+      {/* Mode Tabs + Receipt Submission */}
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3.5"
+      >
+        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-raised p-1 border border-border">
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              setMode("smart");
+            }}
+            className={`rounded-xl py-2 text-xs font-black transition-all ${
+              mode === "smart"
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground"
+            }`}
+          >
+            ⚡ Smart SMS Paste
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              setMode("manual");
+            }}
+            className={`rounded-xl py-2 text-xs font-black transition-all ${
+              mode === "manual"
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground"
+            }`}
+          >
+            Manual Reference
+          </button>
+        </div>
+
+        {mode === "smart" ? (
+          <div className="space-y-3">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-foreground">
-                Paste SMS Confirmation Receipt
+                Paste Bank Confirmation SMS
               </label>
               <button
                 type="button"
-                onClick={handlePasteClipboard}
-                className="text-[11px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
+                onClick={() => void handlePasteSms()}
+                className="flex items-center gap-1 rounded-lg border border-border bg-surface-raised px-2 py-1 text-[10px] font-bold text-primary dark:text-gold"
               >
-                📋 Paste from Clipboard
+                <ClipboardPaste className="h-3 w-3" />
+                <span>Paste</span>
               </button>
             </div>
 
             <textarea
               rows={4}
               value={smsText}
-              onChange={(e) => handleSmsChange(e.target.value)}
-              placeholder="e.g. You have transferred 100 ETB to Friends Bingo. Txn ID: CC12345678..."
-              className="w-full rounded-xl border border-border bg-surface-raised p-3 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
+              onChange={(e) => setSmsText(e.target.value)}
+              placeholder="Paste Telebirr or CBE SMS here..."
+              className="w-full rounded-2xl border border-border bg-surface-raised p-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-amber-500 focus:outline-none"
             />
 
-            {/* Extracted Details Box */}
-            {parsedTxId && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs">
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">✓ Detected Receipt</span>
-                <div className="mt-1 flex items-center justify-between text-foreground">
-                  <span>Tx ID: <strong>{parsedTxId}</strong></span>
-                  {parsedAmount && (
-                    <span className="font-bold text-amber-600 dark:text-amber-400">
-                      {parsedAmount.toLocaleString()} {CURRENCY}
-                    </span>
-                  )}
+            {parsedSms && (
+              <div className="rounded-2xl border border-border bg-surface-raised p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Detected Provider:</span>
+                  <span className="font-black text-foreground">{resolvedProvider}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Reference ID:</span>
+                  <span className="font-black text-foreground tabular-nums">
+                    {parsedSms.transactionId || "Not detected yet"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Amount:</span>
+                  <span className="font-black text-emerald-500 tabular-nums">
+                    {parsedSms.amount ? `${parsedSms.amount} ${CURRENCY}` : "Enter below"}
+                  </span>
                 </div>
               </div>
             )}
-          </div>
 
-          <button
-            type="submit"
-            disabled={createDepositMutation.isPending || !parsedTxId}
-            className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3.5 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50"
-          >
-            {createDepositMutation.isPending ? "VERIFYING..." : "⚡ VERIFY & CREDIT INSTANTLY"}
-          </button>
-        </form>
-      ) : (
-        /* MANUAL TRANSFER FORM */
-        <form onSubmit={handleManualSubmit} className="space-y-3">
-          <div className="rounded-2xl border border-border bg-card p-4 space-y-3 shadow-sm">
+            {!parsedSms?.amount && (
+              <div>
+                <label className="text-xs font-bold text-foreground">
+                  Amount ({CURRENCY})
+                </label>
+                <input
+                  type="number"
+                  min="10"
+                  step="0.01"
+                  value={manualAmount}
+                  onChange={(e) => setManualAmount(e.target.value)}
+                  placeholder="e.g. 100"
+                  className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm text-foreground focus:border-amber-500 focus:outline-none tabular-nums"
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
             <div>
-              <label className="text-xs font-bold text-foreground">Amount ({CURRENCY})</label>
+              <label className="text-xs font-bold text-foreground">
+                {activeProviderConfig?.receiptCodeLabel || "Transaction Reference / URL"}
+              </label>
+              <input
+                type="text"
+                value={manualRef}
+                onChange={(e) => setManualRef(e.target.value)}
+                placeholder="FT26152ZN0XY or CC345ABC12"
+                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm text-foreground focus:border-amber-500 focus:outline-none tabular-nums"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-foreground">
+                Deposit Amount ({CURRENCY})
+              </label>
               <input
                 type="number"
                 min="10"
-                step="1"
-                placeholder="100"
+                step="0.01"
                 value={manualAmount}
                 onChange={(e) => setManualAmount(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-foreground">Transaction Reference ID</label>
-              <input
-                type="text"
-                placeholder="e.g. FT24123ABCDE or CC891234"
-                value={manualRef}
-                onChange={(e) => setManualRef(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-purple-600 focus:outline-none"
+                placeholder="100"
+                className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm text-foreground focus:border-amber-500 focus:outline-none tabular-nums"
                 required
               />
             </div>
           </div>
+        )}
 
-          <button
-            type="submit"
-            disabled={createDepositMutation.isPending}
-            className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3.5 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50"
-          >
-            {createDepositMutation.isPending ? "SUBMITTING..." : "CONFIRM DEPOSIT"}
-          </button>
-        </form>
+        {effectiveDupWarning && (
+          <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs font-bold text-rose-500">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{effectiveDupWarning}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={createDepositMutation.isPending || Boolean(effectiveDupWarning)}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 py-3.5 text-xs font-black text-slate-950 shadow-md transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-50"
+        >
+          {createDepositMutation.isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>VERIFYING RECEIPT...</span>
+            </>
+          ) : (
+            <>
+              <ShieldCheck className="h-4 w-4" />
+              <span>SUBMIT & VERIFY DEPOSIT</span>
+            </>
+          )}
+        </button>
+      </form>
+
+      {/* Pending Verification Polling Dialog */}
+      {pendingAttempt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-6 text-center shadow-2xl space-y-4">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500">
+              <Loader2 className="h-7 w-7 animate-spin" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-foreground">{t("verifyingReceipt")}</h3>
+              <p className="mt-1 text-xs text-muted-foreground">{pendingAttempt.message}</p>
+            </div>
+            <div className="rounded-2xl border border-border bg-surface-raised p-3 text-xs space-y-1 text-left">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Provider:</span>
+                <span className="font-bold">{pendingAttempt.provider}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Reference:</span>
+                <span className="font-bold tabular-nums">{pendingAttempt.transactionRef}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Amount:</span>
+                <span className="font-black text-emerald-500 tabular-nums">
+                  {pendingAttempt.amount} {CURRENCY}
+                </span>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void handleManualAttemptCheck(pendingAttempt.attemptId)}
+                disabled={isCheckingAttempt}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 py-2.5 text-xs font-black text-slate-950"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isCheckingAttempt ? "animate-spin" : ""}`} />
+                <span>Check Now</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingAttempt(null);
+                  const bgMsg = "Verification continues in the background.";
+                  toast.info(bgMsg);
+                  router.push("/wallet/deposits");
+                }}
+                className="flex-1 rounded-xl border border-border bg-surface-raised py-2.5 text-xs font-bold text-foreground"
+              >
+                View History
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* Step-by-Step Instructions Accordion */}
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors">
-        <h4 className="text-xs font-bold text-foreground mb-2">How to Deposit:</h4>
-        <ol className="list-decimal pl-4 space-y-1 text-[11px] text-muted-foreground">
-          {activeMerchant.guide.map((step, idx) => (
-            <li key={idx}>{step}</li>
-          ))}
-        </ol>
+      <div className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-[11px] text-muted-foreground">
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+        <span>
+          Minimum deposit is 10 ETB. Duplicate transaction references are blocked automatically.
+        </span>
       </div>
     </div>
   );

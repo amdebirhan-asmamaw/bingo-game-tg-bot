@@ -1,11 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
-import { useTranslations } from "next-intl";
+import React, { useMemo, useState } from "react";
+import { BookOpen, Palette, Search, Sparkles, Ticket } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { Link } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth";
 import { useCurrentOperations } from "@/features/games";
-import { useMyCartelas, CartelaCard } from "@/features/cartelas";
+import {
+  GAME_RULE_CATALOG,
+  getLocalizedRuleName,
+  type RuleCategoryFilter,
+} from "@/features/games/patterns/game-rule-catalog";
+import { CartelaCard, FREE_CELL_INDEX, useMyCartelas } from "@/features/cartelas";
 import {
   DABBER_OPTIONS,
   getSelectedDabber,
@@ -13,10 +20,18 @@ import {
   type DabberOption,
 } from "@/lib/theme/dabber-theme";
 import { haptics } from "@/lib/telegram/haptics";
-import { toast } from "sonner";
+
+const CATEGORY_TABS: Array<{ id: RuleCategoryFilter; label: string }> = [
+  { id: "all", label: "All Rules" },
+  { id: "lines", label: "Lines" },
+  { id: "shapes", label: "Shapes" },
+  { id: "combos", label: "Combos" },
+  { id: "houses", label: "Houses" },
+];
 
 export default function CartelasPage() {
   const t = useTranslations();
+  const locale = useLocale();
   const { isAuthenticated, isLoading: isAuthLoading, openAuthModal } = useAuth();
   const { data: operations } = useCurrentOperations();
 
@@ -27,87 +42,71 @@ export default function CartelasPage() {
     null;
 
   const { data: myCartelas = [], isLoading } = useMyCartelas(activeSession?.id);
-  const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(() => getSelectedDabber());
+  const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(() =>
+    getSelectedDabber(),
+  );
+  const [ruleSearch, setRuleSearch] = useState("");
+  const [ruleCategory, setRuleCategory] = useState<RuleCategoryFilter>("all");
+  const [variantIndexMap, setVariantIndexMap] = useState<Record<string, number>>({});
 
   const handleDabberSelect = (dabber: DabberOption) => {
     haptics.selection();
     setSelectedDabberState(dabber);
     setSelectedDabber(dabber.id);
-    toast.success(`Dabber changed to ${dabber.name}!`);
+    const okMsg = `${dabber.name} dabber activated!`;
+    toast.success(okMsg);
   };
 
-  const PATTERNS = [
-    {
-      id: "any_line",
-      name: "Any Single Line",
-      desc: "5 numbers in any horizontal row, vertical column, or diagonal line",
-      matrix: [
-        [1, 0, 0, 0, 0],
-        [0, 1, 0, 0, 0],
-        [0, 0, 1, 0, 0],
-        [0, 0, 0, 1, 0],
-        [0, 0, 0, 0, 1],
-      ],
-    },
-    {
-      id: "four_corners",
-      name: "Four Corners",
-      desc: "Mark all 4 corner numbers on the cartela",
-      matrix: [
-        [1, 0, 0, 0, 1],
-        [0, 0, 0, 0, 0],
-        [0, 0, 1, 0, 0],
-        [0, 0, 0, 0, 0],
-        [1, 0, 0, 0, 1],
-      ],
-    },
-    {
-      id: "full_house",
-      name: "Full House (Blackout)",
-      desc: "Mark all 24 numbers + center Free cell to win grand jackpot",
-      matrix: [
-        [1, 1, 1, 1, 1],
-        [1, 1, 1, 1, 1],
-        [1, 1, 1, 1, 1],
-        [1, 1, 1, 1, 1],
-        [1, 1, 1, 1, 1],
-      ],
-    },
-  ];
+  const filteredRules = useMemo(() => {
+    const query = ruleSearch.trim().toLowerCase();
+    return GAME_RULE_CATALOG.filter((entry) => {
+      if (ruleCategory !== "all" && entry.category !== ruleCategory) return false;
+      if (!query) return true;
+      const localized = getLocalizedRuleName(entry.key, locale).toLowerCase();
+      return (
+        entry.key.toLowerCase().includes(query) ||
+        entry.names.en.toLowerCase().includes(query) ||
+        localized.includes(query)
+      );
+    });
+  }, [ruleCategory, ruleSearch, locale]);
 
   return (
-    <div className="space-y-4 pb-24 pt-2">
-      {/* 1. Header Banner */}
-      <div className="flex items-center justify-between rounded-3xl border border-border bg-card p-4 shadow-sm transition-colors">
-        <div>
-          <h2 className="text-base font-black text-foreground">🎟️ {t("cartelas")} Studio</h2>
+    <div className="space-y-4 pb-24">
+      {/* 1. Studio Hero Banner */}
+      <div className="flex items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4 shadow-sm">
+        <div className="min-w-0">
+          <h2 className="truncate text-base font-black text-foreground">
+            {t("cartelas")} Studio
+          </h2>
           <p className="text-xs text-muted-foreground">
-            Manage your cards, dabber style and pattern guide
+            Active boards, dabber styles & {GAME_RULE_CATALOG.length} winning rule guides
           </p>
         </div>
         <Link
           href="/play"
           onClick={() => haptics.selection()}
-          className="rounded-2xl bg-gradient-to-r from-purple-700 to-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-md active:scale-95"
+          className="shrink-0 rounded-2xl bg-gradient-to-r from-purple-700 to-amber-500 px-3.5 py-2 text-xs font-black text-white shadow-md active:scale-95"
         >
-          Go to Live Game →
+          Live Arena →
         </Link>
       </div>
 
       {/* 2. Dabber Customization Studio */}
-      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3 transition-colors">
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            🎨 {t("dabberColor")} Studio
-          </h3>
+          <div className="flex items-center gap-1.5">
+            <Palette className="h-3.5 w-3.5 text-primary dark:text-gold" />
+            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+              {t("dabberColor")}
+            </h3>
+          </div>
           <span className="text-[11px] font-bold text-amber-500">
-            Active: <span className={selectedDabber.twText}>{selectedDabber.name}</span>
+            <span className={selectedDabber.twText}>{selectedDabber.name}</span>
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Pick your lucky marker style used across all live games and boards:
-        </p>
-        <div className="flex items-center justify-between gap-2 pt-1">
+
+        <div className="flex items-center justify-between gap-2">
           {DABBER_OPTIONS.map((dabber) => {
             const isSelected = selectedDabber.id === dabber.id;
             return (
@@ -115,19 +114,19 @@ export default function CartelasPage() {
                 key={dabber.id}
                 type="button"
                 onClick={() => handleDabberSelect(dabber)}
-                className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition flex-1 active:scale-95 ${
+                className={`flex flex-1 flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition active:scale-95 ${
                   isSelected
-                    ? `${dabber.twBorder} bg-surface-raised shadow-md ring-2 ring-amber-400/50`
-                    : "border-border bg-surface-raised hover:border-amber-500/30"
+                    ? `${dabber.twBorder} bg-surface-raised shadow-md ring-2 ring-amber-400/40`
+                    : "border-border bg-surface-raised hover:border-amber-500/40"
                 }`}
               >
                 <div
-                  className={`h-7 w-7 rounded-full shadow-inner transition-transform ${dabber.twBg} ${
-                    isSelected ? "scale-110 ring-2 ring-white/80" : "opacity-80"
+                  className={`h-6 w-6 rounded-full shadow-inner transition-transform ${dabber.twBg} ${
+                    isSelected ? "scale-110 ring-2 ring-white/60" : "opacity-80"
                   }`}
                 />
-                <span className="text-[10px] font-bold text-foreground truncate max-w-[50px]">
-                  {dabber.name}
+                <span className="text-[10px] font-bold text-foreground">
+                  {dabber.name.split(" ")[0]}
                 </span>
               </button>
             );
@@ -135,57 +134,53 @@ export default function CartelasPage() {
         </div>
       </div>
 
-      {/* 3. My Registered Cartelas for Current Round */}
-      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3 transition-colors">
+      {/* 3. My Registered Cartelas in Current Game */}
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            📋 My Active Cartelas ({myCartelas.length})
-          </h3>
-          {activeSession && (
-            <span className="text-[10px] font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
-              Round #{activeSession.roundNumber || 1}
+          <div className="flex items-center gap-1.5">
+            <Ticket className="h-3.5 w-3.5 text-primary dark:text-gold" />
+            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+              {t("registeredCartelas")} ({myCartelas.length})
+            </h3>
+          </div>
+          {activeSession?.gameRule?.key && (
+            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black text-amber-600 dark:text-amber-300">
+              {getLocalizedRuleName(
+                activeSession.gameRule.key,
+                locale,
+                activeSession.gameRule.name,
+              )}
             </span>
           )}
         </div>
 
-        {isAuthLoading ? (
-          <div className="py-8 text-center text-xs text-muted-foreground animate-pulse">
-            Checking cartela permissions...
-          </div>
+        {isAuthLoading || isLoading ? (
+          <div className="h-32 animate-pulse rounded-2xl border border-border bg-surface-raised" />
         ) : !isAuthenticated ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-amber-500/30 bg-amber-500/5 p-6 text-center space-y-2">
-            <span className="text-3xl">🔑</span>
-            <p className="text-xs font-bold text-foreground">Sign In to Register Cartelas</p>
-            <p className="text-[11px] text-muted-foreground max-w-xs">
-              Log in or register to buy cards, track your selections, and claim real cash payouts.
+          <div className="rounded-2xl border border-dashed border-border bg-surface-raised p-5 text-center space-y-2.5">
+            <p className="text-xs font-bold text-foreground">
+              Sign in to view your registered round cartelas
             </p>
             <button
               type="button"
-              onClick={() => {
-                haptics.selection();
-                openAuthModal("guest_prompt");
-              }}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-2xl bg-purple-700 dark:bg-amber-500 px-4 py-2 text-xs font-black text-white dark:text-slate-950 shadow-md active:scale-95 transition"
+              onClick={() => openAuthModal()}
+              className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950"
             >
-              Sign In / Register
+              Sign In
             </button>
           </div>
-        ) : isLoading ? (
-          <div className="py-8 text-center text-xs text-muted-foreground">
-            Loading your cartelas...
-          </div>
         ) : myCartelas.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface-raised p-6 text-center space-y-2">
-            <span className="text-3xl">🎟️</span>
-            <p className="text-xs font-bold text-foreground">No registered cartelas yet</p>
-            <p className="text-[11px] text-muted-foreground max-w-xs">
-              Join the live round to buy or pick cartela numbers before draw begins.
+          <div className="rounded-2xl border border-dashed border-border bg-surface-raised p-5 text-center space-y-2">
+            <p className="text-xs font-bold text-foreground">
+              {activeSession
+                ? "No cartelas registered for this session yet"
+                : "No active round right now"}
             </p>
             <Link
               href="/play"
-              className="mt-2 inline-flex items-center gap-1.5 rounded-2xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950 shadow-md hover:bg-amber-400 active:scale-95"
+              className="inline-block rounded-xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950"
             >
-              Register in Live Game
+              Buy Cartelas in Arena
             </Link>
           </div>
         ) : (
@@ -195,51 +190,126 @@ export default function CartelasPage() {
                 key={c.id}
                 cartelaNumber={c.cartelaNumber}
                 matrix={c.matrix}
-                markedIndices={new Set()}
-                isInteractive={false}
+                markedIndices={new Set([FREE_CELL_INDEX])}
+                calledNumbersSet={new Set()}
               />
             ))}
           </div>
         )}
       </div>
 
-      {/* 4. Winning Patterns Reference */}
-      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3 transition-colors">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-          ⭐ Winning Pattern Reference
-        </h3>
-        <p className="text-xs text-muted-foreground">
-          Learn how each BINGO pattern is validated during active rounds:
-        </p>
+      {/* 4. 40+ Official Game Rules & Interactive Pattern Explorer */}
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <BookOpen className="h-3.5 w-3.5 text-primary dark:text-gold" />
+            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+              Official Game Rules ({filteredRules.length})
+            </h3>
+          </div>
+          <span className="flex items-center gap-1 text-[10px] font-bold text-amber-500">
+            <Sparkles className="h-3 w-3" />
+            <span>5×5 Blueprints</span>
+          </span>
+        </div>
 
-        <div className="space-y-3 pt-1">
-          {PATTERNS.map((p) => (
-            <div
-              key={p.id}
-              className="flex items-center gap-3 rounded-2xl border border-border bg-surface-raised p-3"
+        {/* Search Input */}
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            value={ruleSearch}
+            onChange={(e) => setRuleSearch(e.target.value)}
+            placeholder="Search rule (e.g. Big T, 4 squares, Half house)..."
+            className="w-full rounded-xl border border-border bg-surface-raised py-2 pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-amber-500 focus:outline-none"
+          />
+        </div>
+
+        {/* Category Filter Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+          {CATEGORY_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setRuleCategory(tab.id);
+              }}
+              className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                ruleCategory === tab.id
+                  ? "bg-purple-700 text-white font-black dark:bg-amber-500 dark:text-slate-950"
+                  : "border border-border bg-surface-raised text-muted-foreground"
+              }`}
             >
-              <div className="grid grid-cols-5 gap-0.5 w-16 h-16 shrink-0 bg-card p-1 rounded-xl border border-border">
-                {p.matrix.flat().map((filled, idx) => (
-                  <div
-                    key={idx}
-                    className={`rounded-sm transition-colors ${
-                      filled
-                        ? "bg-amber-500"
-                        : idx === 12
-                        ? "bg-amber-400/40"
-                        : "bg-surface-muted"
-                    }`}
-                  />
-                ))}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-foreground">{p.name}</p>
-                <p className="text-[10px] text-muted-foreground mt-0.5 leading-relaxed">
-                  {p.desc}
-                </p>
-              </div>
-            </div>
+              {tab.label}
+            </button>
           ))}
+        </div>
+
+        {/* Rules Grid */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {filteredRules.map((rule) => {
+            const variantIdx = (variantIndexMap[rule.key] ?? 0) % rule.samples.length;
+            const activeSample = rule.samples[variantIdx];
+            const activeCells = new Set(activeSample.cells);
+            const localizedName = getLocalizedRuleName(rule.key, locale);
+
+            return (
+              <div
+                key={rule.key}
+                className="flex items-center gap-3 rounded-2xl border border-border bg-surface-raised p-3"
+              >
+                {/* Mini 5x5 Blueprint */}
+                <div className="grid shrink-0 grid-cols-5 gap-0.5 rounded-xl border border-border bg-card p-1.5">
+                  {Array.from({ length: 25 }, (_, cellIdx) => {
+                    const hit = activeCells.has(cellIdx);
+                    const isCenter = cellIdx === FREE_CELL_INDEX;
+                    return (
+                      <div
+                        key={cellIdx}
+                        className={`flex h-3 w-3 items-center justify-center rounded-[3px] text-[7px] font-black ${
+                          hit
+                            ? "bg-amber-500 text-slate-950"
+                            : isCenter
+                              ? "bg-emerald-500/30 text-emerald-500"
+                              : "bg-surface-muted"
+                        }`}
+                      >
+                        {isCenter ? "★" : ""}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-extrabold leading-tight text-foreground">
+                    {localizedName}
+                  </p>
+                  {locale !== "en" && (
+                    <p className="truncate text-[10px] text-muted-foreground">
+                      {rule.names.en}
+                    </p>
+                  )}
+
+                  {rule.samples.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptics.selection();
+                        setVariantIndexMap((prev) => ({
+                          ...prev,
+                          [rule.key]: variantIdx + 1,
+                        }));
+                      }}
+                      className="rounded-lg border border-border bg-card px-2 py-0.5 text-[9px] font-bold text-primary dark:text-gold"
+                    >
+                      {activeSample.label} ({variantIdx + 1}/{rule.samples.length}) ↻
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

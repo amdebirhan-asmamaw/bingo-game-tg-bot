@@ -1,303 +1,714 @@
-/**
- * Pattern-Agnostic Bingo Cartela Evaluator
- * Ported from Flutter mobile app's cartela_marked_pattern_evaluator.dart
- *
- * Evaluates target game rules (Classic Lines, Two Lines, Full House, Big Shapes)
- * and returns precise missing cell counts, near-win (1-away) cell indices,
- * completed winning lines, and smart sort scores.
- *
- * Note: Center Free space (index 12) is permanently marked.
- * This client evaluation is strictly for UX hints, animations, and button readiness;
- * the server independently validates every claim against actual called balls.
- */
+import { normalizeRuleKey } from "./patterns/game-rule-catalog";
 
-export const FREE_CELL_INDEX = 12; // Row 2, Col 2 (0-indexed)
+const FREE_CELL_INDEX = 12;
 
-// 5 Horizontal rows
-const ROWS: number[][] = [
-  [0, 1, 2, 3, 4],
-  [5, 6, 7, 8, 9],
-  [10, 11, 12, 13, 14],
-  [15, 16, 17, 18, 19],
-  [20, 21, 22, 23, 24],
-];
+export type GameRuleType = string;
 
-// 5 Vertical columns
-const COLUMNS: number[][] = [
-  [0, 5, 10, 15, 20],
-  [1, 6, 11, 16, 21],
-  [2, 7, 12, 17, 22],
-  [3, 8, 13, 18, 23],
-  [4, 9, 14, 19, 24],
-];
-
-// 2 Diagonals
-const DIAGONALS: number[][] = [
-  [0, 6, 12, 18, 24], // Top-left to bottom-right
-  [4, 8, 12, 16, 20], // Top-right to bottom-left
-];
-
-// 4 Corners
-const FOUR_CORNERS: number[] = [0, 4, 20, 24];
-
-// Big Shapes & Extended Patterns
-const SHAPE_LETTER_X: number[] = [0, 6, 12, 18, 24, 4, 8, 16, 20];
-const SHAPE_PLUS: number[] = [10, 11, 12, 13, 14, 2, 7, 17, 22];
-const SHAPE_FRAME: number[] = [
-  0, 1, 2, 3, 4,
-  5, 9,
-  10, 14,
-  15, 19,
-  20, 21, 22, 23, 24,
-];
-const SHAPE_DIAMOND: number[] = [2, 6, 8, 10, 14, 16, 18, 22];
-
-// All classic single lines (rows, columns, diagonals, four corners)
-const ALL_CLASSIC_LINES: number[][] = [
-  ...ROWS,
-  ...COLUMNS,
-  ...DIAGONALS,
-  FOUR_CORNERS,
-];
-
-export type GameRuleType =
-  | "ANY_LINE"
-  | "TWO_LINES"
-  | "THREE_LINES"
-  | "FULL_HOUSE"
-  | "LETTER_X"
-  | "PLUS_SIGN"
-  | "FRAME"
-  | "DIAMOND"
-  | "POSTAGE_STAMP";
-
-export interface PatternEvaluationResult {
+export interface CartelaPatternEvaluation {
   cartelaId: string;
+  hasLocalPatternComplete: boolean;
   isClaimReady: boolean;
-  missingCellCount: number;
   isOneAway: boolean;
-  oneAwayCellIndexes: Set<number>;
-  completedPatternCells: Set<number>;
-  completedLines: number[][];
+  oneAwayCellIndices: number[];
+  missingCellCount: number;
   completedClassicLineCount: number;
+  completedPatternCells: number[];
   sortScore: number;
 }
 
-/**
- * Normalizes marked cell indices to ensure the Center FREE space is always included
- */
-function normalizeMarkedIndices(marked: Set<number>): Set<number> {
-  const norm = new Set(marked);
-  norm.add(FREE_CELL_INDEX);
-  return norm;
+type DirectionGroup = "ROW" | "COLUMN" | "DIAGONAL";
+
+type PatternKind =
+  | "LINE"
+  | "ROW"
+  | "COLUMN"
+  | "DIAGONAL"
+  | "SQUARE_2X2"
+  | "BIG_L"
+  | "BIG_T"
+  | "BIG_H"
+  | "BIG_CROSS"
+  | "FOUR_CORNERS"
+  | "HALF_HOUSE_10_DIRECTION"
+  | "HALF_HOUSE_4_DIRECTION"
+  | "RECTANGLE_2X3_OR_3X2"
+  | "TRIANGLE_6"
+  | "TRIANGLE_4X4"
+  | "SMALL_T"
+  | "SMALL_CROSS"
+  | "CORNER";
+
+interface PatternConstraints {
+  touchesFree?: boolean;
+  allowDiagonal?: boolean;
+  parallelOnly?: boolean;
 }
 
-/**
- * Evaluates a cartela against a specified game rule and returns pattern completion status
- */
-export function evaluateCartelaRule(
-  cartelaId: string,
-  markedIndices: Set<number>,
-  rule: GameRuleType = "ANY_LINE",
-): PatternEvaluationResult {
-  const marked = normalizeMarkedIndices(markedIndices);
+interface ComboRequirement {
+  kind: PatternKind;
+  count: number;
+  group?: string;
+  mustNotOverlapGroups?: string[];
+  mustNotBeContainedInGroups?: string[];
+  constraints?: PatternConstraints;
+}
 
-  // Check classic completed lines
-  const completedLines: number[][] = [];
-  const lineMissingCounts: Array<{ line: number[]; missing: number[]; missingCount: number }> = [];
+interface ComboRuleSpec {
+  type: "COMBO";
+  overlap: "ALLOW" | "DISALLOW" | "MIXED";
+  requires: ComboRequirement[];
+}
 
-  for (const line of ALL_CLASSIC_LINES) {
-    const missing = line.filter((idx) => !marked.has(idx));
-    if (missing.length === 0) {
-      completedLines.push(line);
+interface GroupRuleSpec {
+  type: "GROUP";
+  variants: number[][];
+}
+
+interface FullHouseSpec {
+  type: "FULL_HOUSE";
+}
+
+type RuleSpec = ComboRuleSpec | GroupRuleSpec | FullHouseSpec;
+
+interface PatternInstance {
+  id: string;
+  kind: PatternKind;
+  cells: number[];
+  cellSet: Set<number>;
+  touchesFree: boolean;
+  usesDiagonal: boolean;
+  directionGroup?: DirectionGroup;
+}
+
+interface StaticTemplate {
+  id: string;
+  kind: PatternKind;
+  cells: number[];
+  touchesFree: boolean;
+  usesDiagonal: boolean;
+  directionGroup?: DirectionGroup;
+}
+
+const coordsToCells = (coords: Array<[number, number]>): number[] =>
+  coords.map(([r, c]) => r * 5 + c);
+
+const ROW_TEMPLATES: StaticTemplate[] = Array.from({ length: 5 }, (_, r) => ({
+  id: `ROW_${r}`,
+  kind: "ROW",
+  cells: [r * 5, r * 5 + 1, r * 5 + 2, r * 5 + 3, r * 5 + 4],
+  touchesFree: r === 2,
+  usesDiagonal: false,
+  directionGroup: "ROW",
+}));
+
+const COL_TEMPLATES: StaticTemplate[] = Array.from({ length: 5 }, (_, c) => ({
+  id: `COL_${c}`,
+  kind: "COLUMN",
+  cells: [c, 5 + c, 10 + c, 15 + c, 20 + c],
+  touchesFree: c === 2,
+  usesDiagonal: false,
+  directionGroup: "COLUMN",
+}));
+
+const DIAG_TEMPLATES: StaticTemplate[] = [
+  {
+    id: "DIAG_MAIN",
+    kind: "DIAGONAL",
+    cells: [0, 6, 12, 18, 24],
+    touchesFree: true,
+    usesDiagonal: true,
+    directionGroup: "DIAGONAL",
+  },
+  {
+    id: "DIAG_ANTI",
+    kind: "DIAGONAL",
+    cells: [4, 8, 12, 16, 20],
+    touchesFree: true,
+    usesDiagonal: true,
+    directionGroup: "DIAGONAL",
+  },
+];
+
+const ALL_LINE_TEMPLATES: StaticTemplate[] = [
+  ...ROW_TEMPLATES.map((t) => ({ ...t, id: `LINE_${t.id}`, kind: "LINE" as const })),
+  ...COL_TEMPLATES.map((t) => ({ ...t, id: `LINE_${t.id}`, kind: "LINE" as const })),
+  ...DIAG_TEMPLATES.map((t) => ({ ...t, id: `LINE_${t.id}`, kind: "LINE" as const })),
+];
+
+const SQUARE_TEMPLATES: StaticTemplate[] = [];
+for (let r = 0; r <= 3; r += 1) {
+  for (let c = 0; c <= 3; c += 1) {
+    const cells = [r * 5 + c, r * 5 + c + 1, (r + 1) * 5 + c, (r + 1) * 5 + c + 1];
+    SQUARE_TEMPLATES.push({
+      id: `SQ_${r}_${c}`,
+      kind: "SQUARE_2X2",
+      cells,
+      touchesFree: cells.includes(FREE_CELL_INDEX),
+      usesDiagonal: false,
+    });
+  }
+}
+
+const RECT_TEMPLATES: StaticTemplate[] = [];
+for (let r = 0; r <= 3; r += 1) {
+  for (let c = 0; c <= 2; c += 1) {
+    const cells = [
+      r * 5 + c,
+      r * 5 + c + 1,
+      r * 5 + c + 2,
+      (r + 1) * 5 + c,
+      (r + 1) * 5 + c + 1,
+      (r + 1) * 5 + c + 2,
+    ];
+    RECT_TEMPLATES.push({
+      id: `RECT23_${r}_${c}`,
+      kind: "RECTANGLE_2X3_OR_3X2",
+      cells,
+      touchesFree: cells.includes(FREE_CELL_INDEX),
+      usesDiagonal: false,
+    });
+  }
+}
+for (let r = 0; r <= 2; r += 1) {
+  for (let c = 0; c <= 3; c += 1) {
+    const cells = [
+      r * 5 + c,
+      r * 5 + c + 1,
+      (r + 1) * 5 + c,
+      (r + 1) * 5 + c + 1,
+      (r + 2) * 5 + c,
+      (r + 2) * 5 + c + 1,
+    ];
+    RECT_TEMPLATES.push({
+      id: `RECT32_${r}_${c}`,
+      kind: "RECTANGLE_2X3_OR_3X2",
+      cells,
+      touchesFree: cells.includes(FREE_CELL_INDEX),
+      usesDiagonal: false,
+    });
+  }
+}
+
+const SMALL_T_TEMPLATES: StaticTemplate[] = [];
+for (let r = 0; r <= 2; r += 1) {
+  for (let c = 0; c <= 2; c += 1) {
+    const tTop = coordsToCells([[r, c], [r, c + 1], [r, c + 2], [r + 1, c + 1], [r + 2, c + 1]]);
+    const tLeft = coordsToCells([[r, c], [r + 1, c], [r + 2, c], [r + 1, c + 1], [r + 1, c + 2]]);
+    SMALL_T_TEMPLATES.push(
+      { id: `SMT_TOP_${r}_${c}`, kind: "SMALL_T", cells: tTop, touchesFree: tTop.includes(12), usesDiagonal: false },
+      { id: `SMT_LEFT_${r}_${c}`, kind: "SMALL_T", cells: tLeft, touchesFree: tLeft.includes(12), usesDiagonal: false },
+    );
+  }
+}
+for (let r = 2; r <= 4; r += 1) {
+  for (let c = 0; c <= 2; c += 1) {
+    const tBot = coordsToCells([[r, c], [r, c + 1], [r, c + 2], [r - 1, c + 1], [r - 2, c + 1]]);
+    SMALL_T_TEMPLATES.push({ id: `SMT_BOT_${r}_${c}`, kind: "SMALL_T", cells: tBot, touchesFree: tBot.includes(12), usesDiagonal: false });
+  }
+}
+for (let r = 0; r <= 2; r += 1) {
+  for (let c = 2; c <= 4; c += 1) {
+    const tRight = coordsToCells([[r, c], [r + 1, c], [r + 2, c], [r + 1, c - 1], [r + 1, c - 2]]);
+    SMALL_T_TEMPLATES.push({ id: `SMT_RIGHT_${r}_${c}`, kind: "SMALL_T", cells: tRight, touchesFree: tRight.includes(12), usesDiagonal: false });
+  }
+}
+
+const SMALL_CROSS_TEMPLATES: StaticTemplate[] = [];
+for (let r = 1; r <= 3; r += 1) {
+  for (let c = 1; c <= 3; c += 1) {
+    const cells = coordsToCells([[r - 1, c], [r, c - 1], [r, c], [r, c + 1], [r + 1, c]]);
+    SMALL_CROSS_TEMPLATES.push({
+      id: `SMC_${r}_${c}`,
+      kind: "SMALL_CROSS",
+      cells,
+      touchesFree: cells.includes(12),
+      usesDiagonal: false,
+    });
+  }
+}
+
+const TRIANGLE_6_LOCAL: Array<Array<[number, number]>> = [
+  [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [2, 0]],
+  [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]],
+  [[0, 0], [1, 0], [1, 1], [2, 0], [2, 1], [2, 2]],
+  [[0, 2], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]],
+];
+const TRIANGLE_6_TEMPLATES: StaticTemplate[] = [];
+for (let r = 0; r <= 2; r += 1) {
+  for (let c = 0; c <= 2; c += 1) {
+    TRIANGLE_6_LOCAL.forEach((shape, idx) => {
+      const cells = coordsToCells(shape.map(([sr, sc]) => [sr + r, sc + c]));
+      TRIANGLE_6_TEMPLATES.push({ id: `T6_${r}_${c}_${idx}`, kind: "TRIANGLE_6", cells, touchesFree: cells.includes(12), usesDiagonal: false });
+    });
+  }
+}
+
+const TRIANGLE_4X4_LOCAL: Array<Array<[number, number]>> = [
+  [[0, 0], [0, 1], [0, 2], [0, 3], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [3, 0]],
+  [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3], [2, 2], [2, 3], [3, 3]],
+  [[0, 0], [1, 0], [1, 1], [2, 0], [2, 1], [2, 2], [3, 0], [3, 1], [3, 2], [3, 3]],
+  [[0, 3], [1, 2], [1, 3], [2, 1], [2, 2], [2, 3], [3, 0], [3, 1], [3, 2], [3, 3]],
+];
+const TRIANGLE_4X4_TEMPLATES: StaticTemplate[] = [];
+for (let r = 0; r <= 1; r += 1) {
+  for (let c = 0; c <= 1; c += 1) {
+    TRIANGLE_4X4_LOCAL.forEach((shape, idx) => {
+      const cells = coordsToCells(shape.map(([sr, sc]) => [sr + r, sc + c]));
+      TRIANGLE_4X4_TEMPLATES.push({ id: `T4_${r}_${c}_${idx}`, kind: "TRIANGLE_4X4", cells, touchesFree: cells.includes(12), usesDiagonal: false });
+    });
+  }
+}
+
+const BIG_L_VARIANTS = [
+  coordsToCells([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [4, 1], [4, 2], [4, 3], [4, 4]]),
+  coordsToCells([[0, 4], [1, 4], [2, 4], [3, 4], [4, 4], [4, 3], [4, 2], [4, 1], [4, 0]]),
+  coordsToCells([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [0, 1], [0, 2], [0, 3], [0, 4]]),
+  coordsToCells([[0, 4], [1, 4], [2, 4], [3, 4], [4, 4], [0, 3], [0, 2], [0, 1], [0, 0]]),
+];
+
+const BIG_T_VARIANTS = [
+  coordsToCells([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [2, 2], [3, 2], [4, 2]]),
+  coordsToCells([[4, 0], [4, 1], [4, 2], [4, 3], [4, 4], [3, 2], [2, 2], [1, 2], [0, 2]]),
+  coordsToCells([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [2, 1], [2, 2], [2, 3], [2, 4]]),
+  coordsToCells([[0, 4], [1, 4], [2, 4], [3, 4], [4, 4], [2, 3], [2, 2], [2, 1], [2, 0]]),
+];
+
+const BIG_H_VARIANTS = [
+  coordsToCells([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4], [2, 1], [2, 2], [2, 3]]),
+  coordsToCells([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [4, 0], [4, 1], [4, 2], [4, 3], [4, 4], [1, 2], [2, 2], [3, 2]]),
+];
+
+const BIG_CROSS_CELLS = coordsToCells([[2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [0, 2], [1, 2], [3, 2], [4, 2]]);
+const FOUR_CORNERS_CELLS = [0, 4, 20, 24];
+
+const BIG_N_OR_Z_VARIANTS = [
+  coordsToCells([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [1, 1], [2, 2], [3, 3], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]),
+  coordsToCells([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 3], [2, 2], [3, 1], [4, 0], [4, 1], [4, 2], [4, 3], [4, 4]]),
+];
+
+const BIG_M_OR_W_VARIANTS = [
+  coordsToCells([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [1, 1], [2, 2], [1, 3], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]),
+  coordsToCells([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [3, 1], [2, 2], [3, 3], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]),
+  coordsToCells([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 3], [2, 2], [3, 3], [4, 0], [4, 1], [4, 2], [4, 3], [4, 4]]),
+  coordsToCells([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 1], [2, 2], [3, 1], [4, 0], [4, 1], [4, 2], [4, 3], [4, 4]]),
+];
+
+const ONE_ANGLE_ROW_COLUMN_DIAGONAL_VARIANTS = [
+  Array.from(new Set([...ROW_TEMPLATES[0].cells, ...COL_TEMPLATES[0].cells, ...DIAG_TEMPLATES[0].cells])),
+  Array.from(new Set([...ROW_TEMPLATES[0].cells, ...COL_TEMPLATES[4].cells, ...DIAG_TEMPLATES[1].cells])),
+  Array.from(new Set([...ROW_TEMPLATES[4].cells, ...COL_TEMPLATES[0].cells, ...DIAG_TEMPLATES[1].cells])),
+  Array.from(new Set([...ROW_TEMPLATES[4].cells, ...COL_TEMPLATES[4].cells, ...DIAG_TEMPLATES[0].cells])),
+];
+
+const HALF_HOUSE_4_VARIANTS = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 15, 16, 20],
+  [0, 1, 2, 3, 4, 6, 7, 8, 9, 12, 13, 14, 18, 19, 24],
+  [0, 5, 6, 10, 11, 12, 15, 16, 17, 18, 20, 21, 22, 23, 24],
+  [4, 8, 9, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+];
+
+const HALF_HOUSE_10_VARIANTS = [
+  [...ROW_TEMPLATES[0].cells, ...ROW_TEMPLATES[1].cells, ...ROW_TEMPLATES[2].cells],
+  [...ROW_TEMPLATES[2].cells, ...ROW_TEMPLATES[3].cells, ...ROW_TEMPLATES[4].cells],
+  [...ROW_TEMPLATES[1].cells, ...ROW_TEMPLATES[2].cells, ...ROW_TEMPLATES[3].cells],
+  [...COL_TEMPLATES[0].cells, ...COL_TEMPLATES[1].cells, ...COL_TEMPLATES[2].cells],
+  [...COL_TEMPLATES[2].cells, ...COL_TEMPLATES[3].cells, ...COL_TEMPLATES[4].cells],
+  [...COL_TEMPLATES[1].cells, ...COL_TEMPLATES[2].cells, ...COL_TEMPLATES[3].cells],
+  ...HALF_HOUSE_4_VARIANTS,
+];
+
+const ALL_STATIC_TEMPLATES: Record<PatternKind, StaticTemplate[]> = {
+  LINE: ALL_LINE_TEMPLATES,
+  ROW: ROW_TEMPLATES,
+  COLUMN: COL_TEMPLATES,
+  DIAGONAL: DIAG_TEMPLATES,
+  SQUARE_2X2: SQUARE_TEMPLATES,
+  RECTANGLE_2X3_OR_3X2: RECT_TEMPLATES,
+  SMALL_T: SMALL_T_TEMPLATES,
+  SMALL_CROSS: SMALL_CROSS_TEMPLATES,
+  TRIANGLE_6: TRIANGLE_6_TEMPLATES,
+  TRIANGLE_4X4: TRIANGLE_4X4_TEMPLATES,
+  BIG_L: BIG_L_VARIANTS.map((cells, idx) => ({ id: `BIGL_${idx}`, kind: "BIG_L", cells, touchesFree: false, usesDiagonal: false })),
+  BIG_T: BIG_T_VARIANTS.map((cells, idx) => ({ id: `BIGT_${idx}`, kind: "BIG_T", cells, touchesFree: true, usesDiagonal: false })),
+  BIG_H: BIG_H_VARIANTS.map((cells, idx) => ({ id: `BIGH_${idx}`, kind: "BIG_H", cells, touchesFree: true, usesDiagonal: false })),
+  BIG_CROSS: [{ id: "BIGCROSS", kind: "BIG_CROSS", cells: BIG_CROSS_CELLS, touchesFree: true, usesDiagonal: false }],
+  FOUR_CORNERS: [{ id: "4C", kind: "FOUR_CORNERS", cells: FOUR_CORNERS_CELLS, touchesFree: false, usesDiagonal: false }],
+  CORNER: FOUR_CORNERS_CELLS.map((cell, idx) => ({ id: `CORNER_${idx}`, kind: "CORNER", cells: [cell], touchesFree: false, usesDiagonal: false })),
+  HALF_HOUSE_10_DIRECTION: HALF_HOUSE_10_VARIANTS.map((cells, idx) => ({ id: `HH10_${idx}`, kind: "HALF_HOUSE_10_DIRECTION", cells, touchesFree: true, usesDiagonal: false })),
+  HALF_HOUSE_4_DIRECTION: HALF_HOUSE_4_VARIANTS.map((cells, idx) => ({ id: `HH4_${idx}`, kind: "HALF_HOUSE_4_DIRECTION", cells, touchesFree: true, usesDiagonal: false })),
+};
+
+const RULE_SPECS: Record<string, RuleSpec> = {
+  FULL_HOUSE: { type: "FULL_HOUSE" },
+  BIG_N_OR_Z: { type: "GROUP", variants: BIG_N_OR_Z_VARIANTS },
+  BIG_M_OR_W: { type: "GROUP", variants: BIG_M_OR_W_VARIANTS },
+  ONE_ANGLE_ROW_COLUMN_DIAGONAL: { type: "GROUP", variants: ONE_ANGLE_ROW_COLUMN_DIAGONAL_VARIANTS },
+  FOUR_CORNERS: { type: "GROUP", variants: [FOUR_CORNERS_CELLS] },
+  HALF_HOUSE_10_DIRECTIONS: { type: "GROUP", variants: HALF_HOUSE_10_VARIANTS },
+  HALF_HOUSE_4_DIRECTIONS: { type: "GROUP", variants: HALF_HOUSE_4_VARIANTS },
+  ONE_LINE: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 1 }] },
+  TWO_LINES: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 2 }] },
+  THREE_LINES: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 3 }] },
+  FOUR_LINES: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 4 }] },
+  MIX_05: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 5 }] },
+  SIX_LINES: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 6 }] },
+  MIX_10: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 7 }] },
+  EIGHT_LINES: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 8 }] },
+  ONE_ROW: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "ROW", count: 1 }] },
+  TWO_ROWS: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "ROW", count: 2 }] },
+  THREE_ROWS: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "ROW", count: 3 }] },
+  ONE_COLUMN: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "COLUMN", count: 1 }] },
+  TWO_COLUMNS: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "COLUMN", count: 2 }] },
+  THREE_COLUMNS: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "COLUMN", count: 3 }] },
+  ONE_DIAGONAL: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "DIAGONAL", count: 1 }] },
+  TWO_DIAGONALS: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "DIAGONAL", count: 2 }] },
+  ONE_LINE_TOUCH_FREE: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 1, constraints: { touchesFree: true } }] },
+  ONE_LINE_WITHOUT_FREE: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 1, constraints: { touchesFree: false } }] },
+  MIX_12: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 3, constraints: { touchesFree: true } }] },
+  MIX_06: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 3, constraints: { touchesFree: false } }] },
+  FOUR_LINES_WITHOUT_FREE: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 4, constraints: { touchesFree: false } }] },
+  FOUR_LINES_WITHOUT_DIAGONAL: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 4, constraints: { allowDiagonal: false } }] },
+  THREE_PARALLEL_LINES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "LINE", count: 3, constraints: { parallelOnly: true } }] },
+  FOUR_PARALLEL_LINES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "LINE", count: 4, constraints: { parallelOnly: true } }] },
+  ONE_ROW_ONE_COLUMN: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "ROW", count: 1 }, { kind: "COLUMN", count: 1 }] },
+  TWO_ROWS_ONE_COLUMN: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "ROW", count: 2 }, { kind: "COLUMN", count: 1 }] },
+  MIX_13: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "COLUMN", count: 2 }, { kind: "ROW", count: 2 }] },
+  THREE_ROWS_TWO_COLUMNS: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "ROW", count: 3 }, { kind: "COLUMN", count: 2 }] },
+  MIX_09: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "COLUMN", count: 1 }, { kind: "ROW", count: 1 }, { kind: "DIAGONAL", count: 1 }] },
+  THREE_ROWS_ONE_DIAGONAL: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "ROW", count: 3 }, { kind: "DIAGONAL", count: 1 }] },
+  MIX_03: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "COLUMN", count: 3 }, { kind: "DIAGONAL", count: 1 }] },
+  TWO_DIAGONALS_ONE_ROW: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "DIAGONAL", count: 2 }, { kind: "ROW", count: 1 }] },
+  MIX_01: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "COLUMN", count: 2 }, { kind: "ROW", count: 2 }, { kind: "DIAGONAL", count: 1 }] },
+  MIX_14: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 1, constraints: { touchesFree: true } }, { kind: "LINE", count: 2, constraints: { touchesFree: false } }] },
+  TWO_LINES_FREE_TWO_WITHOUT_FREE: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 2, constraints: { touchesFree: true } }, { kind: "LINE", count: 2, constraints: { touchesFree: false } }] },
+  TWO_PARALLEL_LINES_TWO_DIAGONALS: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 2, constraints: { parallelOnly: true } }, { kind: "DIAGONAL", count: 2 }] },
+  THREE_PARALLEL_LINES_ONE_DIAGONAL: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "LINE", count: 3, constraints: { parallelOnly: true } }, { kind: "DIAGONAL", count: 1 }] },
+  ONE_SQUARE: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "SQUARE_2X2", count: 1 }] },
+  TWO_SQUARES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "SQUARE_2X2", count: 2 }] },
+  MIX_11: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "SQUARE_2X2", count: 3 }] },
+  MIX_02: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "SQUARE_2X2", count: 4 }] },
+  ONE_RECTANGLE: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "RECTANGLE_2X3_OR_3X2", count: 1 }] },
+  THREE_RECTANGLES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "RECTANGLE_2X3_OR_3X2", count: 3 }] },
+  BIG_H: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "BIG_H", count: 1 }] },
+  MIX_08: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "ROW", count: 2 }, { kind: "SQUARE_2X2", count: 1 }] },
+  TWO_ROWS_ONE_SQUARE_ALT: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "ROW", count: 2 }, { kind: "SQUARE_2X2", count: 1 }] },
+  MIX_04: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "BIG_T", count: 1 }, { kind: "SQUARE_2X2", count: 2 }] },
+  MIX_07: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "BIG_L", count: 1 }, { kind: "DIAGONAL", count: 1 }] },
+  BIG_CROSS_ONE_DIAGONAL: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "BIG_CROSS", count: 1 }, { kind: "DIAGONAL", count: 1 }] },
+  BIG_CROSS_ONE_SQUARE: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "BIG_CROSS", count: 1 }, { kind: "SQUARE_2X2", count: 1 }] },
+  BIG_T_ONE_DIAGONAL: { type: "COMBO", overlap: "ALLOW", requires: [{ kind: "BIG_T", count: 1 }, { kind: "DIAGONAL", count: 1 }] },
+  BIG_T_THREE_SQUARES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "BIG_T", count: 1 }, { kind: "SQUARE_2X2", count: 3 }] },
+  THREE_SMALL_T: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "SMALL_T", count: 3 }] },
+  SMALL_T_TWO_SQUARES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "SMALL_T", count: 1 }, { kind: "SQUARE_2X2", count: 2 }] },
+  ONE_LINE_TWO_TRIANGLES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "LINE", count: 1 }, { kind: "TRIANGLE_6", count: 2 }] },
+  ONE_LINE_TRIANGLE_4X4: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "LINE", count: 1 }, { kind: "TRIANGLE_4X4", count: 1 }] },
+  BIG_L_ONE_RECTANGLE: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "BIG_L", count: 1 }, { kind: "RECTANGLE_2X3_OR_3X2", count: 1 }] },
+  ONE_LINE_THREE_SQUARES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "LINE", count: 1 }, { kind: "SQUARE_2X2", count: 3 }] },
+  FOUR_ANGLES_TWO_RECTANGLES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "FOUR_CORNERS", count: 1 }, { kind: "RECTANGLE_2X3_OR_3X2", count: 2 }] },
+  THREE_SQUARES_TWO_ANGLES: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "SQUARE_2X2", count: 3 }, { kind: "CORNER", count: 2 }] },
+  SMALL_CROSS_TRIANGLE_SQUARE: { type: "COMBO", overlap: "DISALLOW", requires: [{ kind: "SMALL_CROSS", count: 1 }, { kind: "TRIANGLE_6", count: 1 }, { kind: "SQUARE_2X2", count: 1 }] },
+  FOUR_ANGLES_TWO_SQUARES: {
+    type: "COMBO",
+    overlap: "MIXED",
+    requires: [
+      { kind: "FOUR_CORNERS", count: 1, group: "ANGLES" },
+      { kind: "SQUARE_2X2", count: 2, group: "SQUARES", mustNotOverlapGroups: ["SQUARES", "ANGLES"] },
+    ],
+  },
+  ONE_COLUMN_ONE_ROW_ONE_SQUARE: {
+    type: "COMBO",
+    overlap: "MIXED",
+    requires: [
+      { kind: "COLUMN", count: 1, group: "LINES" },
+      { kind: "ROW", count: 1, group: "LINES" },
+      { kind: "SQUARE_2X2", count: 1, mustNotOverlapGroups: ["LINES"] },
+    ],
+  },
+  BIG_T_TWO_LINES: {
+    type: "COMBO",
+    overlap: "MIXED",
+    requires: [
+      { kind: "BIG_T", count: 1, group: "BIG_T" },
+      { kind: "LINE", count: 2, group: "LINES", mustNotBeContainedInGroups: ["BIG_T"] },
+    ],
+  },
+  TWO_ANGLES_THREE_LINES: {
+    type: "COMBO",
+    overlap: "MIXED",
+    requires: [
+      { kind: "LINE", count: 3, group: "LINES" },
+      { kind: "CORNER", count: 2, group: "ANGLES", mustNotOverlapGroups: ["LINES"] },
+    ],
+  },
+  BIG_T_ONE_DIAGONAL_ONE_SQUARE: {
+    type: "COMBO",
+    overlap: "MIXED",
+    requires: [
+      { kind: "BIG_T", count: 1, group: "BIG_T" },
+      { kind: "DIAGONAL", count: 1, group: "DIAGONAL" },
+      { kind: "SQUARE_2X2", count: 1, group: "SQUARE", mustNotOverlapGroups: ["BIG_T", "DIAGONAL"] },
+    ],
+  },
+  TWO_LINES_TWO_SQUARES: {
+    type: "COMBO",
+    overlap: "MIXED",
+    requires: [
+      { kind: "LINE", count: 2, group: "LINES" },
+      { kind: "SQUARE_2X2", count: 2, group: "SQUARES", mustNotOverlapGroups: ["SQUARES", "LINES"] },
+    ],
+  },
+};
+
+function matchesConstraints(tmpl: StaticTemplate, c?: PatternConstraints): boolean {
+  if (!c) return true;
+  if (c.touchesFree !== undefined && tmpl.touchesFree !== c.touchesFree) return false;
+  if (c.allowDiagonal === false && tmpl.usesDiagonal) return false;
+  return true;
+}
+
+function getCompletedInstances(
+  markedSet: Set<number>,
+  kind: PatternKind,
+  constraints?: PatternConstraints,
+): PatternInstance[] {
+  const templates = ALL_STATIC_TEMPLATES[kind] || [];
+  const results: PatternInstance[] = [];
+  for (const tmpl of templates) {
+    if (!matchesConstraints(tmpl, constraints)) continue;
+    if (tmpl.cells.every((idx) => markedSet.has(idx))) {
+      results.push({
+        id: tmpl.id,
+        kind: tmpl.kind,
+        cells: tmpl.cells,
+        cellSet: new Set(tmpl.cells),
+        touchesFree: tmpl.touchesFree,
+        usesDiagonal: tmpl.usesDiagonal,
+        directionGroup: tmpl.directionGroup,
+      });
     }
-    lineMissingCounts.push({ line, missing, missingCount: missing.length });
+  }
+  return results;
+}
+
+function cellsOverlap(a: PatternInstance, b: PatternInstance): boolean {
+  for (const idx of a.cells) {
+    if (b.cellSet.has(idx)) return true;
+  }
+  return false;
+}
+
+function containsPattern(outer: PatternInstance, inner: PatternInstance): boolean {
+  return inner.cells.every((idx) => outer.cellSet.has(idx));
+}
+
+function choose<T>(items: T[], count: number): T[][] {
+  if (count === 0) return [[]];
+  if (items.length < count) return [];
+  const res: T[][] = [];
+  const cur: T[] = [];
+  function walk(start: number) {
+    if (cur.length === count) {
+      res.push([...cur]);
+      return;
+    }
+    for (let i = start; i <= items.length - (count - cur.length); i += 1) {
+      cur.push(items[i]);
+      walk(i + 1);
+      cur.pop();
+    }
+  }
+  walk(0);
+  return res;
+}
+
+function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[] | null {
+  const pools = spec.requires.map((req) => ({
+    req,
+    candidates: getCompletedInstances(markedSet, req.kind, req.constraints),
+  }));
+
+  for (const p of pools) {
+    if (p.candidates.length < p.req.count) return null;
   }
 
-  // Sort candidate lines by fewest missing cells
-  lineMissingCounts.sort((a, b) => a.missingCount - b.missingCount);
+  const hasParallel = spec.requires.some((r) => r.constraints?.parallelOnly);
 
-  let isClaimReady = false;
-  let missingCellCount = 999;
-  const oneAwayCellIndexes = new Set<number>();
-  const completedPatternCells = new Set<number>();
+  if (spec.overlap === "ALLOW" && !hasParallel) {
+    const picked = pools.flatMap((p) => p.candidates.slice(0, p.req.count));
+    return Array.from(new Set(picked.flatMap((i) => i.cells)));
+  }
 
-  switch (rule) {
-    case "ANY_LINE": {
-      isClaimReady = completedLines.length >= 1;
-      missingCellCount = lineMissingCounts[0]?.missingCount ?? 5;
+  const selected: PatternInstance[] = [];
+  const selectedReq = new Map<string, ComboRequirement>();
 
-      if (missingCellCount === 1) {
-        for (const item of lineMissingCounts) {
-          if (item.missingCount === 1) {
-            item.missing.forEach((idx) => oneAwayCellIndexes.add(idx));
+  function canPickGroup(combo: PatternInstance[], req: ComboRequirement): boolean {
+    if (req.constraints?.parallelOnly && combo.length > 0) {
+      const dir = combo[0].directionGroup;
+      if (!dir || dir === "DIAGONAL" || combo.some((x) => x.directionGroup !== dir)) {
+        return false;
+      }
+    }
+
+    if (spec.overlap === "DISALLOW") {
+      for (let i = 0; i < combo.length; i += 1) {
+        for (let j = i + 1; j < combo.length; j += 1) {
+          if (cellsOverlap(combo[i], combo[j])) return false;
+        }
+        for (const ex of selected) {
+          if (cellsOverlap(combo[i], ex)) return false;
+        }
+      }
+    } else if (spec.overlap === "MIXED") {
+      const blockedOverlap = new Set(req.mustNotOverlapGroups ?? []);
+      const blockedContain = new Set(req.mustNotBeContainedInGroups ?? []);
+
+      for (let i = 0; i < combo.length; i += 1) {
+        if (req.group && blockedOverlap.has(req.group)) {
+          for (let j = i + 1; j < combo.length; j += 1) {
+            if (cellsOverlap(combo[i], combo[j])) return false;
+          }
+        }
+        for (const ex of selected) {
+          const exReq = selectedReq.get(ex.id);
+          if (exReq?.group && blockedOverlap.has(exReq.group) && cellsOverlap(combo[i], ex)) {
+            return false;
+          }
+          if (exReq?.group && blockedContain.has(exReq.group) && containsPattern(ex, combo[i])) {
+            return false;
           }
         }
       }
-      if (isClaimReady) {
-        completedLines.forEach((l) => l.forEach((idx) => completedPatternCells.add(idx)));
-      }
-      break;
     }
 
-    case "TWO_LINES": {
-      isClaimReady = completedLines.length >= 2;
-      if (isClaimReady) {
-        missingCellCount = 0;
-        completedLines.forEach((l) => l.forEach((idx) => completedPatternCells.add(idx)));
-      } else if (completedLines.length === 1) {
-        // Need 1 more line
-        const remainingLines = lineMissingCounts.filter((l) => l.missingCount > 0);
-        missingCellCount = remainingLines[0]?.missingCount ?? 5;
-        if (missingCellCount === 1) {
-          remainingLines
-            .filter((l) => l.missingCount === 1)
-            .forEach((l) => l.missing.forEach((idx) => oneAwayCellIndexes.add(idx)));
-        }
-      } else {
-        // Need 2 lines
-        const first = lineMissingCounts[0]?.missingCount ?? 5;
-        const second = lineMissingCounts[1]?.missingCount ?? 5;
-        missingCellCount = first + second;
-      }
-      break;
-    }
+    return true;
+  }
 
-    case "THREE_LINES": {
-      isClaimReady = completedLines.length >= 3;
-      if (isClaimReady) {
-        missingCellCount = 0;
-        completedLines.forEach((l) => l.forEach((idx) => completedPatternCells.add(idx)));
-      } else {
-        const remainingNeeded = Math.max(0, 3 - completedLines.length);
-        const uncompleted = lineMissingCounts.filter((l) => l.missingCount > 0);
-        missingCellCount = uncompleted
-          .slice(0, remainingNeeded)
-          .reduce((sum, item) => sum + item.missingCount, 0);
-        if (missingCellCount === 1) {
-          uncompleted[0]?.missing.forEach((idx) => oneAwayCellIndexes.add(idx));
-        }
-      }
-      break;
+  function backtrack(poolIdx: number): number[] | null {
+    if (poolIdx >= pools.length) {
+      return Array.from(new Set(selected.flatMap((s) => s.cells)));
     }
-
-    case "FULL_HOUSE": {
-      const allCells = Array.from({ length: 25 }, (_, i) => i);
-      const missing = allCells.filter((idx) => !marked.has(idx));
-      missingCellCount = missing.length;
-      isClaimReady = missingCellCount === 0;
-      if (missingCellCount === 1) {
-        oneAwayCellIndexes.add(missing[0]);
-      }
-      if (isClaimReady) {
-        allCells.forEach((idx) => completedPatternCells.add(idx));
-      }
-      break;
+    const { req, candidates } = pools[poolIdx];
+    const combos = choose(candidates, req.count);
+    for (const c of combos) {
+      if (!canPickGroup(c, req)) continue;
+      selected.push(...c);
+      c.forEach((p) => selectedReq.set(p.id, req));
+      const found = backtrack(poolIdx + 1);
+      if (found) return found;
+      selected.splice(selected.length - c.length, c.length);
+      c.forEach((p) => selectedReq.delete(p.id));
     }
+    return null;
+  }
 
-    case "LETTER_X": {
-      const missing = SHAPE_LETTER_X.filter((idx) => !marked.has(idx));
-      missingCellCount = missing.length;
-      isClaimReady = missingCellCount === 0;
-      if (missingCellCount === 1) {
-        oneAwayCellIndexes.add(missing[0]);
-      }
-      if (isClaimReady) {
-        SHAPE_LETTER_X.forEach((idx) => completedPatternCells.add(idx));
-      }
-      break;
+  return backtrack(0);
+}
+
+function solveRuleSpec(spec: RuleSpec, markedSet: Set<number>): number[] | null {
+  if (spec.type === "FULL_HOUSE") {
+    if (markedSet.size >= 25) {
+      return Array.from({ length: 25 }, (_, i) => i);
     }
+    return null;
+  }
 
-    case "PLUS_SIGN": {
-      const missing = SHAPE_PLUS.filter((idx) => !marked.has(idx));
-      missingCellCount = missing.length;
-      isClaimReady = missingCellCount === 0;
-      if (missingCellCount === 1) {
-        oneAwayCellIndexes.add(missing[0]);
+  if (spec.type === "GROUP") {
+    for (const variant of spec.variants) {
+      if (variant.every((idx) => markedSet.has(idx))) {
+        return variant;
       }
-      if (isClaimReady) {
-        SHAPE_PLUS.forEach((idx) => completedPatternCells.add(idx));
-      }
-      break;
     }
+    return null;
+  }
 
-    case "FRAME": {
-      const missing = SHAPE_FRAME.filter((idx) => !marked.has(idx));
-      missingCellCount = missing.length;
-      isClaimReady = missingCellCount === 0;
-      if (missingCellCount === 1) {
-        oneAwayCellIndexes.add(missing[0]);
-      }
-      if (isClaimReady) {
-        SHAPE_FRAME.forEach((idx) => completedPatternCells.add(idx));
-      }
-      break;
+  return findComboSolution(spec, markedSet);
+}
+
+function estimateMissingCells(spec: RuleSpec, markedSet: Set<number>): number {
+  if (spec.type === "FULL_HOUSE") {
+    return Math.max(0, 25 - markedSet.size);
+  }
+  if (spec.type === "GROUP") {
+    let best = 25;
+    for (const variant of spec.variants) {
+      const missing = variant.filter((idx) => !markedSet.has(idx)).length;
+      if (missing < best) best = missing;
     }
-
-    case "DIAMOND": {
-      const missing = SHAPE_DIAMOND.filter((idx) => !marked.has(idx));
-      missingCellCount = missing.length;
-      isClaimReady = missingCellCount === 0;
-      if (missingCellCount === 1) {
-        oneAwayCellIndexes.add(missing[0]);
-      }
-      if (isClaimReady) {
-        SHAPE_DIAMOND.forEach((idx) => completedPatternCells.add(idx));
-      }
-      break;
+    return best;
+  }
+  let missingSum = 0;
+  for (const req of spec.requires) {
+    const templates = (ALL_STATIC_TEMPLATES[req.kind] || []).filter((t) =>
+      matchesConstraints(t, req.constraints),
+    );
+    const distances = templates
+      .map((t) => t.cells.filter((idx) => !markedSet.has(idx)).length)
+      .sort((a, b) => a - b);
+    for (let i = 0; i < req.count; i += 1) {
+      missingSum += distances[i] ?? 5;
     }
+  }
+  return Math.max(0, Math.min(25, missingSum));
+}
 
-    case "POSTAGE_STAMP": {
-      // Any 2x2 block in the 4 corners:
-      // Top-Left: [0, 1, 5, 6]
-      // Top-Right: [3, 4, 8, 9]
-      // Bottom-Left: [15, 16, 20, 21]
-      // Bottom-Right: [18, 19, 23, 24]
-      const blocks = [
-        [0, 1, 5, 6],
-        [3, 4, 8, 9],
-        [15, 16, 20, 21],
-        [18, 19, 23, 24],
-      ];
-      const blockMissing = blocks.map((b) => ({
-        block: b,
-        missing: b.filter((idx) => !marked.has(idx)),
-      }));
-      blockMissing.sort((a, b) => a.missing.length - b.missing.length);
-      missingCellCount = blockMissing[0]?.missing.length ?? 4;
-      isClaimReady = missingCellCount === 0;
-      if (missingCellCount === 1) {
-        blockMissing
-          .filter((b) => b.missing.length === 1)
-          .forEach((b) => b.missing.forEach((idx) => oneAwayCellIndexes.add(idx)));
-      }
-      if (isClaimReady) {
-        blockMissing
-          .filter((b) => b.missing.length === 0)
-          .forEach((b) => b.block.forEach((idx) => completedPatternCells.add(idx)));
-      }
-      break;
+export function evaluateCartelaRule(
+  cartelaId: string,
+  markedIndices: Set<number>,
+  ruleType: GameRuleType = "ONE_LINE",
+): CartelaPatternEvaluation {
+  const normalizedMarked = new Set<number>(markedIndices);
+  normalizedMarked.add(FREE_CELL_INDEX);
+
+  const normalizedKey = normalizeRuleKey(ruleType);
+  const spec = RULE_SPECS[normalizedKey] ?? RULE_SPECS.ONE_LINE;
+
+  // Classic completed line count for LINES sort mode
+  let completedClassicLineCount = 0;
+  for (const tmpl of ALL_LINE_TEMPLATES) {
+    if (tmpl.cells.every((idx) => normalizedMarked.has(idx))) {
+      completedClassicLineCount += 1;
     }
   }
 
-  const isOneAway = missingCellCount === 1;
+  const completedCells = solveRuleSpec(spec, normalizedMarked);
+  const hasLocalPatternComplete = completedCells !== null;
 
-  // Smart Sort Score: Cards with 0 missing rank highest (1000), 1 missing (500), then fewer missing = higher score
-  const sortScore = isClaimReady
-    ? 1000 + completedLines.length * 10
+  // Exact single-cell lookahead for 1-away across ANY combo/group/house rule
+  const oneAwayCellIndices: number[] = [];
+  if (!hasLocalPatternComplete) {
+    for (let cellIdx = 0; cellIdx < 25; cellIdx += 1) {
+      if (normalizedMarked.has(cellIdx)) continue;
+      normalizedMarked.add(cellIdx);
+      const hits = solveRuleSpec(spec, normalizedMarked) !== null;
+      normalizedMarked.delete(cellIdx);
+      if (hits) {
+        oneAwayCellIndices.push(cellIdx);
+      }
+    }
+  }
+
+  const isOneAway = !hasLocalPatternComplete && oneAwayCellIndices.length > 0;
+  const missingCellCount = hasLocalPatternComplete
+    ? 0
     : isOneAway
-      ? 500
-      : Math.max(0, 100 - missingCellCount * 10 + marked.size);
+      ? 1
+      : Math.max(2, estimateMissingCells(spec, normalizedMarked));
+
+  const sortScore = hasLocalPatternComplete
+    ? 1_000_000 + normalizedMarked.size
+    : isOneAway
+      ? 500_000 + oneAwayCellIndices.length * 100 + normalizedMarked.size
+      : (25 - missingCellCount) * 1000 + normalizedMarked.size;
 
   return {
     cartelaId,
-    isClaimReady,
-    missingCellCount,
+    hasLocalPatternComplete,
+    isClaimReady: hasLocalPatternComplete,
     isOneAway,
-    oneAwayCellIndexes,
-    completedPatternCells,
-    completedLines,
-    completedClassicLineCount: completedLines.length,
+    oneAwayCellIndices,
+    missingCellCount,
+    completedClassicLineCount,
+    completedPatternCells: completedCells ?? [],
     sortScore,
   };
 }

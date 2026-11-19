@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { AVATAR_PRESETS, saveAvatarId, AvatarPreset } from "../avatar-presets";
+import { AVATAR_PRESETS, saveAvatarId } from "../avatar-presets";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 
@@ -35,7 +35,8 @@ export function EditProfileModal({
     saveAvatarId(userId, selectedAvatarId);
     onAvatarChanged(selectedAvatarId);
     haptics.notification("success");
-    toast.success("Profile avatar updated!");
+    const savedMsg = "Profile avatar updated!";
+    toast.success(savedMsg);
     onClose();
   };
 

@@ -10,6 +10,7 @@ import {
 export const authKeys = {
   all: ["auth"] as const,
   currentUser: () => [...authKeys.all, "current-user"] as const,
+  sessions: () => [...authKeys.all, "sessions"] as const,
 };
 
 export function useCurrentUser() {
@@ -144,6 +145,57 @@ export function useSetPasswordMutation() {
       authApi.setPassword(otp, newPassword),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
+    },
+  });
+}
+
+export function useSessionsQuery(enabled = true) {
+  return useQuery({
+    queryKey: authKeys.sessions(),
+    queryFn: () => authApi.getSessions(),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useRevokeSessionMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => authApi.revokeSession(sessionId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: authKeys.sessions() });
+    },
+  });
+}
+
+export function useLogoutOtherSessionsMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => authApi.logoutOtherSessions(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: authKeys.sessions() });
+    },
+  });
+}
+
+export function useLinkTelegramMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (initData: string) => authApi.linkTelegramFromInitData(initData),
+    onSuccess: (user) => {
+      queryClient.setQueryData(authKeys.currentUser(), user);
+      void queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
+    },
+  });
+}
+
+export function useUnlinkTelegramMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => authApi.unlinkTelegram(),
+    onSuccess: (user) => {
+      queryClient.setQueryData(authKeys.currentUser(), user);
+      void queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
     },
   });
 }

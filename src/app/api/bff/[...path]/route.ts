@@ -65,21 +65,28 @@ async function handleProxyRequest(
   let bodyText: string | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     const rawBody = await req.text();
-    if (rawBody) {
-      if (
-        (joinedPath === "auth/change-password" || joinedPath === "auth/set-password") &&
-        jwt?.refreshToken
-      ) {
+    const shouldInjectSessionSecrets =
+      (joinedPath === "auth/change-password" ||
+        joinedPath === "auth/set-password" ||
+        joinedPath === "auth/sessions/logout-others") &&
+      Boolean(jwt?.refreshToken);
+
+    if (shouldInjectSessionSecrets && jwt?.refreshToken) {
+      let parsed: Record<string, unknown> = {};
+      if (rawBody) {
         try {
-          const parsed = JSON.parse(rawBody) as Record<string, unknown>;
-          parsed.refreshToken = jwt.refreshToken;
-          bodyText = JSON.stringify(parsed);
+          parsed = JSON.parse(rawBody) as Record<string, unknown>;
         } catch {
-          bodyText = rawBody;
+          parsed = {};
         }
-      } else {
-        bodyText = rawBody;
       }
+      parsed.refreshToken = jwt.refreshToken;
+      if (joinedPath === "auth/sessions/logout-others" && jwt.deviceId && !parsed.deviceId) {
+        parsed.deviceId = jwt.deviceId;
+      }
+      bodyText = JSON.stringify(parsed);
+    } else if (rawBody) {
+      bodyText = rawBody;
     }
   }
 
@@ -155,10 +162,29 @@ async function handleProxyRequest(
     }
   }
 
-  // Unwrap NestJS SuccessResponseInterceptor { success: true, data } on 2xx responses
-  const responseBody = backendResponse.ok
-    ? unwrapBackendData(parsedPayload)
-    : parsedPayload;
+  // Unwrap NestJS SuccessResponseInterceptor { success: true, data, meta } on 2xx responses
+  let responseBody: unknown = parsedPayload;
+  if (backendResponse.ok) {
+    const preservePagination = req.headers.get("x-paginated") === "true";
+    const envelope = parsedPayload as {
+      success?: boolean;
+      data?: unknown;
+      meta?: { pagination?: unknown };
+    } | null;
+    if (
+      preservePagination &&
+      envelope &&
+      envelope.success === true &&
+      envelope.meta?.pagination
+    ) {
+      responseBody = {
+        items: envelope.data ?? [],
+        pagination: envelope.meta.pagination,
+      };
+    } else {
+      responseBody = unwrapBackendData(parsedPayload);
+    }
+  }
 
   const res = NextResponse.json(responseBody ?? null, {
     status: backendResponse.status,

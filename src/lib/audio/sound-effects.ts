@@ -1,17 +1,31 @@
+import {
+  getSoundPreferences,
+  saveSoundPreferences,
+  type SoundPreferences,
+} from "./sound-preferences";
+
+export type BingoSoundName =
+  | "ball_called"
+  | "bingo_valid"
+  | "game_start"
+  | "winner_window"
+  | "countdown_tick"
+  | "card_dab"
+  | "button_tap";
+
 /**
  * Web Audio sound effects engine for Bingo with gesture unlocking,
- * audio context resumption, and synthetic tone fallbacks for slow mobile data.
+ * audio context resumption, per-event granular preferences, and synthetic tone fallbacks.
  */
-
 class SoundEffectsManager {
   private audioCtx: AudioContext | null = null;
   private soundBuffers = new Map<string, AudioBuffer>();
-  private isMuted: boolean = false;
-  private isUnlocked: boolean = false;
+  private prefs: SoundPreferences = getSoundPreferences();
+  private isUnlocked = false;
 
   constructor() {
     if (typeof window !== "undefined") {
-      this.isMuted = localStorage.getItem("fb_sound_muted") === "true";
+      this.prefs = getSoundPreferences();
       this.attachUnlockListener();
     }
   }
@@ -38,34 +52,63 @@ class SoundEffectsManager {
           this.audioCtx = new AudioContextClass();
         }
         if (this.audioCtx.state === "suspended") {
-          this.audioCtx.resume();
+          void this.audioCtx.resume();
         }
         this.isUnlocked = true;
       }
-    } catch (e) {
-      console.warn("Could not unlock AudioContext:", e);
+    } catch {
+      // Audio context unlock blocked
     }
+  }
+
+  public getPreferences(): SoundPreferences {
+    if (typeof window !== "undefined") {
+      this.prefs = getSoundPreferences();
+    }
+    return this.prefs;
+  }
+
+  public updatePreferences(patch: Partial<SoundPreferences>): SoundPreferences {
+    this.prefs = saveSoundPreferences(patch);
+    return this.prefs;
   }
 
   public setMuted(muted: boolean) {
-    this.isMuted = muted;
-    if (typeof window !== "undefined") {
-      localStorage.setItem("fb_sound_muted", String(muted));
-    }
+    this.prefs = saveSoundPreferences({ masterEnabled: !muted });
   }
 
   public getMuted(): boolean {
-    return this.isMuted;
+    return !this.getPreferences().masterEnabled;
   }
 
-  private playSynthesizedTone(freq: number, duration: number) {
+  private isSoundAllowed(soundName: BingoSoundName): boolean {
+    const p = this.getPreferences();
+    if (!p.masterEnabled) return false;
+    switch (soundName) {
+      case "ball_called":
+        return p.ballCalled;
+      case "countdown_tick":
+        return p.countdownTick;
+      case "card_dab":
+        return p.cardDab;
+      case "bingo_valid":
+      case "winner_window":
+        return p.bingoFanfare;
+      case "button_tap":
+        return p.buttonTap;
+      default:
+        return true;
+    }
+  }
+
+  private playSynthesizedTone(freq: number, duration: number, type: OscillatorType = "sine") {
     if (!this.audioCtx) return;
     try {
       const osc = this.audioCtx.createOscillator();
       const gain = this.audioCtx.createGain();
-      osc.type = "sine";
+      osc.type = type;
       osc.frequency.setValueAtTime(freq, this.audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.12, this.audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.11, this.audioCtx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + duration);
       osc.connect(gain);
       gain.connect(this.audioCtx.destination);
@@ -76,18 +119,36 @@ class SoundEffectsManager {
     }
   }
 
-  public async playSound(
-    soundName: "ball_called" | "bingo_valid" | "game_start" | "winner_window",
-  ) {
-    if (this.isMuted || typeof window === "undefined") return;
+  public async playSound(soundName: BingoSoundName, forcePreview = false) {
+    if (typeof window === "undefined") return;
+    if (!forcePreview && !this.isSoundAllowed(soundName)) return;
 
     try {
       this.unlockAudio();
 
       if (!this.audioCtx) {
-        // Fallback to HTMLAudioElement
-        const audio = new Audio(`/sounds/${soundName}.wav`);
-        audio.play().catch(() => {});
+        if (
+          soundName === "ball_called" ||
+          soundName === "bingo_valid" ||
+          soundName === "game_start" ||
+          soundName === "winner_window"
+        ) {
+          const audio = new Audio(`/sounds/${soundName}.wav`);
+          audio.play().catch(() => {});
+        }
+        return;
+      }
+
+      if (soundName === "card_dab") {
+        this.playSynthesizedTone(720, 0.08, "triangle");
+        return;
+      }
+      if (soundName === "countdown_tick") {
+        this.playSynthesizedTone(920, 0.06, "sine");
+        return;
+      }
+      if (soundName === "button_tap") {
+        this.playSynthesizedTone(480, 0.04, "sine");
         return;
       }
 
@@ -99,11 +160,10 @@ class SoundEffectsManager {
           const decodedBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);
           this.soundBuffers.set(soundName, decodedBuffer);
         } catch {
-          // Instant synthesized tone fallback if file fetch is slow or unavailable
-          if (soundName === "ball_called") this.playSynthesizedTone(587.33, 0.2); // D5
-          else if (soundName === "bingo_valid") this.playSynthesizedTone(880.0, 0.4); // A5
-          else if (soundName === "winner_window") this.playSynthesizedTone(1046.5, 0.5); // C6
-          else this.playSynthesizedTone(440.0, 0.25); // A4
+          if (soundName === "ball_called") this.playSynthesizedTone(587.33, 0.2);
+          else if (soundName === "bingo_valid") this.playSynthesizedTone(880.0, 0.4);
+          else if (soundName === "winner_window") this.playSynthesizedTone(1046.5, 0.5);
+          else this.playSynthesizedTone(440.0, 0.25);
           return;
         }
       }
@@ -121,10 +181,15 @@ class SoundEffectsManager {
   }
 
   public announceBall(letter: string, number: number) {
-    this.playSound("ball_called");
+    void this.playSound("ball_called");
+    const prefs = this.getPreferences();
 
-    // Optional TTS announcement if speech synthesis is supported
-    if (!this.isMuted && typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (
+      prefs.masterEnabled &&
+      prefs.voiceAnnouncerEnabled &&
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window
+    ) {
       try {
         const utterance = new SpeechSynthesisUtterance(`${letter} ${number}`);
         utterance.rate = 1.1;

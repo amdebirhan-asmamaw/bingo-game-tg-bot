@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { AppBranding } from "@/lib/theme/app-branding";
 import { haptics } from "@/lib/telegram/haptics";
 import type { CalledBall } from "../live-state-engine";
 

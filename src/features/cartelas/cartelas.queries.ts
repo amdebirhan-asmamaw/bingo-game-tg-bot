@@ -1,6 +1,6 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
-import { cartelasApi } from "./cartelas.api";
+import { cartelasApi, type RegistrationPaymentSource } from "./cartelas.api";
 
 export const cartelaKeys = {
   all: ["cartelas"] as const,
@@ -39,22 +39,27 @@ export function useRegisterCartelaMutation() {
       sessionId,
       cartelaIds,
       cartelaId,
+      paymentSource = "MONEY_WALLET",
     }: {
       sessionId: string;
       cartelaIds?: string[];
       cartelaId?: string;
+      paymentSource?: RegistrationPaymentSource;
     }) => {
       const ids = cartelaIds || (cartelaId ? [cartelaId] : []);
       const results = [];
       for (const id of ids) {
-        const res = await cartelasApi.registerCartela(sessionId, id);
+        const res = await cartelasApi.registerCartela(sessionId, id, paymentSource);
         results.push(res);
       }
       return results;
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: cartelaKeys.myCartelas(variables.sessionId) });
-      queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      void queryClient.invalidateQueries({
+        queryKey: cartelaKeys.myCartelas(variables.sessionId),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["games"] });
     },
   });
 }
