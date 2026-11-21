@@ -20,6 +20,7 @@ import {
   type DabberOption,
 } from "@/lib/theme/dabber-theme";
 import { haptics } from "@/lib/telegram/haptics";
+import { SubpageHeader } from "@/components/shared/telegram-back-button";
 
 const CATEGORY_TABS: Array<{ id: RuleCategoryFilter; label: string }> = [
   { id: "all", label: "All Rules" },
@@ -73,24 +74,21 @@ export default function CartelasPage() {
 
   return (
     <div className="space-y-4 pb-24">
-      {/* 1. Studio Hero Banner */}
-      <div className="flex items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4 shadow-sm">
-        <div className="min-w-0">
-          <h2 className="truncate text-base font-black text-foreground">
-            {t("cartelas")} Studio
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Active boards, dabber styles & {GAME_RULE_CATALOG.length} winning rule guides
-          </p>
-        </div>
-        <Link
-          href="/play"
-          onClick={() => haptics.selection()}
-          className="shrink-0 rounded-2xl bg-gradient-to-r from-purple-700 to-amber-500 px-3.5 py-2 text-xs font-black text-white shadow-md active:scale-95"
-        >
-          Live Arena →
-        </Link>
-      </div>
+      {/* 1. Studio Header with Back Navigation */}
+      <SubpageHeader
+        title={`${t("cartelas")} Studio`}
+        subtitle={`Active boards, dabber styles & ${GAME_RULE_CATALOG.length} winning rule guides`}
+        fallbackHref="/profile"
+        rightSlot={
+          <Link
+            href="/play"
+            onClick={() => haptics.selection()}
+            className="shrink-0 rounded-2xl bg-gradient-to-r from-purple-700 to-amber-500 px-3 py-1.5 text-xs font-black text-white shadow-md active:scale-95"
+          >
+            Live Arena →
+          </Link>
+        }
+      />
 
       {/* 2. Dabber Customization Studio */}
       <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3">

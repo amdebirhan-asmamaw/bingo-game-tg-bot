@@ -6,6 +6,7 @@ import { Link } from "@/i18n/navigation";
 import {
   ChevronRight,
   History,
+  LayoutGrid,
   Lock,
   Settings,
   ShieldCheck,
@@ -294,6 +295,23 @@ export default function ProfilePage() {
               <p className="text-xs font-bold text-foreground">{t("leaderboard")}</p>
               <p className="text-[10px] text-muted-foreground">
                 Weekly top winners & house champions
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        </Link>
+
+        <Link
+          href="/cartelas"
+          onClick={() => haptics.selection()}
+          className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-raised/50"
+        >
+          <div className="flex items-center gap-3">
+            <LayoutGrid className="h-4 w-4 text-purple-700 dark:text-amber-400" />
+            <div>
+              <p className="text-xs font-bold text-foreground">{t("cartelas")}</p>
+              <p className="text-[10px] text-muted-foreground">
+                Rule catalog, winning patterns & dabber studio
               </p>
             </div>
           </div>

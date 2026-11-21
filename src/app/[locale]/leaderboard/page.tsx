@@ -4,17 +4,13 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { leaderboardApi, LeaderboardPeriod } from "@/features/leaderboard/leaderboard.api";
 import { useRouter } from "@/i18n/navigation";
-import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
+import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
 
 export default function LeaderboardPage() {
   const router = useRouter();
   const [period, setPeriod] = useState<LeaderboardPeriod>("TODAY");
-
-  useTelegramBackButton(() => {
-    router.replace("/");
-  }, true);
 
   const { data, isLoading } = useQuery({
     queryKey: ["leaderboard", "champions", period],
@@ -31,10 +27,11 @@ export default function LeaderboardPage() {
   return (
     <div className="space-y-4 pb-20">
       {/* Header */}
-      <div>
-        <h2 className="text-xl font-black text-foreground">House Champions</h2>
-        <p className="text-xs text-muted-foreground">Top Bingo players and prize winners</p>
-      </div>
+      <SubpageHeader
+        title="House Champions"
+        subtitle="Top Bingo players and prize winners"
+        fallbackHref="/profile"
+      />
 
       {/* Period Chips */}
       <div className="flex rounded-xl border border-border bg-card p-1 text-xs font-bold">

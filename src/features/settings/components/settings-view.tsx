@@ -10,6 +10,7 @@ import {
   Globe,
   HeadphonesIcon,
   History,
+  LayoutGrid,
   Lock,
   LogOut,
   Monitor,
@@ -471,6 +472,18 @@ export function SettingsView() {
           <div className="flex items-center gap-3">
             <Trophy className="h-4 w-4 text-amber-500" />
             <span className="text-xs font-bold text-foreground">{t("leaderboard")}</span>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        </Link>
+
+        <Link
+          href="/cartelas"
+          onClick={() => haptics.selection()}
+          className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-raised/50"
+        >
+          <div className="flex items-center gap-3">
+            <LayoutGrid className="h-4 w-4 text-purple-700 dark:text-amber-400" />
+            <span className="text-xs font-bold text-foreground">{t("cartelas")}</span>
           </div>
           <ChevronRight className="h-4 w-4 text-muted-foreground" />
         </Link>
