@@ -5,11 +5,26 @@ export type TransactionType =
   | "WITHDRAW_REFUND"
   | "GAME_ENTRY"
   | "PRIZE_WIN"
-  | "BONUS"
   | "REFUND"
+  | "ADMIN_ADJUSTMENT"
   | "REGISTRATION_CASHBACK";
 
 export type PaymentProvider = "TELEBIRR" | "CBE" | "AWASH" | "BOA";
+export type WithdrawalProvider = "TELEBIRR" | "CBE";
+
+export const PAYMENT_PROVIDERS: readonly PaymentProvider[] = ["CBE", "TELEBIRR", "AWASH", "BOA"];
+export const WITHDRAWAL_PROVIDERS: readonly WithdrawalProvider[] = ["TELEBIRR", "CBE"];
+
+export const PROVIDER_LABELS: Record<PaymentProvider, string> = {
+  CBE: "CBE",
+  TELEBIRR: "Telebirr",
+  AWASH: "Awash Bank",
+  BOA: "Bank of Abyssinia",
+};
+
+export function isPaymentProvider(value: unknown): value is PaymentProvider {
+  return typeof value === "string" && (PAYMENT_PROVIDERS as readonly string[]).includes(value);
+}
 
 export interface WalletInfo {
   id: string;
@@ -31,12 +46,14 @@ export interface WalletTransaction {
   amount: number;
   balanceBefore?: number;
   balanceAfter?: number;
-  status?: "PENDING" | "COMPLETED" | "REJECTED" | "CANCELLED" | string;
-  provider?: PaymentProvider;
-  referenceNumber?: string;
-  description?: string;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  description?: string | null;
   createdAt: string;
 }
+
+/** Backend `approvalMode` values (serialized lowercase by the API). */
+export type DepositApprovalMode = "automatic" | "manual" | "local" | "local_with_fallback";
 
 export interface DepositProviderConfig {
   key: PaymentProvider;
@@ -47,40 +64,58 @@ export interface DepositProviderConfig {
   settlementAccount: string;
   receiverName: string;
   enabled: boolean;
-  approvalMode: "AUTO" | "MANUAL" | string;
+  approvalMode: DepositApprovalMode;
+  configuredApprovalMode?: DepositApprovalMode | null;
+  isFallbackActive?: boolean;
+  fallbackUntil?: string | null;
   receiptBaseUrl?: string | null;
   guideVideoUrl?: string | null;
 }
 
+export interface TelebirrSettlementAccount {
+  settlementAccount: string;
+  receiverName: string;
+  receiverPhoneLast4: string;
+}
+
+export interface TelebirrDepositConfig {
+  providerName: string;
+  receiptHelpText?: string | null;
+  receiptBaseUrl: string;
+  receiverPhoneLast4: string;
+  receiverName: string;
+  accounts: TelebirrSettlementAccount[];
+}
+
 export interface DepositConfigResponse {
   providers: DepositProviderConfig[];
-  telebirr?: {
-    providerName?: string;
-    receiptHelpText?: string;
-    receiptBaseUrl?: string;
-    receiverPhoneLast4?: string;
-    receiverName?: string;
-    accounts?: Array<{
-      id?: string;
-      name?: string;
-      phoneNumber?: string;
-      accountNumber?: string;
-    }>;
-  };
+  telebirr: TelebirrDepositConfig;
+}
+
+export type ReceiptParseStatus = "parsed" | "unavailable";
+
+/** Telebirr receipt fields scraped from the official receipt page (see telebirr-receipt route). */
+export interface TelebirrClientReceipt {
+  invoiceNumber: string;
+  transactionStatus: string;
+  settledAmount: string;
+  creditedPartyName: string;
+  creditedPartyAccountNo: string;
 }
 
 export interface CreateDepositDto {
   provider: PaymentProvider;
   amount: string;
   transactionRef: string;
-  receiptParseStatus?: "PARSED" | "UNPARSED" | "NOT_APPLICABLE";
+  receiptParseStatus?: ReceiptParseStatus;
+  clientReceipt?: TelebirrClientReceipt;
 }
 
+export type CheckDepositRefCode = "OK" | "UNDER_REVIEW" | "ALREADY_USED";
+
 export interface CheckDepositRefResponse {
-  exists: boolean;
-  alreadySubmitted?: boolean;
-  status?: string;
-  message?: string;
+  code: CheckDepositRefCode;
+  message: string;
 }
 
 export interface PendingDepositVerificationResponse {
@@ -94,36 +129,58 @@ export interface PendingDepositVerificationResponse {
   transactionRef: string;
 }
 
+export type DepositStatus = "PENDING" | "APPROVED" | "REJECTED";
+
 export interface DepositRecord {
   id: string;
+  userId?: string;
   provider: PaymentProvider;
   amount: string;
   verifiedAmount?: string | null;
   transactionRef: string;
-  status: "PENDING" | "APPROVED" | "REJECTED" | string;
+  status: DepositStatus | string;
   rejectionReason?: string | null;
   createdAt: string;
+  verifiedAt?: string | null;
   updatedAt?: string;
 }
 
+export type CreateDepositResult = DepositRecord | PendingDepositVerificationResponse;
+
+export function isPendingDepositVerification(
+  value: unknown,
+): value is PendingDepositVerificationResponse {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    (value as { verificationStatus?: unknown }).verificationStatus === "pending" &&
+    typeof (value as { attemptId?: unknown }).attemptId === "string"
+  );
+}
+
 export interface CreateWithdrawalDto {
-  provider: "TELEBIRR" | "CBE";
+  provider: WithdrawalProvider;
   amount: string;
   receiverPhone?: string;
   receiverAccount?: string;
   password: string;
 }
 
+export type WithdrawalStatus = "PENDING" | "APPROVED" | "PAID" | "REJECTED" | "FAILED" | "REFUNDED";
+
 export interface WithdrawalRecord {
   id: string;
-  provider: "TELEBIRR" | "CBE" | string;
+  userId?: string;
+  provider: WithdrawalProvider | string;
   amount: string;
   receiverPhone?: string | null;
   receiverAccount?: string | null;
-  status: "PENDING" | "APPROVED" | "PAID" | "REJECTED" | string;
-  rejectionReason?: string | null;
+  payoutRef?: string | null;
+  status: WithdrawalStatus | string;
+  adminNote?: string | null;
   createdAt: string;
   updatedAt?: string;
+  paidAt?: string | null;
 }
 
 export interface RegistrationCashbackConfig {

@@ -54,7 +54,7 @@ export default function DepositPage() {
         helpText: "Transfer to our merchant account then paste your SMS or reference ID.",
         requiresAmount: true,
         settlementAccount:
-          depositConfig?.telebirr?.accounts?.[0]?.phoneNumber || "See official Telebirr",
+          depositConfig?.telebirr?.accounts?.[0]?.settlementAccount || "See official Telebirr",
         receiverName: depositConfig?.telebirr?.receiverName || "Friends Bingo",
         enabled: true,
         approvalMode: "AUTO",
@@ -115,7 +115,7 @@ export default function DepositPage() {
       void walletApi
         .checkDepositRef(resolvedProvider, resolvedRef)
         .then((res) => {
-          if (res.exists || res.alreadySubmitted) {
+          if (res.code === "ALREADY_USED" || res.code === "UNDER_REVIEW") {
             setDupWarning(res.message || t("duplicateRefWarning"));
           } else {
             setDupWarning(null);
@@ -223,7 +223,7 @@ export default function DepositPage() {
         amount: resolvedAmount,
         transactionRef: resolvedRef,
         receiptParseStatus:
-          mode === "smart" ? (parsedSms?.transactionId ? "PARSED" : "UNPARSED") : "NOT_APPLICABLE",
+          resolvedProvider === "TELEBIRR" ? "unavailable" : undefined,
       });
 
       if (isPendingVerification(res)) {

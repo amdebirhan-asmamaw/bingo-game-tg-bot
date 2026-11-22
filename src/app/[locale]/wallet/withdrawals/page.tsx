@@ -124,9 +124,9 @@ export default function WithdrawalsHistoryPage() {
                   </div>
                 </div>
 
-                {wd.rejectionReason && (
+                {wd.adminNote && (
                   <p className="rounded-lg bg-rose-500/10 px-2.5 py-1 text-[10px] font-medium text-rose-500">
-                    Reason: {wd.rejectionReason}
+                    Reason: {wd.adminNote}
                   </p>
                 )}
 

@@ -89,8 +89,9 @@ export default function WithdrawPage() {
           : { receiverAccount: trimmedTarget }),
       });
       haptics.notification("success");
-      const okMsg =
-        res?.message || "Withdrawal request submitted! Funds reserved for payout.";
+      const okMsg = res?.id
+        ? "Withdrawal request submitted! Funds reserved for payout."
+        : "Withdrawal request submitted.";
       toast.success(okMsg);
       setPassword("");
       router.push("/wallet/withdrawals");

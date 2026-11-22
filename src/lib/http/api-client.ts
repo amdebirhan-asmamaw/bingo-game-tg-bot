@@ -6,6 +6,8 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 export class ApiError extends Error {
   public readonly status: number;
   public readonly data: unknown;
+  /** Backend machine-readable error code (e.g. `ALREADY_USED`), when provided. */
+  public readonly code: string | null;
   public readonly response: { data: unknown; status: number };
 
   constructor(status: number, message: string, data?: unknown) {
@@ -13,6 +15,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.data = data ?? null;
+    this.code = extractErrorCode(data);
     // Preserve `.response` shape for callers reading `err?.response?.data?.message`
     this.response = { data: this.data, status };
   }
@@ -108,14 +111,33 @@ function createRequestSignal(
   };
 }
 
+/** Backend errors arrive as `{ success: false, error: { message, code } }`; unwrap that envelope. */
+function unwrapErrorRecord(payload: unknown): Record<string, unknown> | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  if (record.error && typeof record.error === "object") {
+    return record.error as Record<string, unknown>;
+  }
+  return record;
+}
+
+function extractErrorCode(payload: unknown): string | null {
+  const record = unwrapErrorRecord(payload);
+  return record && typeof record.code === "string" && record.code ? record.code : null;
+}
+
+export function getApiErrorCode(err: unknown): string | null {
+  return err instanceof ApiError ? err.code : null;
+}
+
 function extractErrorMessage(payload: unknown, status: number): string {
-  if (payload && typeof payload === "object") {
-    const record = payload as Record<string, unknown>;
+  const record = unwrapErrorRecord(payload);
+  if (record) {
     if (typeof record.message === "string" && record.message.trim().length > 0) {
       return record.message;
     }
     if (Array.isArray(record.message) && record.message.length > 0) {
-      return String(record.message[0]);
+      return record.message.map(String).join(", ");
     }
     if (typeof record.error === "string" && record.error.trim().length > 0) {
       return record.error;

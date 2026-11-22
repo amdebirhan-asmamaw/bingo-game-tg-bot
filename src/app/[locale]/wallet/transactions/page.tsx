@@ -158,7 +158,7 @@ export default function TransactionsLedgerPage() {
                       {tx.type.replaceAll("_", " ").toLowerCase()}
                     </p>
                     <p className="truncate text-[10px] text-muted-foreground tabular-nums">
-                      {tx.referenceNumber ? `#${tx.referenceNumber} · ` : ""}
+                      {tx.description ? `${tx.description} · ` : ""}
                       {new Date(tx.createdAt).toLocaleString()}
                     </p>
                   </div>
