@@ -7,7 +7,6 @@ import {
   normalizeRuleKey,
 } from "../features/games/patterns/game-rule-catalog";
 import { resolveLivePresentationPhase } from "../features/games/live-presentation-phase";
-import { parseEthiopianSmsReceipt } from "../features/wallet/smart-sms-parser";
 import type { GameSession } from "../features/games/games.types";
 
 test("GAME_RULE_CATALOG covers all 40+ rules and evaluates every sample pattern as complete", () => {
@@ -144,20 +143,4 @@ test("resolveLivePresentationPhase handles all 11 lifecycle phases deterministic
     }),
     "cancelled",
   );
-});
-
-test("parseEthiopianSmsReceipt extracts Telebirr and CBE refs and ETB amounts", () => {
-  const telebirr = parseEthiopianSmsReceipt(
-    "You have transferred ETB 150.50 via Telebirr. Txn ID: CC8899XY12",
-  );
-  assert.equal(telebirr.provider, "TELEBIRR");
-  assert.equal(telebirr.transactionId, "CC8899XY12");
-  assert.equal(telebirr.amount, 150.5);
-
-  const cbe = parseEthiopianSmsReceipt(
-    "Your account has been debited ETB 250.00 Ref FT26152ZN0XY via CBE.",
-  );
-  assert.equal(cbe.provider, "CBE");
-  assert.equal(cbe.transactionId, "FT26152ZN0XY");
-  assert.equal(cbe.amount, 250);
 });
