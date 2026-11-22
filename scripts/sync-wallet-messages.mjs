@@ -46,6 +46,7 @@ const EXTRAS = {
   withdrawShowPassword: "Show password",
   withdrawHidePassword: "Hide password",
   withdrawSetPassword: "Set password",
+  withdrawCancel: "Cancel",
   txTypeDEPOSIT: "Deposit",
   txTypeWITHDRAW_REQUEST: "Withdraw request",
   txTypeWITHDRAW_PAID: "Withdraw paid",
