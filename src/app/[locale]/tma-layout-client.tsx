@@ -14,6 +14,9 @@ import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notificat
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { WalletRealtimeSync } from "@/features/wallet/wallet.queries";
+import { GamesRealtimeSync } from "@/features/games/games.queries";
+import { NotificationsRealtimeSync } from "@/features/notifications/notifications.queries";
+import { SupportRealtimeSync } from "@/features/support/support.queries";
 
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
   const { isReady, user: tgUser, startParam } = useTma();
@@ -26,6 +29,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  const currentUserId = currentUser?.id ?? null;
   const isInitialBlocked = currentUser?.status === "BLOCKED";
   const isBanned = realtimeBan !== null ? realtimeBan.isBanned : isInitialBlocked;
   const banReason =
@@ -34,7 +38,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsubStatus = socketService.on("user:status_changed", (raw: unknown) => {
       const data = raw as { userId?: string; status?: string; reason?: string };
-      if (currentUser && (!data.userId || data.userId === currentUser.id)) {
+      if (currentUserId && (!data.userId || data.userId === currentUserId)) {
         if (data.status === "BLOCKED" || data.status === "BANNED" || data.status === "SUSPENDED") {
           setRealtimeBan({ isBanned: true, reason: data.reason });
         } else if (data.status === "ACTIVE") {
@@ -60,7 +64,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       unsubBlocked();
       unsubUnblocked();
     };
-  }, [currentUser]);
+  }, [currentUserId]);
 
   // Deep linking: Handle start_param room joins (e.g. join_<sessionId>)
   useEffect(() => {
@@ -119,6 +123,9 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-background pb-20 text-foreground shadow-2xl transition-colors duration-200">
       <WalletRealtimeSync />
+      <GamesRealtimeSync />
+      <NotificationsRealtimeSync />
+      <SupportRealtimeSync />
       <Header />
       <BroadcastTopBanner />
       <main className="flex-1 px-4 py-4">{children}</main>

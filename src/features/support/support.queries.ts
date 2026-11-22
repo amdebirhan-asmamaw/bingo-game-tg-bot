@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
+import { useSocketConnected } from "@/lib/socket/socket-provider";
 import { supportApi } from "./support.api";
 import type { CreateSupportMessageDto } from "./support.types";
 
@@ -14,26 +15,29 @@ export const supportKeys = {
   unreadCount: () => [...supportKeys.all, "unread-count"] as const,
 };
 
-export function useMySupportMessagesQuery(page = 1) {
+/** Mount once in the app shell: refreshes support data on realtime events and reconnects. */
+export function SupportRealtimeSync(): null {
   const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!isAuthenticated) return;
-
     const refreshSupport = () => {
       void queryClient.invalidateQueries({ queryKey: supportKeys.all });
     };
-
-    const unsubReply = socketService.on(SOCKET_EVENTS.SUPPORT_REPLY, refreshSupport);
-    const unsubUpdated = socketService.on(SOCKET_EVENTS.SUPPORT_UPDATED, refreshSupport);
-
-    return () => {
-      unsubReply();
-      unsubUpdated();
-    };
+    const unsubs = [
+      socketService.on(SOCKET_EVENTS.SUPPORT_REPLY, refreshSupport),
+      socketService.on(SOCKET_EVENTS.SUPPORT_UPDATED, refreshSupport),
+      socketService.onReconnect(refreshSupport),
+    ];
+    return () => unsubs.forEach((unsub) => unsub());
   }, [isAuthenticated, queryClient]);
 
+  return null;
+}
+
+export function useMySupportMessagesQuery(page = 1) {
+  const { isAuthenticated } = useAuth();
   return useQuery({
     queryKey: supportKeys.messages(page),
     queryFn: () => supportApi.getMyMessages(page, 20),
@@ -44,31 +48,14 @@ export function useMySupportMessagesQuery(page = 1) {
 
 export function useSupportUnreadCountQuery() {
   const { isAuthenticated } = useAuth();
-  const queryClient = useQueryClient();
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-
-    const handleReply = () => {
-      void queryClient.invalidateQueries({ queryKey: supportKeys.unreadCount() });
-      void queryClient.invalidateQueries({ queryKey: supportKeys.messages(1) });
-    };
-
-    const unsubReply = socketService.on(SOCKET_EVENTS.SUPPORT_REPLY, handleReply);
-    const unsubUpdated = socketService.on(SOCKET_EVENTS.SUPPORT_UPDATED, handleReply);
-
-    return () => {
-      unsubReply();
-      unsubUpdated();
-    };
-  }, [isAuthenticated, queryClient]);
-
+  const isSocketConnected = useSocketConnected();
   return useQuery({
     queryKey: supportKeys.unreadCount(),
     queryFn: () => supportApi.getUnreadReplyCount(),
     enabled: isAuthenticated,
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    // Socket events keep this fresh; poll only while realtime is down.
+    refetchInterval: isSocketConnected ? false : 60_000,
   });
 }
 

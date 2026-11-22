@@ -71,6 +71,10 @@ export function WalletRealtimeSync(): null {
       ),
       socketService.on(SOCKET_EVENTS.DEPOSIT_UPDATED, onDepositUpdated),
       socketService.on(SOCKET_EVENTS.WITHDRAWAL_UPDATED, onWithdrawalUpdated),
+      // Events may have been missed while offline: resync the whole wallet.
+      socketService.onReconnect(() => {
+        void queryClient.invalidateQueries({ queryKey: walletKeys.all });
+      }),
     ];
     return () => unsubs.forEach((unsub) => unsub());
   }, [isEnabled, queryClient]);

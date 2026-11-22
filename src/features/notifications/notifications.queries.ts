@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
+import { useSocketConnected } from "@/lib/socket/socket-provider";
 import { notificationsApi } from "./notifications.api";
 import type { AdminBroadcast, BroadcastsInboxResponse } from "./notifications.types";
 
@@ -13,7 +14,8 @@ export const notificationKeys = {
   broadcasts: () => [...notificationKeys.all, "broadcasts"] as const,
 };
 
-export function useBroadcastsQuery() {
+/** Mount once in the app shell: applies broadcast socket events to the cache. */
+export function NotificationsRealtimeSync(): null {
   const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
 
@@ -106,12 +108,26 @@ export function useBroadcastsQuery() {
     };
   }, [isAuthenticated, queryClient]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    return socketService.onReconnect(() => {
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.broadcasts() });
+    });
+  }, [isAuthenticated, queryClient]);
+
+  return null;
+}
+
+export function useBroadcastsQuery() {
+  const { isAuthenticated } = useAuth();
+  const isSocketConnected = useSocketConnected();
   return useQuery({
     queryKey: notificationKeys.broadcasts(),
     queryFn: () => notificationsApi.getBroadcasts(),
     enabled: isAuthenticated,
     staleTime: 60_000,
-    refetchInterval: 120_000,
+    // Socket events keep this fresh; poll only while realtime is down.
+    refetchInterval: isSocketConnected ? false : 120_000,
   });
 }
 

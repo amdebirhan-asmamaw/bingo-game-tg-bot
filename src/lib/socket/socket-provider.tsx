@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { useSession } from "next-auth/react";
 import { socketService } from "./socket-service";
 
@@ -11,72 +11,59 @@ interface SocketContextType {
   on: (event: string, callback: (data: unknown) => void) => () => void;
 }
 
+// Stable functions: consumers can safely list them as effect dependencies.
+const joinSession = (sessionId: string) => socketService.joinSession(sessionId);
+const leaveSession = (sessionId: string) => socketService.leaveSession(sessionId);
+const on = (event: string, callback: (data: unknown) => void) => socketService.on(event, callback);
+
+const subscribeStatus = (onChange: () => void) => socketService.onStatusChange(() => onChange());
+const getStatus = () => socketService.isConnected();
+const getServerStatus = () => false;
+
+/** Connection status without going through context (avoids re-rendering unrelated consumers). */
+export function useSocketConnected(): boolean {
+  return useSyncExternalStore(subscribeStatus, getStatus, getServerStatus);
+}
+
 const SocketContext = createContext<SocketContextType>({
   isConnected: false,
-  joinSession: () => {},
-  leaveSession: () => {},
-  on: () => () => {},
+  joinSession,
+  leaveSession,
+  on,
 });
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
-  const [isConnected, setIsConnected] = useState(false);
+  const isConnected = useSocketConnected();
   const { data: session, status } = useSession();
   const prevAuthKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     socketService.connect();
-
-    const unsubConnect = socketService.on("connect", () => {
-      setIsConnected(true);
-    });
-    const unsubDisconnect = socketService.on("disconnect", () => {
-      setIsConnected(false);
-    });
-
-    // Reconnect on visibility change if user returns to Telegram
+    // Telegram suspends the webview in the background; reconnect promptly on return.
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        if (!socketService.isConnected()) {
-          socketService.connect();
-        }
-      }
+      if (document.visibilityState === "visible") socketService.connect();
     };
-
     document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      unsubConnect();
-      unsubDisconnect();
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
   }, []);
 
-  // Re-authenticate socket handshake when NextAuth login/logout state changes
+  // Re-authenticate the socket handshake when the login state changes.
   useEffect(() => {
     if (status === "loading") return;
     const authKey =
-      status === "authenticated" && session?.user?.id
-        ? `auth:${session.user.id}`
-        : "guest";
-
+      status === "authenticated" && session?.user?.id ? `auth:${session.user.id}` : "guest";
     if (prevAuthKeyRef.current !== null && prevAuthKeyRef.current !== authKey) {
       socketService.reconnectWithCurrentAuth();
     }
     prevAuthKeyRef.current = authKey;
   }, [status, session?.user?.id]);
 
-  return (
-    <SocketContext.Provider
-      value={{
-        isConnected,
-        joinSession: (sessionId) => socketService.joinSession(sessionId),
-        leaveSession: (sessionId) => socketService.leaveSession(sessionId),
-        on: (event, callback) => socketService.on(event, callback),
-      }}
-    >
-      {children}
-    </SocketContext.Provider>
+  const value = React.useMemo(
+    () => ({ isConnected, joinSession, leaveSession, on }),
+    [isConnected],
   );
+
+  return <SocketContext.Provider value={value}>{children}</SocketContext.Provider>;
 }
 
 export function useSocket() {
