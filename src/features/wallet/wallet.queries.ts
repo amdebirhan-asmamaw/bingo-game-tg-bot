@@ -1,65 +1,85 @@
 "use client";
 
 import { useEffect } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
-import { walletApi } from "./wallet.api";
-import type { CreateDepositDto, CreateWithdrawalDto } from "./wallet.types";
+import { normalizeWallet, walletApi } from "./wallet.api";
+import type { CreateDepositDto, CreateWithdrawalDto, WalletInfo } from "./wallet.types";
 
 export const walletKeys = {
   all: ["wallet"] as const,
   balance: () => [...walletKeys.all, "balance"] as const,
-  transactions: (page = 1) => [...walletKeys.all, "transactions", page] as const,
-  deposits: (page = 1) => [...walletKeys.all, "deposits", page] as const,
-  withdrawals: (page = 1) => [...walletKeys.all, "withdrawals", page] as const,
+  transactionsAll: () => [...walletKeys.all, "transactions"] as const,
+  transactions: (page = 1, pageSize = 25) =>
+    [...walletKeys.transactionsAll(), page, pageSize] as const,
+  depositsAll: () => [...walletKeys.all, "deposits"] as const,
+  deposits: (page = 1, pageSize = 20) => [...walletKeys.depositsAll(), page, pageSize] as const,
+  withdrawalsAll: () => [...walletKeys.all, "withdrawals"] as const,
+  withdrawals: (page = 1, pageSize = 20) =>
+    [...walletKeys.withdrawalsAll(), page, pageSize] as const,
   depositConfig: () => [...walletKeys.all, "deposit-config"] as const,
   cashbackConfig: () => [...walletKeys.all, "cashback-config"] as const,
 };
 
-export function useWalletQuery() {
+function useIsWalletEnabled(): boolean {
   const { data: session, status } = useSession();
-  const isEnabled = status === "authenticated" && Boolean(session?.authenticated);
+  return status === "authenticated" && Boolean(session?.authenticated);
+}
+
+export function invalidateWalletBalance(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: walletKeys.balance() });
+  void queryClient.invalidateQueries({ queryKey: walletKeys.transactionsAll() });
+}
+
+/**
+ * Mount once (app shell). Keeps wallet/deposit/withdrawal caches in sync with
+ * realtime events so individual screens don't each register socket listeners.
+ */
+export function WalletRealtimeSync(): null {
+  const isEnabled = useIsWalletEnabled();
   const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!isEnabled) return;
 
-    const refreshWallet = () => {
-      void queryClient.invalidateQueries({ queryKey: walletKeys.balance() });
-      void queryClient.invalidateQueries({ queryKey: walletKeys.transactions(1) });
+    const onWalletUpdated = (raw: unknown) => {
+      // The event carries the full wallet object: apply it instantly, then reconcile.
+      const payload = Array.isArray(raw) ? raw[0] : raw;
+      if (payload && typeof payload === "object") {
+        const record = payload as Record<string, unknown>;
+        if ("balance" in record) {
+          queryClient.setQueryData<WalletInfo>(walletKeys.balance(), normalizeWallet(record));
+        }
+      }
+      invalidateWalletBalance(queryClient);
+    };
+    const onDepositUpdated = () => {
+      invalidateWalletBalance(queryClient);
+      void queryClient.invalidateQueries({ queryKey: walletKeys.depositsAll() });
+    };
+    const onWithdrawalUpdated = () => {
+      invalidateWalletBalance(queryClient);
+      void queryClient.invalidateQueries({ queryKey: walletKeys.withdrawalsAll() });
     };
 
-    const refreshDeposits = () => {
-      refreshWallet();
-      void queryClient.invalidateQueries({ queryKey: walletKeys.deposits(1) });
-    };
-
-    const refreshWithdrawals = () => {
-      refreshWallet();
-      void queryClient.invalidateQueries({ queryKey: walletKeys.withdrawals(1) });
-    };
-
-    const unsubWallet = socketService.on(SOCKET_EVENTS.WALLET_UPDATED, refreshWallet);
-    const unsubCashback = socketService.on(
-      SOCKET_EVENTS.WALLET_REGISTRATION_CASHBACK,
-      refreshWallet,
-    );
-    const unsubDeposit = socketService.on(SOCKET_EVENTS.DEPOSIT_UPDATED, refreshDeposits);
-    const unsubWithdraw = socketService.on(
-      SOCKET_EVENTS.WITHDRAWAL_UPDATED,
-      refreshWithdrawals,
-    );
-
-    return () => {
-      unsubWallet();
-      unsubCashback();
-      unsubDeposit();
-      unsubWithdraw();
-    };
+    const unsubs = [
+      socketService.on(SOCKET_EVENTS.WALLET_UPDATED, onWalletUpdated),
+      socketService.on(SOCKET_EVENTS.WALLET_REGISTRATION_CASHBACK, () =>
+        invalidateWalletBalance(queryClient),
+      ),
+      socketService.on(SOCKET_EVENTS.DEPOSIT_UPDATED, onDepositUpdated),
+      socketService.on(SOCKET_EVENTS.WITHDRAWAL_UPDATED, onWithdrawalUpdated),
+    ];
+    return () => unsubs.forEach((unsub) => unsub());
   }, [isEnabled, queryClient]);
 
+  return null;
+}
+
+export function useWalletQuery() {
+  const isEnabled = useIsWalletEnabled();
   return useQuery({
     queryKey: walletKeys.balance(),
     queryFn: () => walletApi.getWallet(),
@@ -69,11 +89,9 @@ export function useWalletQuery() {
 }
 
 export function useTransactionsQuery(page = 1, pageSize = 25) {
-  const { data: session, status } = useSession();
-  const isEnabled = status === "authenticated" && Boolean(session?.authenticated);
-
+  const isEnabled = useIsWalletEnabled();
   return useQuery({
-    queryKey: walletKeys.transactions(page),
+    queryKey: walletKeys.transactions(page, pageSize),
     queryFn: () => walletApi.getTransactions(page, pageSize),
     enabled: isEnabled,
     staleTime: 10_000,
@@ -81,11 +99,9 @@ export function useTransactionsQuery(page = 1, pageSize = 25) {
 }
 
 export function useMyDepositsQuery(page = 1, pageSize = 20) {
-  const { data: session, status } = useSession();
-  const isEnabled = status === "authenticated" && Boolean(session?.authenticated);
-
+  const isEnabled = useIsWalletEnabled();
   return useQuery({
-    queryKey: walletKeys.deposits(page),
+    queryKey: walletKeys.deposits(page, pageSize),
     queryFn: () => walletApi.getMyDeposits(page, pageSize),
     enabled: isEnabled,
     staleTime: 10_000,
@@ -93,11 +109,9 @@ export function useMyDepositsQuery(page = 1, pageSize = 20) {
 }
 
 export function useMyWithdrawalsQuery(page = 1, pageSize = 20) {
-  const { data: session, status } = useSession();
-  const isEnabled = status === "authenticated" && Boolean(session?.authenticated);
-
+  const isEnabled = useIsWalletEnabled();
   return useQuery({
-    queryKey: walletKeys.withdrawals(page),
+    queryKey: walletKeys.withdrawals(page, pageSize),
     queryFn: () => walletApi.getMyWithdrawals(page, pageSize),
     enabled: isEnabled,
     staleTime: 10_000,
@@ -105,43 +119,43 @@ export function useMyWithdrawalsQuery(page = 1, pageSize = 20) {
 }
 
 export function useDepositConfigQuery() {
+  const isEnabled = useIsWalletEnabled();
   return useQuery({
     queryKey: walletKeys.depositConfig(),
     queryFn: () => walletApi.getDepositConfig(),
+    enabled: isEnabled,
     staleTime: 1000 * 60 * 10,
   });
 }
 
 export function useCashbackConfigQuery() {
+  const isEnabled = useIsWalletEnabled();
   return useQuery({
     queryKey: walletKeys.cashbackConfig(),
     queryFn: () => walletApi.getRegistrationCashbackConfig(),
+    enabled: isEnabled,
     staleTime: 1000 * 60 * 5,
   });
 }
 
 export function useCreateDepositMutation() {
   const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (payload: CreateDepositDto) => walletApi.createDeposit(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: walletKeys.balance() });
-      void queryClient.invalidateQueries({ queryKey: walletKeys.transactions(1) });
-      void queryClient.invalidateQueries({ queryKey: walletKeys.deposits(1) });
+      invalidateWalletBalance(queryClient);
+      void queryClient.invalidateQueries({ queryKey: walletKeys.depositsAll() });
     },
   });
 }
 
 export function useCreateWithdrawalMutation() {
   const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: (payload: CreateWithdrawalDto) => walletApi.createWithdrawal(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: walletKeys.balance() });
-      void queryClient.invalidateQueries({ queryKey: walletKeys.transactions(1) });
-      void queryClient.invalidateQueries({ queryKey: walletKeys.withdrawals(1) });
+      invalidateWalletBalance(queryClient);
+      void queryClient.invalidateQueries({ queryKey: walletKeys.withdrawalsAll() });
     },
   });
 }

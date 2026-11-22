@@ -13,6 +13,7 @@ import { AccountBanOverlay } from "@/features/security/components/account-ban-ov
 import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notifications";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
+import { WalletRealtimeSync } from "@/features/wallet/wallet.queries";
 
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
   const { isReady, user: tgUser, startParam } = useTma();
@@ -117,6 +118,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-background pb-20 text-foreground shadow-2xl transition-colors duration-200">
+      <WalletRealtimeSync />
       <Header />
       <BroadcastTopBanner />
       <main className="flex-1 px-4 py-4">{children}</main>
