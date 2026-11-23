@@ -1,48 +1,47 @@
-# Company Business Suite design system
+# Friends Bingo mini app design system
 
-This document is the visual contract for the entire frontend. It applies to
-routes, feature components, shared components, shadcn primitives, empty and
-error states, charts, emails rendered by this app, and future modules. The
-repository `AGENTS.md` contains the mandatory enforcement rules.
+This document is the visual contract for the Telegram mini app. It applies to
+routes, feature components, shared components, shadcn primitives, and empty,
+error and status states. The repository `AGENTS.md` contains the mandatory
+enforcement rules. It mirrors the Flutter app's warm casino palette
+(`friends-bingo-mobile/lib/src/core/theme/app_branding.dart`).
 
 ## Brand foundation
 
-The product should feel calm, dependable, precise, and suitable for daily
-business operations. Consistency has priority over decorative novelty.
+The product should feel warm, lively and trustworthy: a real-money game table,
+not a dashboard. Game state must always be readable at a glance.
 
 | Foundation | Approved choice | Source of truth |
 | --- | --- | --- |
-| Primary brand | Company Blue `#1A56DB` | `--brand-600` |
-| UI and headings | Geist Sans | `--font-geist-sans` |
-| Code and technical values | Geist Mono | `--font-geist-mono` |
-| Base radius | `0.625rem` | `--radius` |
+| Page background | Warm parchment `#E8E2D8` | `--background` |
+| Ink / headings | Deep purple `#2B0A57` | `--foreground` |
+| Primary action | Royal purple `#4C1D95` | `--primary` |
+| Prize / highlight | Gold `#D4A937` / `#F5C542` | `--gold`, `--gold-accent` |
+| Raised / muted surfaces | `#F7F3EC` / `#DDD6CA` | `--surface-raised`, `--surface-muted` |
+| UI and headings | Geist Sans + Noto Sans Ethiopic | `--font-sans` |
+| Base radius | `0.75rem` | `--radius` |
 | Icons | Lucide React | Existing icon dependency |
 
-Raw brand values and theme mappings live only in `src/app/globals.css`.
-Components consume named utilities; they do not redefine these foundations.
+Raw values and theme mappings live only in `src/app/globals.css` (light and
+dark). Components consume named utilities (`bg-card`, `bg-surface-raised`,
+`text-muted-foreground`, …); they do not redefine these foundations.
 
-## Approved brand scale
+## Game surfaces
 
-Company Blue is the only chromatic brand family. The scale is available for
-controlled illustration, data visualization, and deliberate brand accents.
+Game UI is built from a small set of shared pieces. Reuse them instead of
+re-styling balls, cards or banners locally.
 
-| Token | Value | Typical use |
+| Piece | Where | Rule |
 | --- | --- | --- |
-| `brand-50` | `#EFF6FF` | Subtle selected or informational surface |
-| `brand-100` | `#DBEAFE` | Soft emphasis surface |
-| `brand-200` | `#BFDBFE` | Stronger subtle border |
-| `brand-300` | `#93C5FD` | Dark-mode secondary accent |
-| `brand-400` | `#60A5FA` | Dark-mode primary action |
-| `brand-500` | `#3B82F6` | Focus ring and chart accent |
-| `brand-600` | `#1A56DB` | Light-mode primary action and identity |
-| `brand-700` | `#1E429F` | Hover or emphasized brand text |
-| `brand-800` | `#1E3A8A` | Strong brand text |
-| `brand-900` | `#172554` | Deep illustration tone |
-| `brand-950` | `#0B1120` | Dark brand surface and foreground pairing |
+| B-I-N-G-O column colours | `src/lib/theme/bingo-colors.ts` | The only column palette: B `#2196F3`, I `#E53935`, N `#43A047`, G `#8E24AA`, O `#FB8C00`. Balls, the caller board and card header pills all use it, so a ball always matches its column. |
+| Called ball | `features/games/components/ui/bingo-ball.tsx` | Column-coloured sphere, letter over number; the latest ball gets the gold halo. |
+| Cartela card | `features/cartelas/components/cartela-card.tsx` | Pure presentation. Cell priority: FREE (green) → completed pattern (gold) → one-away (rose pulse) → latest ball (gold) → marked (player's dabber colour) → called but unmarked (gold ring) → plain. Winner = gold border + WINNER pill; blocked = rose border + BLOCKED pill + reason. |
+| BINGO claim pill | `features/claims/components/bingo-claim-pill.tsx` | One per card header. Glows only when the active rule is complete; shows a spinner while checking. Only a server `VALID` is ever celebrated. |
+| Phase banner | `features/games/components/ui/phase-banner.tsx` | Every non-interactive phase (preparing, first ball, checking, finished, cancelled, spectating). Tones: `info` (purple), `warn` (amber), `danger` (rose). |
+| Dabber colour | `src/lib/theme/use-selected-dabber.ts` | One shared store; never add per-card `storage` listeners. |
 
-Product components should use `primary`, `accent`, `ring`, or another semantic
-token before using `brand-*`. Direct brand scale use is reserved for places
-where the color represents the company identity rather than UI state.
+Countdowns use the server clock (`useServerNow`, `useSecondsUntil`) and
+`tabular-nums`. Never announce a ticking countdown with `aria-live="polite"`.
 
 ## Semantic color contract
 
