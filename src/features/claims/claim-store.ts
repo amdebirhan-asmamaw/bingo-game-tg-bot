@@ -202,6 +202,18 @@ export class ClaimStore {
     }
   }
 
+  /** New chain round: every card may claim again; forget per-round outcomes. */
+  resetRound(): void {
+    if (this.disposed) return;
+    this.timers.forEach((t) => clearTimeout(t));
+    this.timers.clear();
+    [...this.states.keys()].forEach((id) => this.unpersist(id));
+    this.states.clear();
+    this.sources.clear();
+    this.snapshot = new Map();
+    this.listeners.forEach((cb) => cb());
+  }
+
   dispose(): void {
     this.disposed = true;
     this.timers.forEach((t) => clearTimeout(t));

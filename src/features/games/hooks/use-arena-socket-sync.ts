@@ -241,6 +241,7 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
         lastAnnouncedOrder = 0;
+        claims.resetRound();
         dispatch({ type: "RESET_ROUND" });
         latestRef.current.onRoundReset();
         patchSession(queryClient, sessionId, (prev) => ({

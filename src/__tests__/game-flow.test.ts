@@ -342,6 +342,18 @@ test("claim: a definitive 4xx is a retryable failure; socket results match by at
   store2.dispose();
 });
 
+test("claim: a new chain round lets settled cards claim again", async () => {
+  const store = new ClaimStore("sess", { submit: async () => outcome("VALID"), status: async () => outcome("VALID") }, memoryStorage());
+  store.claim("gc1");
+  await flush();
+  assert.equal(store.get("gc1").phase, "valid");
+  assert.equal(store.claim("gc1"), false);
+  store.resetRound();
+  assert.equal(store.get("gc1").phase, "idle");
+  assert.equal(store.claim("gc1"), true);
+  store.dispose();
+});
+
 test("claim: persisted attempts resume after reload", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
