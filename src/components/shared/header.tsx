@@ -4,7 +4,7 @@ import React from "react";
 import Image from "next/image";
 import { Bell, Headphones, KeyRound } from "lucide-react";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { useAuth } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
 import { useBroadcastsQuery } from "@/features/notifications";
 import { useSupportUnreadCountQuery } from "@/features/support";
 import { useSocket } from "@/lib/socket/socket-provider";

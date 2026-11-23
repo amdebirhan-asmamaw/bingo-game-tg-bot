@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, Ticket, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
 import { historyApi, type AttendedGameEntry } from "@/features/history/history.api";
 import { GameHistoryDetailModal } from "@/features/history/components/game-history-detail-modal";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";

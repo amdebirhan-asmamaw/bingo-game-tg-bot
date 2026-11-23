@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { Bell, CheckCircle2, Radio, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { useAuth } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
 import {
   type GamePushMode,
   type LocalNotificationPreferences,

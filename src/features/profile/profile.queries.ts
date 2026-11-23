@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useAuth, authKeys } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
+import { authKeys } from "@/features/auth/auth.queries";
 import { profileApi } from "./profile.api";
 
 export const profileKeys = {

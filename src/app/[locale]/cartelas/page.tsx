@@ -5,7 +5,7 @@ import { BookOpen, Palette, Search, Sparkles, Ticket } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Link } from "@/i18n/navigation";
-import { useAuth } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
 import { useCurrentOperations } from "@/features/games";
 import {
   GAME_RULE_CATALOG,

@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { CheckCircle2, Clock, Eye, EyeOff, Loader2, Lock, ShieldCheck, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { useAuth } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";

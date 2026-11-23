@@ -25,11 +25,14 @@ export const DEFAULT_SOUND_PREFERENCES: SoundPreferences = {
   voiceAnnouncerEnabled: false,
 };
 
-export function getSoundPreferences(): SoundPreferences {
-  if (typeof window === "undefined") {
-    return DEFAULT_SOUND_PREFERENCES;
-  }
+/**
+ * In-memory cache: haptics and sounds read preferences on every tap / ball, so
+ * avoid re-parsing localStorage each time. Refreshed on save and cross-tab edits.
+ */
+let cached: SoundPreferences | null = null;
+let storageListenerAttached = false;
 
+function readSoundPreferences(): SoundPreferences {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const legacyMuted = localStorage.getItem(LEGACY_MUTE_KEY);
@@ -42,6 +45,22 @@ export function getSoundPreferences(): SoundPreferences {
   } catch {
     return DEFAULT_SOUND_PREFERENCES;
   }
+}
+
+export function getSoundPreferences(): SoundPreferences {
+  if (typeof window === "undefined") {
+    return DEFAULT_SOUND_PREFERENCES;
+  }
+  if (!storageListenerAttached) {
+    storageListenerAttached = true;
+    window.addEventListener("storage", (event) => {
+      if (event.key === STORAGE_KEY || event.key === LEGACY_MUTE_KEY || event.key === null) {
+        cached = null;
+      }
+    });
+  }
+  if (!cached) cached = readSoundPreferences();
+  return cached;
 }
 
 export function saveSoundPreferences(
@@ -61,5 +80,6 @@ export function saveSoundPreferences(
     }
   }
 
+  cached = next;
   return next;
 }

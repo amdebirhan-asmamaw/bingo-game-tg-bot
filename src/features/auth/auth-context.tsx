@@ -2,6 +2,7 @@
 
 import React, {
   createContext,
+  useMemo,
   useContext,
   useState,
   useRef,
@@ -221,20 +222,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return refetchUser();
   }, [updateSession, refetchUser]);
 
-  const value: AuthContextValue = {
-    user: activeUser,
-    isLoading,
-    isAuthenticated,
-    isTelegramUser: Boolean(activeUser?.telegramId || isTma),
-    authModalOpen,
-    authModalMode,
-    pendingPhoneTicket,
-    openAuthModal,
-    closeAuthModal,
-    requireAuth,
-    logout,
-    refetchUser: handleRefetchUser,
-  };
+  const value: AuthContextValue = useMemo(
+    () => ({
+      user: activeUser,
+      isLoading,
+      isAuthenticated,
+      isTelegramUser: Boolean(activeUser?.telegramId || isTma),
+      authModalOpen,
+      authModalMode,
+      pendingPhoneTicket,
+      openAuthModal,
+      closeAuthModal,
+      requireAuth,
+      logout,
+      refetchUser: handleRefetchUser,
+    }),
+    [
+      activeUser,
+      isLoading,
+      isAuthenticated,
+      isTma,
+      authModalOpen,
+      authModalMode,
+      pendingPhoneTicket,
+      openAuthModal,
+      closeAuthModal,
+      requireAuth,
+      logout,
+      handleRefetchUser,
+    ],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

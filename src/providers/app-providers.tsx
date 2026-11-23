@@ -16,8 +16,9 @@ interface AppProvidersProps {
 export function AppProviders({ children }: AppProvidersProps) {
   const queryClient = getQueryClient();
 
+  // The BFF refreshes tokens on 401; refetching the session on every focus is wasted work.
   return (
-    <SessionProvider refetchOnWindowFocus>
+    <SessionProvider refetchOnWindowFocus={false}>
       <QueryClientProvider client={queryClient}>
         <TmaProvider>
           <ThemeProvider>

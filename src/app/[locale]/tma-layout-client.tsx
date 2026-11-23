@@ -5,7 +5,8 @@ import Image from "next/image";
 import { Header } from "@/components/shared/header";
 import { BottomNav } from "@/components/shared/bottom-nav";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { AuthProvider, useAuth, AuthModal } from "@/features/auth";
+import dynamic from "next/dynamic";
+import { AuthProvider, useAuth } from "@/features/auth/auth-context";
 import { useLocale } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
@@ -18,9 +19,15 @@ import { GamesRealtimeSync } from "@/features/games/games.queries";
 import { NotificationsRealtimeSync } from "@/features/notifications/notifications.queries";
 import { SupportRealtimeSync } from "@/features/support/support.queries";
 
+// Login / register / phone-link views (and the phone-number input) load only when opened.
+const AuthModal = dynamic(
+  () => import("@/features/auth/components/auth-modal").then((m) => m.AuthModal),
+  { ssr: false },
+);
+
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
   const { isReady, user: tgUser, startParam } = useTma();
-  const { user: currentUser, isLoading: isAuthLoading } = useAuth();
+  const { user: currentUser, isLoading: isAuthLoading, authModalOpen } = useAuth();
   const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(
     null,
   );
@@ -138,7 +145,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       <AccountBanOverlay isBanned={isBanned} reason={banReason} />
 
       {/* Unified Authentication & Phone Link Modal */}
-      <AuthModal />
+      {authModalOpen ? <AuthModal /> : null}
     </div>
   );
 }

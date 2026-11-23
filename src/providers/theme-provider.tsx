@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useMemo } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState, useMemo } from "react";
 import { getTelegramWebApp } from "@/lib/telegram/telegram-sdk";
 
 export type ThemeMode = "dark" | "light" | "system";
@@ -21,6 +21,10 @@ const ThemeContext = createContext<ThemeContextValue>({
 });
 
 const THEME_STORAGE_KEY = "fb_theme_mode";
+
+/** Telegram chrome colors matching `--background` in globals.css. */
+const TELEGRAM_CHROME: Record<ResolvedTheme, string> = { dark: "#0D0A14", light: "#E8E2D8" };
+
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>("system");
@@ -69,23 +73,36 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       root.classList.remove("dark");
       root.style.colorScheme = "light";
     }
+    // Keep Telegram's header/background in step with the app theme.
+    const webApp = getTelegramWebApp();
+    try {
+      webApp?.setHeaderColor?.(TELEGRAM_CHROME[resolvedTheme]);
+      webApp?.setBackgroundColor?.(TELEGRAM_CHROME[resolvedTheme]);
+    } catch {
+      // Older Telegram clients
+    }
   }, [resolvedTheme, mounted]);
 
-  const setTheme = (mode: ThemeMode) => {
+  const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, mode);
     } catch {
       // Ignore storage errors
     }
-  };
+  }, []);
 
-  const toggleTheme = () => {
+  const toggleTheme = useCallback(() => {
     setTheme(resolvedTheme === "dark" ? "light" : "dark");
-  };
+  }, [resolvedTheme, setTheme]);
+
+  const value = useMemo(
+    () => ({ theme, resolvedTheme, setTheme, toggleTheme }),
+    [theme, resolvedTheme, setTheme, toggleTheme],
+  );
 
   return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme, toggleTheme }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

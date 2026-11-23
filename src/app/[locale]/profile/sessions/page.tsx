@@ -4,12 +4,8 @@ import React from "react";
 import { LogOut, ShieldAlert, Smartphone, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import {
-  useAuth,
-  useLogoutOtherSessionsMutation,
-  useRevokeSessionMutation,
-  useSessionsQuery,
-} from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
+import { useLogoutOtherSessionsMutation, useRevokeSessionMutation, useSessionsQuery } from "@/features/auth/auth.queries";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
 

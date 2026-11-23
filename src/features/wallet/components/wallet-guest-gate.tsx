@@ -2,7 +2,7 @@
 
 import { Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
 import { haptics } from "@/lib/telegram/haptics";
 
 export function WalletGuestGate() {

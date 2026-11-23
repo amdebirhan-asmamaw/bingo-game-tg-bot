@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { getTelegramWebApp, TelegramUser } from "./telegram-sdk";
 
 interface TmaContextType {
@@ -25,6 +25,19 @@ const TmaContext = createContext<TmaContextType>({
   openTelegramLink: () => {},
 });
 
+function closeApp() {
+  getTelegramWebApp()?.close();
+}
+
+function openTelegramLink(url: string) {
+  const webApp = getTelegramWebApp();
+  if (webApp?.openTelegramLink) {
+    webApp.openTelegramLink(url);
+  } else {
+    window.open(url, "_blank");
+  }
+}
+
 export function TmaProvider({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [isTma, setIsTma] = useState(false);
@@ -42,13 +55,7 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
         webApp.ready();
         webApp.expand();
 
-        // Style the Telegram top bar to match the game aesthetic
-        if (webApp.setHeaderColor) {
-          webApp.setHeaderColor("#0F172A"); // Slate 900
-        }
-        if (webApp.setBackgroundColor) {
-          webApp.setBackgroundColor("#090D16");
-        }
+        // Header/background colors follow the app theme (see ThemeProvider).
 
         const tgUser = (webApp.initDataUnsafe?.user as TelegramUser) || null;
         const tgStartParam =
@@ -59,8 +66,8 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
         setStartParam(tgStartParam);
         setIsTma(true);
         setIsMock(false);
-      } catch (err) {
-        console.warn("[TMA] Error initializing Telegram WebApp:", err);
+      } catch {
+        // Telegram WebApp unavailable or partially initialized; continue as browser.
       }
     } else {
       // Check for dev mock mode in non-production or via URL parameter
@@ -89,32 +96,22 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
     setIsReady(true);
   }, []);
 
-  const closeApp = () => {
-    getTelegramWebApp()?.close();
-  };
-
-  const openTelegramLink = (url: string) => {
-    const webApp = getTelegramWebApp();
-    if (webApp?.openTelegramLink) {
-      webApp.openTelegramLink(url);
-    } else {
-      window.open(url, "_blank");
-    }
-  };
+  const value = useMemo(
+    () => ({
+      isReady,
+      isTma,
+      isMock,
+      user,
+      initData,
+      startParam,
+      closeApp,
+      openTelegramLink,
+    }),
+    [isReady, isTma, isMock, user, initData, startParam],
+  );
 
   return (
-    <TmaContext.Provider
-      value={{
-        isReady,
-        isTma,
-        isMock,
-        user,
-        initData,
-        startParam,
-        closeApp,
-        openTelegramLink,
-      }}
-    >
+    <TmaContext.Provider value={value}>
       {children}
     </TmaContext.Provider>
   );

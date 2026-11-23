@@ -31,13 +31,15 @@ class SoundEffectsManager {
   }
 
   private attachUnlockListener() {
+    const events = ["click", "touchstart", "pointerdown"] as const;
     const unlock = () => {
       this.unlockAudio();
+      // One user gesture is enough; stop listening once the context is running.
+      if (this.isUnlocked) {
+        events.forEach((name) => window.removeEventListener(name, unlock));
+      }
     };
-
-    window.addEventListener("click", unlock, { passive: true });
-    window.addEventListener("touchstart", unlock, { passive: true });
-    window.addEventListener("pointerdown", unlock, { passive: true });
+    events.forEach((name) => window.addEventListener(name, unlock, { passive: true }));
   }
 
   public unlockAudio() {
@@ -135,7 +137,7 @@ class SoundEffectsManager {
           soundName === "game_start" ||
           soundName === "winner_window"
         ) {
-          const audio = new Audio(`/sounds/${soundName}.wav`);
+          const audio = new Audio(`/sounds/${soundName}.mp3`);
           audio.play().catch(() => {});
         }
         return;
@@ -156,7 +158,7 @@ class SoundEffectsManager {
 
       if (!this.soundBuffers.has(soundName)) {
         try {
-          const response = await fetch(`/sounds/${soundName}.wav`);
+          const response = await fetch(`/sounds/${soundName}.mp3`);
           if (!response.ok) throw new Error("Sound fetch failed");
           const arrayBuffer = await response.arrayBuffer();
           const decodedBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);

@@ -1,6 +1,3 @@
-import { z } from "zod";
-import { isValidPhoneNumber } from "react-phone-number-input";
-
 export const INVALID_PHONE_MESSAGE =
   "Enter a valid Ethiopian phone number (e.g., 0912345678 or 0712345678)";
 
@@ -67,23 +64,6 @@ export function maskEthiopianPhone(phone: string): string {
   return `${local.slice(0, 4)}${"*".repeat(local.length - 4)}`;
 }
 
-/**
- * Validates international or Ethiopian phone numbers with zod.
- */
-export const phoneSchema = z
-  .string()
-  .min(1, "Phone number is required")
-  .refine((val) => {
-    if (!val) return false;
-    if (isValidEthiopianPhone(val)) return true;
-    try {
-      return isValidPhoneNumber(val);
-    } catch {
-      return false;
-    }
-  }, INVALID_PHONE_MESSAGE);
-
-export const ethiopianPhoneSchema = phoneSchema;
 export function toNationalEthiopianPhone(phone: unknown): string {
   if (typeof phone !== "string") return "";
   return toLocalEthiopianPhone(phone);

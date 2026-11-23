@@ -26,7 +26,8 @@ import {
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth, SecurityPasswordModal } from "@/features/auth";
+import { useAuth } from "@/features/auth/auth-context";
+import { SecurityPasswordModal } from "@/features/auth/components/security-password-modal";
 import { useWalletQuery } from "@/features/wallet";
 import {
   useFeatureSettingsQuery,

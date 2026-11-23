@@ -1,5 +1,5 @@
 import { apiClient } from "@/lib/http/api-client";
-import type { User } from "@/features/auth";
+import type { User } from "@/features/auth/auth.types";
 
 export const profileApi = {
   async getProfile(): Promise<User> {
