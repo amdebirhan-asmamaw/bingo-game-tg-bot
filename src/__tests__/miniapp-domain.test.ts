@@ -60,6 +60,7 @@ test("normalizeRuleKey & localized rule names resolve across 4 locales", () => {
 test("resolveLivePresentationPhase handles all 11 lifecycle phases deterministically", () => {
   const baseGame: GameSession = {
     id: "sess-1",
+    slotId: "slot-1",
     status: "READY",
     entryFee: 20,
     prizePool: 500,

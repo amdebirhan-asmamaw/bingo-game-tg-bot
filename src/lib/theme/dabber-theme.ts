@@ -54,11 +54,36 @@ const DABBER_STORAGE_KEY = "fb_selected_dabber";
 
 export const getSelectedDabber = (): DabberOption => {
   if (typeof window === "undefined") return DABBER_OPTIONS[0];
-  const saved = localStorage.getItem(DABBER_STORAGE_KEY);
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(DABBER_STORAGE_KEY);
+  } catch {
+    saved = null;
+  }
   return DABBER_OPTIONS.find((opt) => opt.id === saved) || DABBER_OPTIONS[0];
 };
 
+const dabberListeners = new Set<() => void>();
+
 export const setSelectedDabber = (id: string): void => {
   if (typeof window === "undefined") return;
-  localStorage.setItem(DABBER_STORAGE_KEY, id);
+  try {
+    localStorage.setItem(DABBER_STORAGE_KEY, id);
+  } catch {
+    // storage blocked: the choice still applies for this page view
+  }
+  dabberListeners.forEach((cb) => cb());
 };
+
+/** Subscribe to dabber changes from this tab and from other tabs. */
+export function subscribeDabber(onChange: () => void): () => void {
+  dabberListeners.add(onChange);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === DABBER_STORAGE_KEY) onChange();
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  return () => {
+    dabberListeners.delete(onChange);
+    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+  };
+}

@@ -108,11 +108,23 @@ export function useArenaMarks<C extends MarkableCartela>(
     [cartelas, marks, rule],
   );
 
+  // Comma-joined called numbers present on each card: memoised cards re-render only
+  // when one of their own numbers is called.
+  const calledOnCardKeys = useMemo(() => {
+    const map = new Map<string, string>();
+    cellsById.forEach((cells, id) => {
+      let key = "";
+      for (const n of cells) if (n !== null && calledNumbers.has(n)) key += key ? `,${n}` : `${n}`;
+      map.set(id, key);
+    });
+    return map;
+  }, [cellsById, calledNumbers]);
+
   const toggleMark = useCallback(
     (cartelaId: string, cellIndex: number) => dispatch({ type: "toggle", cartelaId, cellIndex }),
     [],
   );
   const resetMarks = useCallback(() => dispatch({ type: "reset" }), []);
 
-  return { evaluations, cellsById, toggleMark, resetMarks };
+  return { evaluations, cellsById, calledOnCardKeys, toggleMark, resetMarks };
 }

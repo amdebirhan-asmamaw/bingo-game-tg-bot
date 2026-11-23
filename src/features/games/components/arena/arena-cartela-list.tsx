@@ -1,10 +1,17 @@
 "use client";
 
 import { memo, useCallback, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { CartelaCard } from "@/features/cartelas/components/cartela-card";
+import type { Cartela } from "@/features/cartelas/cartelas.types";
+import { BingoClaimPill } from "@/features/claims/components/bingo-claim-pill";
+import { IDLE_CLAIM, type ClaimSnapshot } from "@/features/claims/claim-store";
+import type { CardClaimState } from "@/features/claims/claims.types";
 import { haptics } from "@/lib/telegram/haptics";
 import { soundEffects } from "@/lib/audio/sound-effects";
+import { cn } from "@/lib/utils";
 import type { CartelaPatternEvaluation } from "../../cartela-pattern-evaluator";
+import { BlockReasonNote } from "./block-reason-note";
 
 type SortMode = "smart" | "lines" | "manual";
 const SORT_MODES: readonly SortMode[] = ["smart", "lines", "manual"];
@@ -20,65 +27,111 @@ function readSortMode(): SortMode {
 }
 
 export interface ArenaCartelaEntry {
-  cartela: { id: string; cartelaNumber: number; matrix: number[][] };
+  cartela: Cartela;
   marks: readonly number[];
   evalResult: CartelaPatternEvaluation;
 }
 
 interface ArenaCartelaItemProps {
-  cartelaId: string;
-  cartelaNumber: number;
-  matrix: number[][];
+  cartela: Cartela;
   marks: readonly number[];
-  /** Comma-joined called numbers present on this card: changes only when one of its numbers is called. */
+  evalResult: CartelaPatternEvaluation;
   calledOnCardKey: string;
-  isOneAway: boolean;
+  /** The latest ball, only when it is on this card (so other cards don't re-render). */
+  lastCalledOnCard: number | null;
+  claim: CardClaimState;
+  claimsOpen: boolean;
   onToggleMark: (cartelaId: string, cellIndex: number) => void;
+  onClaim: (gameCartelaId: string) => void;
 }
 
 const ArenaCartelaItem = memo(function ArenaCartelaItem({
-  cartelaId,
-  cartelaNumber,
-  matrix,
+  cartela,
   marks,
+  evalResult,
   calledOnCardKey,
-  isOneAway,
+  lastCalledOnCard,
+  claim,
+  claimsOpen,
   onToggleMark,
+  onClaim,
 }: ArenaCartelaItemProps) {
   const markedIndices = useMemo(() => new Set(marks), [marks]);
   const calledOnCard = useMemo(
     () => new Set(calledOnCardKey ? calledOnCardKey.split(",").map(Number) : []),
     [calledOnCardKey],
   );
-  const handleToggle = useCallback(
-    (cellIndex: number) => onToggleMark(cartelaId, cellIndex),
-    [cartelaId, onToggleMark],
+  const patternCells = useMemo(
+    () => new Set(evalResult.isClaimReady ? evalResult.completedPatternCells : []),
+    [evalResult],
   );
+  const oneAwayCells = useMemo(
+    () => new Set(evalResult.isOneAway ? evalResult.oneAwayCellIndices : []),
+    [evalResult],
+  );
+  const handleToggle = useCallback((cellIndex: number) => onToggleMark(cartela.id, cellIndex), [cartela.id, onToggleMark]);
+  const handleClaim = useCallback(() => onClaim(cartela.id), [cartela.id, onClaim]);
+
+  // Claim outcome wins over the (possibly stale) card status from the last fetch.
+  const status =
+    claim.phase === "valid" ? "WINNER" : claim.phase === "invalid" ? "BLOCKED" : cartela.status;
+  const cardClaimable = status === "REGISTERED";
+
   return (
-    <div className="flex w-full justify-center">
-      <CartelaCard
-        cartelaNumber={cartelaNumber}
-        matrix={matrix}
-        markedIndices={markedIndices}
-        calledNumbersSet={calledOnCard}
-        onToggleMark={handleToggle}
-        isOneAway={isOneAway}
-      />
-    </div>
+    <CartelaCard
+      cartelaNumber={cartela.cartelaNumber}
+      matrix={cartela.matrix}
+      markedIndices={markedIndices}
+      calledNumbersSet={calledOnCard}
+      onToggleMark={handleToggle}
+      patternCells={patternCells}
+      oneAwayCells={oneAwayCells}
+      isReady={evalResult.isClaimReady}
+      isOneAway={evalResult.isOneAway}
+      status={status}
+      lastCalledNumber={lastCalledOnCard}
+      headerAction={
+        cardClaimable ? (
+          <BingoClaimPill
+            phase={claim.phase}
+            isReady={evalResult.isClaimReady}
+            canClaim={claimsOpen}
+            onClaim={handleClaim}
+          />
+        ) : null
+      }
+      footer={
+        status === "BLOCKED" ? (
+          <BlockReasonNote
+            reasonCode={claim.reasonCode ?? cartela.blockReason ?? null}
+            ball={cartela.activeNumberWhenBlocked ?? null}
+          />
+        ) : null
+      }
+    />
   );
 });
 
+interface ArenaCartelaListProps {
+  entries: ArenaCartelaEntry[];
+  calledOnCardKeys: ReadonlyMap<string, string>;
+  lastCalledNumber: number | null;
+  claims: ClaimSnapshot;
+  claimsOpen: boolean;
+  onToggleMark: (cartelaId: string, cellIndex: number) => void;
+  onClaim: (gameCartelaId: string) => void;
+}
+
 export function ArenaCartelaList({
   entries,
-  cellsById,
-  calledNumbers,
+  calledOnCardKeys,
+  lastCalledNumber,
+  claims,
+  claimsOpen,
   onToggleMark,
-}: {
-  entries: ArenaCartelaEntry[];
-  cellsById: ReadonlyMap<string, readonly (number | null)[]>;
-  calledNumbers: ReadonlySet<number>;
-  onToggleMark: (cartelaId: string, cellIndex: number) => void;
-}) {
+  onClaim,
+}: ArenaCartelaListProps) {
+  const t = useTranslations("arena");
   const [sortMode, setSortMode] = useState<SortMode>(readSortMode);
 
   const sorted = useMemo(() => {
@@ -86,7 +139,7 @@ export function ArenaCartelaList({
     if (sortMode === "smart") list.sort((a, b) => b.evalResult.sortScore - a.evalResult.sortScore);
     else if (sortMode === "lines") {
       list.sort((a, b) => b.evalResult.completedClassicLineCount - a.evalResult.completedClassicLineCount);
-    }
+    } else list.sort((a, b) => a.cartela.cartelaNumber - b.cartela.cartelaNumber);
     return list;
   }, [entries, sortMode]);
 
@@ -102,10 +155,10 @@ export function ArenaCartelaList({
   if (entries.length === 0) return null;
 
   return (
-    <div className="pt-1">
+    <section className="pt-1" aria-label={t("myCartelas", { count: entries.length })}>
       <div className="mb-2.5 flex items-center justify-between">
         <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
-          My Live Cartelas ({entries.length})
+          {t("myCartelas", { count: entries.length })}
         </h3>
         {entries.length > 1 && (
           <div className="flex items-center gap-1 rounded-xl border border-border bg-surface-raised p-0.5">
@@ -122,39 +175,43 @@ export function ArenaCartelaList({
                     // ignore
                   }
                 }}
-                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase transition ${
+                className={cn(
+                  "rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase transition",
                   sortMode === mode
-                    ? "bg-purple-600 font-black text-white dark:bg-amber-500 dark:text-slate-950"
-                    : "text-muted-foreground"
-                }`}
+                    ? "bg-purple-700 font-black text-white dark:bg-amber-500 dark:text-slate-950"
+                    : "text-muted-foreground",
+                )}
               >
-                {mode}
+                {t(`sort.${mode}`)}
               </button>
             ))}
           </div>
         )}
       </div>
 
-      <div className="flex flex-col items-center gap-3.5">
+      <div className="grid grid-cols-1 justify-items-center gap-3 min-[560px]:grid-cols-2">
         {sorted.map(({ cartela, marks, evalResult }) => {
-          const cells = cellsById.get(cartela.id) ?? [];
-          const calledOnCardKey = cells
-            .filter((n): n is number => n !== null && calledNumbers.has(n))
-            .join(",");
+          const calledOnCardKey = calledOnCardKeys.get(cartela.id) ?? "";
+          const lastOnCard =
+            lastCalledNumber != null && calledOnCardKey.split(",").includes(String(lastCalledNumber))
+              ? lastCalledNumber
+              : null;
           return (
             <ArenaCartelaItem
               key={cartela.id}
-              cartelaId={cartela.id}
-              cartelaNumber={cartela.cartelaNumber}
-              matrix={cartela.matrix}
+              cartela={cartela}
               marks={marks}
+              evalResult={evalResult}
               calledOnCardKey={calledOnCardKey}
-              isOneAway={evalResult.isOneAway}
+              lastCalledOnCard={lastOnCard}
+              claim={claims.get(cartela.id) ?? IDLE_CLAIM}
+              claimsOpen={claimsOpen}
               onToggleMark={handleToggleMark}
+              onClaim={onClaim}
             />
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,3 +1,8 @@
+/**
+ * Domain types for the game flow. Built from wire DTOs by `games.mappers.ts`;
+ * UI code must never read raw backend JSON.
+ */
+
 export type GameStatus =
   | "NEXT"
   | "READY"
@@ -8,7 +13,15 @@ export type GameStatus =
   | "NO_WINNER"
   | "CANCELLED";
 
-export type GameCategory = "STANDARD" | "BONUS" | "BIG_GAME" | "CHAIN_GAME" | string;
+export type GameCategory = "NORMAL" | "BONUS" | "BIG_GOTD" | "BIG_GAME" | "CHAIN_GAME" | string;
+
+export type PlayerStatus =
+  | "registrationOpen"
+  | "playing"
+  | "winnerWindow"
+  | "checking"
+  | "finished"
+  | "cancelled";
 
 export interface GameRuleInfo {
   id: string;
@@ -30,6 +43,9 @@ export interface ChainRoundResult {
   roundIndex: number;
   gameRuleId?: string | null;
   gameRule?: { id?: string; key?: string; name?: string } | null;
+  /** Backend `serializeChainRoundResults` sends the rule flat. */
+  gameRuleKey?: string | null;
+  gameRuleName?: string | null;
   prizeAmount: string | number;
   paidAmount?: string | number;
   outcome: string;
@@ -57,10 +73,21 @@ export interface GameSlotSummary {
   latestSession?: GameSession | null;
 }
 
+export interface WinnerPayout {
+  cartelaId: string;
+  cartelaNumber: number;
+  amount: number;
+  owner?: "ME" | "OTHER";
+}
+
+/** One played round. `id` is always the GameSession id. */
 export interface GameSession {
   id: string;
+  slotId: string | null;
+  /** @deprecated use slotId */
   gameSlotId?: string;
   playCode?: string | null;
+  staticCode?: string | null;
   gameNumber?: number | string;
   roundNumber?: number;
   roundIndex?: number;
@@ -73,6 +100,8 @@ export interface GameSession {
   nextRoundStartsAt?: string | null;
   roundResults?: ChainRoundResult[];
   status: GameStatus;
+  playerStatus?: PlayerStatus;
+  operationMode?: "MANUAL" | "AUTO";
   category?: GameCategory;
   isBigGame?: boolean;
   isChainGame?: boolean;
@@ -81,7 +110,7 @@ export interface GameSession {
   prizePool: number;
   prizeAmount?: number;
   fixedPrizeAmount?: number | null;
-  maxCartelasPerPlayer?: number;
+  maxCartelasPerPlayer?: number | null;
   registeredCount?: number;
   registeredCartelasCount?: number;
   calledNumbersCount?: number;
@@ -101,15 +130,28 @@ export interface GameSession {
   finishedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  winnerPayouts?: WinnerPayout[];
+  winnerResults?: SessionWinnerResult[];
 }
 
 export interface OperationsSnapshot {
-  liveGame?: GameSession | null;
-  checkingGame?: GameSession | null;
-  registrationOpenGame?: GameSession | null;
-  bigGame?: GameSession | null;
-  nextSlots?: GameSlotSummary[];
-  serverTime?: string;
+  liveGame: GameSession | null;
+  checkingGame: GameSession | null;
+  registrationOpenGame: GameSession | null;
+  /** Upcoming slots in backend priority order (may not have a session yet). */
+  queue: QueueSlot[];
+  serverNow?: string;
+  bigGameLiveElsewhere?: { sessionId: string; phase: "live" | "held" } | null;
+}
+
+export interface QueueSlot {
+  slotId: string;
+  sessionId: string | null;
+  name: string | null;
+  ruleKey: string | null;
+  category: GameCategory;
+  entryFee: number;
+  scheduledStartAt: string | null;
 }
 
 export interface CalledNumberEntry {
@@ -121,23 +163,24 @@ export interface CalledNumberEntry {
   calledAt?: string;
 }
 
+export type RegistrationOwner = "ME" | "OTHER" | "RESERVED_ME" | "RESERVED_OTHER";
+
+export interface RegistrationCartelaSummary {
+  cartelaId: string;
+  cartelaNumber: number;
+  owner: RegistrationOwner;
+  status: string;
+  expiresAt?: string;
+}
+
 export interface SessionRegistrationState {
   sessionId: string;
-  registeredCartelaIds?: string[];
-  myCartelaIds?: string[];
-  reservedCartelas?: Array<{
-    cartelaId: string;
-    cartelaNumber: number;
-    owner: "RESERVED_ME" | "RESERVED_OTHER";
-    expiresAt: string;
-  }>;
-  registeredCartelas?: Array<{
-    cartelaId: string;
-    cartelaNumber: number;
-    owner: "ME" | "OTHER";
-    status: string;
-    paymentSource?: string | null;
-  }>;
+  cartelas: RegistrationCartelaSummary[];
+  myCartelaIds: string[];
+  entryFee: number;
+  maxCartelasPerPlayer: number | null;
+  remainingFreeCartelas: number | null;
+  registeredCartelasCount: number;
 }
 
 export interface CartelaReservationResult {
@@ -146,10 +189,37 @@ export interface CartelaReservationResult {
   cartelaNumber?: number;
   expiresAt: string;
   status: string;
+  /** The board, returned with the hold (boards are only visible once held/registered). */
+  matrix?: number[][];
 }
 
 export interface BigGameSlotItem {
   slot: GameSlotSummary;
   session?: GameSession | null;
   myTicketCount?: number;
+}
+
+/** A winning card, as shown in the result dialog. */
+export interface SessionWinnerResult {
+  gameCartelaId: string;
+  cartelaId: string;
+  cartelaNumber: number;
+  isMine: boolean;
+  amount: number;
+  phoneNumber?: string | null;
+  /** 5 columns × 5 rows; 0 marks the FREE cell. */
+  matrix: number[][];
+  /** Flat cell indices (row * 5 + col) of the completed pattern(s). */
+  winningCellIndices: number[];
+  winningBallCellIndex: number | null;
+  lastCalledNumber: { letter: string; number: number } | null;
+}
+
+export interface GameTimeConfig {
+  registrationDurationSeconds: number;
+  autoCallIntervalSeconds: number;
+  winnerWindowSeconds: number;
+  cartelaHoldSeconds: number;
+  bulkSelectionHoldSeconds: number;
+  finishedResultDisplaySeconds: number;
 }

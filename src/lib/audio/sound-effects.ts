@@ -185,6 +185,17 @@ class SoundEffectsManager {
     }
   }
 
+  private playedOnce = new Set<string>();
+
+  /** Play a sound at most once per `key` (e.g. `winner_window:<sessionId>`). */
+  public playOnce(soundName: BingoSoundName, key: string) {
+    const fullKey = `${soundName}:${key}`;
+    if (this.playedOnce.has(fullKey)) return;
+    this.playedOnce.add(fullKey);
+    if (this.playedOnce.size > 200) this.playedOnce.clear();
+    void this.playSound(soundName);
+  }
+
   public announceBall(letter: string, number: number) {
     void this.playSound("ball_called");
     const prefs = this.getPreferences();

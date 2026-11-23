@@ -43,51 +43,7 @@ export const SOCKET_EVENTS = {
   USER_UNBLOCKED: "user:unblocked",
 } as const;
 
-export interface CalledNumberPayload {
-  sessionId?: string;
-  number: number;
-  letter?: "B" | "I" | "N" | "G" | "O";
-  callOrder?: number;
-  order?: number;
-  autoCallEnabled?: boolean;
-  nextAutoCallAt?: string | null;
-  noWinnerGraceEndsAt?: string | null;
-}
-
-export interface GameStatusChangedPayload {
-  sessionId: string;
-  previousStatus?: string;
-  newStatus?: string;
-  status?: string;
-  reason?: string;
-}
-
-export interface OperationUpdatedPayload {
-  sessionId?: string;
-  operationsState?: string;
-  operationsVersion?: number;
-  nextAutoCallAt?: string | null;
-}
-
-export interface CartelasUpdatedPayload {
-  sessionId: string;
-  registeredCount: number;
-  totalCartelas?: number;
-  prizePool?: number;
-}
-
-export interface BingoClaimResolvedPayload {
-  sessionId: string;
-  cartelaId?: string;
-  gameCartelaId?: string;
-  claimId?: string;
-  claimAttemptId?: string;
-  status?: "VALID" | "INVALID" | "ALREADY_RESOLVED";
-  winnerName?: string;
-  winnerPhone?: string;
-  prizeAmount?: number;
-  patternName?: string;
-}
+/** Payload parsers for game events live in `socket-payloads.ts`. */
 
 export interface WalletUpdatedPayload {
   userId?: string;

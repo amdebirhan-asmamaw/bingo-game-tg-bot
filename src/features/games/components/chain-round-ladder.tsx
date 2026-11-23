@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Award, CheckCircle2, Layers } from "lucide-react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { GameSession } from "../games.types";
 import { useChainRoundsQuery } from "../games.queries";
 import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
@@ -14,6 +14,7 @@ interface ChainRoundLadderProps {
 
 export function ChainRoundLadder({ session }: ChainRoundLadderProps) {
   const locale = useLocale();
+  const t = useTranslations("arena");
   const { data: fetchedRounds = [] } = useChainRoundsQuery(
     session.id,
     Boolean(session.isChainGame),
@@ -32,11 +33,11 @@ export function ChainRoundLadder({ session }: ChainRoundLadderProps) {
         <div className="flex items-center gap-1.5">
           <Layers className="h-4 w-4 text-purple-600 dark:text-amber-400" />
           <span className="text-xs font-black text-foreground">
-            Chain Game · Round {currentRound} / {roundCount}
+            {t("category.CHAIN_GAME")} · {t("roundOf", { index: currentRound, count: roundCount })}
           </span>
         </div>
         <span className="text-[11px] font-black text-amber-500 tabular-nums">
-          Pool: {Number(session.roundPrizeAmount ?? session.prizePool ?? 0).toLocaleString()}{" "}
+          {t("prizePool")}: {Number(session.roundPrizeAmount ?? session.prizePool ?? 0).toLocaleString()}{" "}
           {CURRENCY}
         </span>
       </div>
@@ -86,7 +87,7 @@ export function ChainRoundLadder({ session }: ChainRoundLadderProps) {
                 <Award className="h-3 w-3 text-amber-500" />
                 <span>
                   R{res.roundIndex} (
-                  {getLocalizedRuleName(res.gameRule?.key, locale, res.gameRule?.name)})
+                  {getLocalizedRuleName(res.gameRule?.key ?? res.gameRuleKey, locale, res.gameRule?.name ?? res.gameRuleName)})
                 </span>
               </span>
               <span className="font-bold text-foreground tabular-nums">

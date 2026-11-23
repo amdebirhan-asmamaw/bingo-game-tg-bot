@@ -12,6 +12,7 @@ import { SoundToggle } from "./sound-toggle";
 import { LanguageSwitcher } from "./language-switcher";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
+import { CURRENCY } from "@/lib/utils/money.util";
 
 export function Header() {
   const { user: tgUser } = useTma();
@@ -50,7 +51,7 @@ export function Header() {
             FRIENDS BINGO
           </span>
           <span className="truncate text-[10px] font-medium leading-tight text-muted-foreground">
-            {displayName ? `Hi, ${displayName}` : "Play & Win Real ETB"}
+            {displayName ? `Hi, ${displayName}` : `Play & Win Real ${CURRENCY}`}
           </span>
         </div>
       </Link>

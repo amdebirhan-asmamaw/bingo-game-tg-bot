@@ -1,146 +1,153 @@
 "use client";
 
-import React, { useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
+import { Eye, Search } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
-import { CartelaPreviewModal } from "./cartela-preview-modal";
+import { cn } from "@/lib/utils";
+import type { PickerCellState } from "../registration-rules";
 
-export interface AvailableCartelaItem {
+export interface PickerItem {
   id: string;
   cartelaNumber: number;
-  matrix?: number[][];
-  isHeld?: boolean;
-  isOwned?: boolean;
+  state: PickerCellState;
 }
 
 interface CartelaPickerGridProps {
-  cartelas: AvailableCartelaItem[];
-  selectedIds: Set<string>;
+  items: PickerItem[];
+  selectedIds: ReadonlySet<string>;
   onToggleSelect: (id: string) => void;
+  /** Hold the card for a few seconds and show its board. */
+  onHoldPreview: (item: PickerItem) => void;
   isLoading?: boolean;
+  disabled?: boolean;
 }
 
+const STATE_CLASS: Record<PickerCellState, string> = {
+  available: "border-border bg-surface-raised text-foreground",
+  mine: "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  taken: "border-transparent bg-surface-muted text-muted-foreground/60 line-through",
+  held: "border-dashed border-border bg-surface-muted text-muted-foreground/70",
+  heldByMe: "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+};
+
+const PickerCell = memo(function PickerCell({
+  item,
+  selected,
+  disabled,
+  onToggleSelect,
+}: {
+  item: PickerItem;
+  selected: boolean;
+  disabled: boolean;
+  onToggleSelect: (id: string) => void;
+}) {
+  const selectable = item.state === "available" && !disabled;
+  return (
+    <button
+      type="button"
+      disabled={!selectable && !selected}
+      aria-pressed={selected}
+      onClick={() => {
+        haptics.selection();
+        onToggleSelect(item.id);
+      }}
+      className={cn(
+        "flex h-10 items-center justify-center rounded-xl border text-xs font-black tabular-nums transition active:scale-95",
+        selected ? "border-amber-500 bg-amber-400 text-slate-950 shadow-sm ring-2 ring-amber-300/60" : STATE_CLASS[item.state],
+      )}
+    >
+      {item.cartelaNumber}
+    </button>
+  );
+});
+
+/** Cartela number picker (mobile 8-column registration grid) with search and a legend. */
 export function CartelaPickerGrid({
-  cartelas,
+  items,
   selectedIds,
   onToggleSelect,
+  onHoldPreview,
   isLoading = false,
+  disabled = false,
 }: CartelaPickerGridProps) {
-  const [previewCartela, setPreviewCartela] = useState<AvailableCartelaItem | null>(null);
+  const t = useTranslations("arena");
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query.trim());
+
+  const visible = useMemo(
+    () => (deferredQuery ? items.filter((i) => String(i.cartelaNumber).startsWith(deferredQuery)) : items),
+    [items, deferredQuery],
+  );
+  const singleSelected =
+    selectedIds.size === 1 ? items.find((i) => selectedIds.has(i.id) && i.state === "available") : undefined;
 
   if (isLoading) {
-    return (
-      <div className="rounded-3xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
-        Loading available cartelas...
-      </div>
-    );
-  }
-
-  if (cartelas.length === 0) {
-    return (
-      <div className="rounded-3xl border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
-        No cartelas generated for this session yet.
-      </div>
-    );
+    return <div className="h-56 animate-pulse rounded-2xl border border-border bg-card" aria-busy="true" />;
   }
 
   return (
-    <>
-      <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-3 transition-colors">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            🎯 Pick Cartela Numbers ({cartelas.length})
-          </h3>
-          <span className="text-[10px] text-muted-foreground">
-            Tap to select • Tap 👁️ to preview
-          </span>
-        </div>
-
-        {/* Legend */}
-        <div className="flex items-center gap-3 text-[10px] font-semibold text-muted-foreground flex-wrap">
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-surface-raised border border-border" />
-            Available
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-amber-500" />
-            Selected
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Registered
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-muted-foreground opacity-60" />
-            Held
-          </span>
-        </div>
-
-        {/* Numbers Grid */}
-        <div className="grid grid-cols-5 sm:grid-cols-8 gap-2 pt-1 max-h-64 overflow-y-auto pr-1">
-          {cartelas.map((c) => {
-            const isSelected = selectedIds.has(c.id);
-            const isOwned = Boolean(c.isOwned);
-            const isHeld = Boolean(c.isHeld && !isOwned && !isSelected);
-
-            return (
-              <div
-                key={c.id}
-                className={`relative flex items-center justify-between rounded-2xl border p-1.5 transition active:scale-95 ${
-                  isOwned
-                    ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                    : isSelected
-                    ? "border-amber-500 bg-amber-500 text-slate-950 font-black shadow-md ring-2 ring-amber-400/40"
-                    : isHeld
-                    ? "border-border bg-surface-raised opacity-40 cursor-not-allowed text-muted-foreground"
-                    : "border-border bg-surface-raised hover:border-amber-500/40 text-foreground"
-                }`}
-              >
-                {/* Select Button */}
-                <button
-                  type="button"
-                  disabled={isOwned || isHeld}
-                  onClick={() => {
-                    haptics.selection();
-                    onToggleSelect(c.id);
-                  }}
-                  className="flex-1 text-center py-1"
-                >
-                  <span className="text-xs font-black">#{c.cartelaNumber}</span>
-                  {isOwned && <span className="block text-[8px] font-bold">MINE</span>}
-                </button>
-
-                {/* Preview Trigger */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    haptics.selection();
-                    setPreviewCartela(c);
-                  }}
-                  className="px-1 text-[11px] opacity-60 hover:opacity-100"
-                  title="Preview numbers"
-                >
-                  👁️
-                </button>
-              </div>
-            );
-          })}
-        </div>
+    <div className="space-y-3 rounded-2xl border border-border bg-card p-3 shadow-sm">
+      <div className="flex items-center gap-2">
+        <h3 className="flex-1 text-xs font-black uppercase tracking-wider text-muted-foreground">
+          {t("pickCartelas")}
+        </h3>
+        <label className="flex h-8 w-28 items-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2">
+          <Search className="h-3.5 w-3.5 text-muted-foreground" />
+          <input
+            inputMode="numeric"
+            value={query}
+            onChange={(e) => setQuery(e.target.value.replace(/\D/g, ""))}
+            placeholder={t("searchNumber")}
+            aria-label={t("searchNumber")}
+            className="w-full bg-transparent text-xs font-bold outline-none placeholder:font-normal"
+          />
+        </label>
       </div>
 
-      {/* Cartela Preview Modal */}
-      <CartelaPreviewModal
-        isOpen={Boolean(previewCartela)}
-        onClose={() => setPreviewCartela(null)}
-        cartelaNumber={previewCartela?.cartelaNumber || null}
-        matrix={previewCartela?.matrix || null}
-        isSelected={previewCartela ? selectedIds.has(previewCartela.id) : false}
-        onConfirmSelect={() => {
-          if (previewCartela) {
-            onToggleSelect(previewCartela.id);
-          }
-        }}
-      />
-    </>
+      <div className="flex flex-wrap items-center gap-3 text-[10px] font-semibold text-muted-foreground">
+        <Legend className="border border-border bg-surface-raised" label={t("legend.available")} />
+        <Legend className="bg-amber-400" label={t("legend.selected")} />
+        <Legend className="bg-emerald-500" label={t("legend.mine")} />
+        <Legend className="bg-surface-muted" label={t("legend.taken")} />
+      </div>
+
+      {visible.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">{t("noCartelasMatch")}</p>
+      ) : (
+        <div className="grid max-h-72 grid-cols-6 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 min-[400px]:grid-cols-8">
+          {visible.map((item) => (
+            <PickerCell
+              key={item.id}
+              item={item}
+              selected={selectedIds.has(item.id)}
+              disabled={disabled}
+              onToggleSelect={onToggleSelect}
+            />
+          ))}
+        </div>
+      )}
+
+      {singleSelected && (
+        <button
+          type="button"
+          onClick={() => onHoldPreview(singleSelected)}
+          disabled={disabled}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-black text-amber-700 disabled:opacity-50 dark:text-amber-300"
+        >
+          <Eye className="h-4 w-4" />
+          {t("holdAndPreview", { number: singleSelected.cartelaNumber })}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Legend({ className, label }: { className: string; label: string }) {
+  return (
+    <span className="flex items-center gap-1">
+      <span className={cn("h-2.5 w-2.5 rounded-full", className)} />
+      {label}
+    </span>
   );
 }

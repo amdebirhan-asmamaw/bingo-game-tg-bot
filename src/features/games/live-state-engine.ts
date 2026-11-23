@@ -1,8 +1,11 @@
 /**
- * Live State Engine for Friends Bingo
- * Manages monotonic sequence verification for called numbers,
- * session ownership validation, server clock offset synchronization,
- * and throttled background-to-foreground resume reconciliation.
+ * Live State Engine for Friends Bingo.
+ *
+ * Owns the called-ball sequence for one session (monotonic, gap-aware, merge-only
+ * reconciliation), the "a claim is being checked" banner state, the server clock
+ * offset, and a throttle for resume/reconnect resyncs.
+ *
+ * Game status is NOT kept here: it comes from the session query (server truth).
  */
 
 export interface CalledBall {
@@ -12,138 +15,126 @@ export interface CalledBall {
   calledAt?: string;
 }
 
+export interface CheckingClaim {
+  gameCartelaId: string | null;
+  cartelaNumber: number | null;
+  isMine: boolean;
+}
+
 export interface LiveGameState {
   sessionId: string | null;
-  status: string;
   highestOrder: number;
   calledBalls: CalledBall[];
-  calledNumbersSet: Set<number>;
+  calledNumbersSet: ReadonlySet<number>;
   lastSyncAt: number;
   isSyncing: boolean;
   syncGapDetected: boolean;
-  isChecking: boolean;
-  checkingClaimant: string | null;
+  checking: CheckingClaim | null;
+  /** Latest winner-window end announced over the socket (session query may lag). */
   winnerWindowEndsAt: string | null;
 }
 
 export type LiveGameAction =
-  | { type: "INIT_SESSION"; sessionId: string; status: string; balls?: CalledBall[] }
-  | { type: "RECONCILE_SNAPSHOT"; sessionId: string; status: string; balls: CalledBall[] }
+  | { type: "RECONCILE_SNAPSHOT"; sessionId: string; balls: CalledBall[] }
   | { type: "ADD_CALLED_BALL"; sessionId: string; ball: CalledBall }
   | { type: "SET_SYNCING"; isSyncing: boolean }
-  | { type: "SET_CHECKING"; isChecking: boolean; claimant?: string | null }
-  | { type: "START_WINNER_WINDOW"; endsAt: string }
-  | { type: "SET_STATUS"; status: string }
+  | { type: "CLAIM_CHECKING"; claim: CheckingClaim }
+  | { type: "CLAIM_RESOLVED"; gameCartelaId: string | null }
+  | { type: "WINNER_WINDOW"; endsAt: string | null }
+  | { type: "RESET_ROUND" }
   | { type: "RESET_SESSION" };
+
+const EMPTY_SET: ReadonlySet<number> = new Set();
 
 export const initialLiveState: LiveGameState = {
   sessionId: null,
-  status: "DISCONNECTED",
   highestOrder: 0,
   calledBalls: [],
-  calledNumbersSet: new Set(),
+  calledNumbersSet: EMPTY_SET,
   lastSyncAt: 0,
   isSyncing: false,
   syncGapDetected: false,
-  isChecking: false,
-  checkingClaimant: null,
+  checking: null,
   winnerWindowEndsAt: null,
 };
 
+function withBalls(state: LiveGameState, balls: CalledBall[]): LiveGameState {
+  const highestOrder = balls.reduce((max, b) => Math.max(max, b.order), 0);
+  const contiguous = balls.length === highestOrder;
+  return {
+    ...state,
+    calledBalls: balls,
+    calledNumbersSet: new Set(balls.map((b) => b.number)),
+    highestOrder,
+    syncGapDetected: !contiguous,
+  };
+}
+
+/**
+ * Merge a server snapshot into local state. The snapshot is authoritative for every
+ * order it covers; balls that arrived over the socket after the snapshot was taken
+ * (order above the snapshot's max) are kept. An empty snapshot never erases balls —
+ * a new round is signalled explicitly with RESET_ROUND.
+ */
+export function mergeCalledBalls(local: CalledBall[], snapshot: CalledBall[]): CalledBall[] {
+  if (snapshot.length === 0) return local;
+  const byOrder = new Map<number, CalledBall>();
+  snapshot.forEach((b) => byOrder.set(b.order, b));
+  const snapshotMax = snapshot.reduce((max, b) => Math.max(max, b.order), 0);
+  const seenNumbers = new Set(snapshot.map((b) => b.number));
+  local.forEach((b) => {
+    if (b.order > snapshotMax && !byOrder.has(b.order) && !seenNumbers.has(b.number)) {
+      byOrder.set(b.order, b);
+      seenNumbers.add(b.number);
+    }
+  });
+  return [...byOrder.values()].sort((a, b) => a.order - b.order);
+}
+
 export function liveGameReducer(state: LiveGameState, action: LiveGameAction): LiveGameState {
   switch (action.type) {
-    case "INIT_SESSION": {
-      const balls = action.balls || [];
-      const highest = balls.reduce((max, b) => Math.max(max, b.order), 0);
-      return {
-        ...state,
-        sessionId: action.sessionId,
-        status: action.status,
-        highestOrder: highest,
-        calledBalls: balls,
-        calledNumbersSet: new Set(balls.map((b) => b.number)),
-        lastSyncAt: Date.now(),
-        isSyncing: false,
-        syncGapDetected: false,
-        isChecking: false,
-        checkingClaimant: null,
-        winnerWindowEndsAt: null,
-      };
-    }
-
     case "RECONCILE_SNAPSHOT": {
-      // Guard: only accept snapshot for active session
-      if (state.sessionId && state.sessionId !== action.sessionId) {
-        return state;
-      }
-
-      // Sort monotonically by order
-      const sorted = [...action.balls].sort((a, b) => a.order - b.order);
-      const highest = sorted.reduce((max, b) => Math.max(max, b.order), 0);
-
-      return {
-        ...state,
-        sessionId: action.sessionId,
-        status: action.status,
-        highestOrder: highest,
-        calledBalls: sorted,
-        calledNumbersSet: new Set(sorted.map((b) => b.number)),
-        lastSyncAt: Date.now(),
-        isSyncing: false,
-        syncGapDetected: false,
-      };
+      if (state.sessionId && state.sessionId !== action.sessionId) return state;
+      const merged = mergeCalledBalls(state.calledBalls, action.balls);
+      const next = merged === state.calledBalls ? state : withBalls(state, merged);
+      return { ...next, sessionId: action.sessionId, lastSyncAt: Date.now(), isSyncing: false };
     }
 
     case "ADD_CALLED_BALL": {
-      // Session ownership guard
-      if (state.sessionId && state.sessionId !== action.sessionId) {
+      if (state.sessionId && state.sessionId !== action.sessionId) return state;
+      const { ball } = action;
+      if (ball.order <= 0) return state;
+      // Duplicate draw (same order or same number): ignore.
+      if (state.calledNumbersSet.has(ball.number) || state.calledBalls.some((b) => b.order === ball.order)) {
         return state;
       }
-
-      const ball = action.ball;
-
-      // Duplicate or outdated order: ignore
-      if (ball.order <= state.highestOrder || state.calledNumbersSet.has(ball.number)) {
-        return state;
-      }
-
-      // Sequence gap detected: missed intermediate balls!
-      const gapDetected = ball.order > state.highestOrder + 1;
-
-      const updatedBalls = [...state.calledBalls, ball];
-      const updatedSet = new Set(state.calledNumbersSet);
-      updatedSet.add(ball.number);
-
-      return {
-        ...state,
-        highestOrder: ball.order,
-        calledBalls: updatedBalls,
-        calledNumbersSet: updatedSet,
-        syncGapDetected: gapDetected,
-      };
+      const balls =
+        ball.order > state.highestOrder
+          ? [...state.calledBalls, ball]
+          : [...state.calledBalls, ball].sort((a, b) => a.order - b.order);
+      return { ...withBalls(state, balls), sessionId: action.sessionId };
     }
 
     case "SET_SYNCING":
-      return { ...state, isSyncing: action.isSyncing };
+      return state.isSyncing === action.isSyncing ? state : { ...state, isSyncing: action.isSyncing };
 
-    case "SET_CHECKING":
-      return {
-        ...state,
-        isChecking: action.isChecking,
-        checkingClaimant: action.claimant ?? null,
-      };
+    case "CLAIM_CHECKING":
+      return { ...state, checking: action.claim };
 
-    case "START_WINNER_WINDOW":
-      return {
-        ...state,
-        winnerWindowEndsAt: action.endsAt,
-        isChecking: false,
-      };
+    case "CLAIM_RESOLVED":
+      if (!state.checking) return state;
+      if (action.gameCartelaId && state.checking.gameCartelaId && state.checking.gameCartelaId !== action.gameCartelaId) {
+        return state;
+      }
+      return { ...state, checking: null };
 
-    case "SET_STATUS":
+    case "WINNER_WINDOW":
+      return { ...state, winnerWindowEndsAt: action.endsAt, checking: null };
+
+    case "RESET_ROUND":
       return {
-        ...state,
-        status: action.status,
+        ...initialLiveState,
+        sessionId: state.sessionId,
       };
 
     case "RESET_SESSION":
@@ -155,19 +146,27 @@ export function liveGameReducer(state: LiveGameState, action: LiveGameAction): L
 }
 
 /**
- * Server Clock Synchronization
- * Tracks time offset (serverTime - localTime) to eliminate device clock tampering and drift.
+ * Server clock: offset = serverNow - localNow. Jumps over 2s are applied at once
+ * (device clock changed / first sync); smaller drifts are smoothed to avoid
+ * countdowns visibly jittering (mobile `server_clock_service.dart` rule).
  */
 class ServerClockManager {
-  private offsetMs: number = 0;
-  private isInitialized: boolean = false;
+  private offsetMs = 0;
+  private initialized = false;
+  private static readonly JUMP_THRESHOLD_MS = 2_000;
+  private static readonly SMOOTHING = 0.25;
 
-  public syncWithServer(serverTimeIso: string | Date | number) {
-    const serverMs = typeof serverTimeIso === "number" ? serverTimeIso : new Date(serverTimeIso).getTime();
-    if (!Number.isNaN(serverMs)) {
-      this.offsetMs = serverMs - Date.now();
-      this.isInitialized = true;
+  public syncWithServer(serverTime: string | Date | number | null | undefined): void {
+    if (serverTime == null) return;
+    const serverMs = typeof serverTime === "number" ? serverTime : new Date(serverTime).getTime();
+    if (!Number.isFinite(serverMs)) return;
+    const sample = serverMs - Date.now();
+    if (!this.initialized || Math.abs(sample - this.offsetMs) > ServerClockManager.JUMP_THRESHOLD_MS) {
+      this.offsetMs = sample;
+      this.initialized = true;
+      return;
     }
+    this.offsetMs += (sample - this.offsetMs) * ServerClockManager.SMOOTHING;
   }
 
   public getSyncedNow(): number {
@@ -177,8 +176,7 @@ class ServerClockManager {
   public getRemainingSeconds(targetTimeIso: string | Date): number {
     const targetMs = new Date(targetTimeIso).getTime();
     if (Number.isNaN(targetMs)) return 0;
-    const remainingMs = targetMs - this.getSyncedNow();
-    return Math.max(0, Math.floor(remainingMs / 1000));
+    return Math.max(0, Math.ceil((targetMs - this.getSyncedNow()) / 1000));
   }
 
   public getOffsetMs(): number {
@@ -186,15 +184,15 @@ class ServerClockManager {
   }
 
   public isReady(): boolean {
-    return this.isInitialized;
+    return this.initialized;
   }
 }
 
 export const serverClock = new ServerClockManager();
 
 /**
- * Throttled Resume Sync Coordinator
- * Prevents thundering-herd reconnect storms when toggling between apps or tabs.
+ * Throttled resume sync coordinator: prevents reconnect / visibility storms
+ * from firing overlapping snapshot requests.
  */
 export class LiveResumeSyncCoordinator {
   private isSyncInProgress = false;
@@ -205,21 +203,21 @@ export class LiveResumeSyncCoordinator {
     this.throttleMs = throttleMs;
   }
 
-  public tryAcquireLock(): boolean {
+  public tryAcquireLock(force = false): boolean {
     if (this.isSyncInProgress) return false;
-    if (this.lastSyncCompletedAt && Date.now() - this.lastSyncCompletedAt < this.throttleMs) {
+    if (!force && this.lastSyncCompletedAt && Date.now() - this.lastSyncCompletedAt < this.throttleMs) {
       return false;
     }
     this.isSyncInProgress = true;
     return true;
   }
 
-  public releaseLock() {
+  public releaseLock(): void {
     this.isSyncInProgress = false;
     this.lastSyncCompletedAt = Date.now();
   }
 
-  public reset() {
+  public reset(): void {
     this.isSyncInProgress = false;
     this.lastSyncCompletedAt = null;
   }

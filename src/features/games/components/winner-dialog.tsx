@@ -1,223 +1,167 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
-import { fireConfetti } from "@/lib/effects/confetti";
-import { soundEffects } from "@/lib/audio/sound-effects";
-import { haptics } from "@/lib/telegram/haptics";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { flattenCartelaMatrix, FREE_CELL_INDEX } from "@/features/cartelas";
-
-export interface WinnerResultItem {
-  winnerName: string;
-  prizeAmount: number;
-  cartelaNumber: number;
-  matrix?: number[][];
-  winningIndices?: number[];
-}
+import { flattenCartelaMatrix, FREE_CELL_INDEX } from "@/features/cartelas/cartela-evaluator";
+import { fireConfetti } from "@/lib/effects/confetti";
+import { haptics } from "@/lib/telegram/haptics";
+import { BINGO_COLUMN_COLORS, BINGO_LETTERS } from "@/lib/theme/bingo-colors";
+import { cn } from "@/lib/utils";
+import { CURRENCY } from "@/lib/utils/money.util";
+import type { SessionWinnerResult } from "../games.types";
 
 interface WinnerDialogProps {
-  isOpen: boolean;
+  results: SessionWinnerResult[];
   onClose: () => void;
-  winners?: WinnerResultItem[];
-  // Backwards compatibility for single winner props
-  winnerName?: string;
-  prizeAmount?: number;
-  cartelaNumber?: number;
-  matrix?: number[][];
-  winningIndices?: number[];
-  pauseEndsAt?: number | string | null;
 }
 
-export function WinnerDialog({
-  isOpen,
-  onClose,
-  winners: winnersProp,
-  winnerName = "Lucky Player",
-  prizeAmount = 0,
-  cartelaNumber,
-  matrix,
-  winningIndices,
-  pauseEndsAt,
-}: WinnerDialogProps) {
-  const t = useTranslations();
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
+function WinnerBoard({ result }: { result: SessionWinnerResult }) {
+  const t = useTranslations("arena");
+  const cells = useMemo(() => flattenCartelaMatrix(result.matrix), [result.matrix]);
+  const pattern = useMemo(() => new Set(result.winningCellIndices), [result.winningCellIndices]);
+  return (
+    <div className="mx-auto w-full max-w-[240px]">
+      <div className="mb-1 grid grid-cols-5 gap-[3px]">
+        {BINGO_LETTERS.map((l) => (
+          <div
+            key={l}
+            className="flex h-6 items-center justify-center rounded text-xs font-black"
+            style={{ color: BINGO_COLUMN_COLORS[l], backgroundColor: `${BINGO_COLUMN_COLORS[l]}29` }}
+          >
+            {l}
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-5 gap-[3px]">
+        {cells.map((num, idx) => {
+          const isFree = idx === FREE_CELL_INDEX;
+          const isBall = idx === result.winningBallCellIndex;
+          return (
+            <div
+              key={idx}
+              className={cn(
+                "flex aspect-square items-center justify-center rounded-md text-[11px] font-bold tabular-nums",
+                isBall
+                  ? "bg-amber-400 text-slate-950 ring-2 ring-amber-600"
+                  : pattern.has(idx)
+                    ? "bg-emerald-600 text-white"
+                    : isFree
+                      ? "bg-emerald-600/30 text-emerald-800 dark:text-emerald-200"
+                      : "border border-border bg-surface-raised text-muted-foreground",
+              )}
+            >
+              {isFree ? <span className="text-[8px] font-black">{t("free")}</span> : num}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
-  // Normalize winners list
-  const winners: WinnerResultItem[] = useMemo(() => {
-    if (winnersProp && winnersProp.length > 0) return winnersProp;
-    return [
-      {
-        winnerName,
-        prizeAmount,
-        cartelaNumber: cartelaNumber ?? 1,
-        matrix,
-        winningIndices,
-      },
-    ];
-  }, [winnersProp, winnerName, prizeAmount, cartelaNumber, matrix, winningIndices]);
+/** Round result: every winning card with its pattern, winning ball and payout. */
+export function WinnerDialog({ results, onClose }: WinnerDialogProps) {
+  const t = useTranslations("arena");
+  const ordered = useMemo(() => [...results].sort((a, b) => Number(b.isMine) - Number(a.isMine)), [results]);
+  const [index, setIndex] = useState(0);
+  const iWon = ordered.some((r) => r.isMine);
+  const myTotal = ordered.filter((r) => r.isMine).reduce((sum, r) => sum + r.amount, 0);
 
   useEffect(() => {
-    if (isOpen) {
-      soundEffects.playSound("winner_window");
-      haptics.notification("success");
-      fireConfetti({
-        particleCount: 150,
-        spread: 80,
-        origin: { y: 0.5 },
-      });
-      // currentIndex starts at 0: the dialog is mounted fresh each time it opens.
-    }
-  }, [isOpen]);
+    if (!iWon) return;
+    haptics.notification("success");
+    fireConfetti({ particleCount: 140, spread: 80, origin: { y: 0.5 } });
+  }, [iWon]);
 
-  // Inter-round countdown timer
-  useEffect(() => {
-    if (!isOpen) return;
-
-    let targetTime = 0;
-    if (pauseEndsAt) {
-      targetTime = typeof pauseEndsAt === "string" ? new Date(pauseEndsAt).getTime() : pauseEndsAt;
-    } else {
-      // Default 15s celebratory pause if not provided
-      targetTime = Date.now() + 15000;
-    }
-
-    const updateCountdown = () => {
-      const diff = Math.max(0, Math.ceil((targetTime - Date.now()) / 1000));
-      setSecondsRemaining(diff);
-      if (diff <= 0) {
-        onClose();
-      }
-    };
-
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
-  }, [isOpen, pauseEndsAt, onClose]);
-
-  if (!isOpen || winners.length === 0) return null;
-
-  const current = winners[currentIndex];
-  const cells = current.matrix ? flattenCartelaMatrix(current.matrix) : null;
-  const winningIndicesSet = new Set(current.winningIndices || []);
+  if (ordered.length === 0) return null;
+  const current = ordered[Math.min(index, ordered.length - 1)];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md animate-in fade-in-0">
-      <div className="relative w-full max-w-sm rounded-3xl border-2 border-amber-400 bg-card p-5 text-center shadow-2xl shadow-amber-500/30 space-y-4">
-        {/* Floating Trophy Icon */}
-        <div className="mx-auto -mt-12 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-amber-500 to-yellow-300 text-4xl shadow-xl shadow-amber-500/50 animate-bounce">
-          🏆
-        </div>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm animate-in fade-in-0"
+      role="dialog"
+      aria-modal="true"
+      aria-label={iWon ? t("youWon") : t("roundWinners")}
+    >
+      <div className="relative w-full max-w-sm space-y-4 rounded-3xl border-2 border-amber-400 bg-card p-5 text-center shadow-2xl">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t("close")}
+          className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-raised text-muted-foreground"
+        >
+          <X className="h-4 w-4" />
+        </button>
 
         <div>
-          <h2 className="text-2xl font-black tracking-tight text-amber-500">
-            {t("winnerWindow")}
+          <p className="text-4xl" aria-hidden>
+            {iWon ? "🏆" : "🎉"}
+          </p>
+          <h2 className="mt-1 text-xl font-black text-amber-600 dark:text-amber-400">
+            {iWon ? t("youWon") : t("roundWinners")}
           </h2>
-          {winners.length > 1 && (
-            <p className="text-[11px] font-bold text-amber-400/80 mt-0.5">
-              Split Win ({winners.length} Players) • Winner {currentIndex + 1} of {winners.length}
+          {iWon && (
+            <p className="text-sm font-black tabular-nums text-foreground">
+              +{myTotal.toLocaleString()} {CURRENCY}
             </p>
+          )}
+          {ordered.length > 1 && (
+            <p className="mt-0.5 text-[11px] font-bold text-muted-foreground">{t("splitWin", { count: ordered.length })}</p>
           )}
         </div>
 
-        {/* Winner Summary Card */}
-        <div className="rounded-2xl border border-border bg-surface-raised p-3.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wide">
-              Champion
+        <div className="space-y-3 rounded-2xl border border-border bg-surface-raised p-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="rounded-md border border-border bg-card px-2 py-0.5 font-black tabular-nums">
+              #{current.cartelaNumber}
+              {current.isMine && <span className="ml-1 text-emerald-600 dark:text-emerald-400">· {t("yours")}</span>}
             </span>
-            <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-500 border border-amber-500/20">
-              Cartela #{current.cartelaNumber}
+            <span className="font-black tabular-nums text-amber-600 dark:text-amber-400">
+              {current.amount.toLocaleString()} {CURRENCY}
             </span>
           </div>
-          <p className="text-base font-black text-foreground truncate">
-            {current.winnerName}
-          </p>
-
-          <div className="border-t border-border pt-2 flex items-baseline justify-between">
-            <span className="text-[10px] font-bold text-muted-foreground uppercase">
-              Prize Payout
-            </span>
-            <div className="flex items-baseline gap-1">
-              <span className="text-xl font-black text-amber-500">
-                {current.prizeAmount.toLocaleString()}
-              </span>
-              <span className="text-xs font-bold text-muted-foreground">ETB</span>
-            </div>
-          </div>
+          <WinnerBoard result={current} />
+          {current.lastCalledNumber && (
+            <p className="text-[11px] text-muted-foreground">
+              {t("winningBall")}: <strong className="text-foreground">{current.lastCalledNumber.letter}-{current.lastCalledNumber.number}</strong>
+            </p>
+          )}
+          {current.phoneNumber && <p className="text-[11px] tabular-nums text-muted-foreground">{current.phoneNumber}</p>}
         </div>
 
-        {/* 5x5 Winning Board Reveal (if matrix available) */}
-        {cells && (
-          <div className="rounded-2xl border border-border bg-surface-raised p-2.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
-              Winning Board Reveal
-            </p>
-            <div className="grid grid-cols-5 gap-1 max-w-[220px] mx-auto">
-              {cells.map((num, idx) => {
-                const isFree = idx === FREE_CELL_INDEX;
-                const isWinning = isFree || winningIndicesSet.has(idx);
-
-                return (
-                  <div
-                    key={idx}
-                    className={`flex aspect-square items-center justify-center rounded-lg text-[10px] font-bold transition ${
-                      isWinning
-                        ? "bg-amber-400 text-slate-950 font-black shadow-sm ring-1 ring-white"
-                        : "bg-card text-muted-foreground border border-border"
-                    }`}
-                  >
-                    {isFree ? "★" : num}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Multi-winner Pagination */}
-        {winners.length > 1 && (
-          <div className="flex items-center justify-center gap-2 pt-1">
+        {ordered.length > 1 && (
+          <div className="flex items-center justify-center gap-3">
             <button
               type="button"
-              disabled={currentIndex === 0}
-              onClick={() => {
-                haptics.selection();
-                setCurrentIndex((i) => Math.max(0, i - 1));
-              }}
-              className="rounded-xl border border-border bg-surface-raised px-3 py-1 text-xs font-bold text-foreground disabled:opacity-30"
+              disabled={index === 0}
+              onClick={() => setIndex((i) => Math.max(0, i - 1))}
+              aria-label={t("previous")}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface-raised disabled:opacity-30"
             >
-              ← Prev
+              <ChevronLeft className="h-4 w-4" />
             </button>
-            <span className="text-xs font-bold text-foreground">
-              {currentIndex + 1} / {winners.length}
+            <span className="text-xs font-bold tabular-nums">
+              {index + 1} / {ordered.length}
             </span>
             <button
               type="button"
-              disabled={currentIndex === winners.length - 1}
-              onClick={() => {
-                haptics.selection();
-                setCurrentIndex((i) => Math.min(winners.length - 1, i + 1));
-              }}
-              className="rounded-xl border border-border bg-surface-raised px-3 py-1 text-xs font-bold text-foreground disabled:opacity-30"
+              disabled={index >= ordered.length - 1}
+              onClick={() => setIndex((i) => Math.min(ordered.length - 1, i + 1))}
+              aria-label={t("next")}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface-raised disabled:opacity-30"
             >
-              Next →
+              <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         )}
 
-        {/* Action Button with Countdown */}
         <button
           type="button"
-          onClick={() => {
-            haptics.selection();
-            onClose();
-          }}
-          className="relative w-full overflow-hidden rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 py-3 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/30 transition hover:opacity-95 active:scale-95"
+          onClick={onClose}
+          className="h-11 w-full rounded-2xl bg-amber-400 text-sm font-black text-slate-950 active:scale-95"
         >
-          <span>
-            READY FOR NEXT ROUND {secondsRemaining !== null && `(${secondsRemaining}s)`}
-          </span>
+          {t("continue")}
         </button>
       </div>
     </div>

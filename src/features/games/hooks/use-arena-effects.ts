@@ -1,0 +1,68 @@
+"use client";
+
+import { useCallback, useEffect } from "react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { useAuth } from "@/features/auth/use-auth";
+import { useFeatureSettingsQuery } from "@/features/settings";
+import { useClaimResolutions } from "@/features/claims/use-bingo-claims";
+import type { ClaimResolution } from "@/features/claims/claim-store";
+import { soundEffects } from "@/lib/audio/sound-effects";
+import { fireConfetti } from "@/lib/effects/confetti";
+import { haptics } from "@/lib/telegram/haptics";
+import { disableClosingConfirmation, enableClosingConfirmation } from "@/lib/telegram/telegram-sdk";
+import type { GameStatus } from "../games.types";
+
+/** Auto-mark / auto-bingo are active only when the admin granted them AND the player enabled them. */
+export function useArenaFeatureFlags(): { autoMark: boolean; autoBingo: boolean } {
+  const { user } = useAuth();
+  const { data: settings } = useFeatureSettingsQuery();
+  return {
+    autoMark: Boolean(
+      (settings?.autoMarkGranted ?? user?.autoMarkGranted) && (settings?.autoMarkEnabled ?? user?.autoMarkEnabled),
+    ),
+    autoBingo: Boolean(
+      (settings?.autoBingoGranted ?? user?.autoBingoGranted) && (settings?.autoBingoEnabled ?? user?.autoBingoEnabled),
+    ),
+  };
+}
+
+/** Lifecycle sounds, each played once per session; closing confirmation while live. */
+export function useArenaLifecycleEffects(sessionId: string | undefined, status: GameStatus | undefined): void {
+  useEffect(() => {
+    if (!sessionId || !status) return;
+    if (status === "PLAYING") soundEffects.playOnce("game_start", sessionId);
+    if (status === "WINNER_WINDOW") soundEffects.playOnce("winner_window", sessionId);
+  }, [sessionId, status]);
+
+  const isLive = status === "PLAYING" || status === "CHECKING" || status === "WINNER_WINDOW";
+  useEffect(() => {
+    if (!isLive) return;
+    enableClosingConfirmation();
+    return () => disableClosingConfirmation();
+  }, [isLive]);
+}
+
+/** Toast / sound / haptics when one of my claims settles. Only VALID is celebrated. */
+export function useClaimFeedback(sessionId: string | undefined): void {
+  const t = useTranslations("arena");
+  const onResolved = useCallback(
+    (r: ClaimResolution) => {
+      if (r.phase === "valid") {
+        haptics.notification("success");
+        soundEffects.playOnce("bingo_valid", `${sessionId}:${r.gameCartelaId}`);
+        fireConfetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+        toast.success(t("claimValid"));
+      } else if (r.phase === "invalid") {
+        haptics.notification("error");
+        const key = r.reasonCode === "INVALID_LATE_CLAIM" || r.reasonCode === "INVALID_PATTERN" ? r.reasonCode : "UNKNOWN";
+        toast.error(t(`blockReason.${key}`));
+      } else if (r.phase === "failed") {
+        haptics.notification("warning");
+        toast.error(t("claimFailedRetry"));
+      }
+    },
+    [sessionId, t],
+  );
+  useClaimResolutions(sessionId, onResolved);
+}

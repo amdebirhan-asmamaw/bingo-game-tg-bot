@@ -8,11 +8,13 @@ import { useAuth } from "@/features/auth/use-auth";
 import {
   BulkRegistrationBar,
   CartelaPickerGrid,
-  useAvailableCartelas,
+  registrationCost,
+  remainingCartelaSlots,
+  useBulkRegisterMutation,
+  useCartelaCatalog,
   useMyCartelas,
   useRegisterCartelaMutation,
-  type AvailableCartelaItem,
-  type RegistrationPaymentSource,
+  type PickerItem,
 } from "@/features/cartelas";
 import type { WalletInfo } from "@/features/wallet/wallet.types";
 import { haptics } from "@/lib/telegram/haptics";
@@ -23,6 +25,8 @@ import {
   useReserveCartelaMutation,
 } from "../../games.queries";
 import type { CartelaReservationResult, GameSession } from "../../games.types";
+import { buildPickerItems, useRegistrationSelection } from "../../hooks/use-registration-selection";
+import { RegistrationCountdown } from "./registration-countdown";
 
 // Only shown after the player holds a card: keep it out of the arena's initial chunk.
 const CartelaReservationSheet = dynamic(
@@ -31,224 +35,189 @@ const CartelaReservationSheet = dynamic(
 );
 
 interface ArenaRegistrationPanelProps {
-  sessionId: string;
   session: GameSession;
   wallet: WalletInfo | null | undefined;
 }
 
-export function ArenaRegistrationPanel({ sessionId, session, wallet }: ArenaRegistrationPanelProps) {
-  const t = useTranslations();
-  const { isAuthenticated, requireAuth } = useAuth();
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+export function ArenaRegistrationPanel({ session, wallet }: ArenaRegistrationPanelProps) {
+  const t = useTranslations("arena");
+  const sessionId = session.id;
+  const { requireAuth } = useAuth();
   const { data: myCartelas = [] } = useMyCartelas(sessionId);
-  const { data: availableData } = useAvailableCartelas(sessionId);
-  const { data: registrationState } = useRegistrationStateQuery(sessionId, true);
-  const registerMutation = useRegisterCartelaMutation();
+  const { data: catalog = [], isLoading: catalogLoading } = useCartelaCatalog();
+  const { data: registration } = useRegistrationStateQuery(sessionId);
+  const bulkMutation = useBulkRegisterMutation();
+  const singleMutation = useRegisterCartelaMutation();
   const reserveMutation = useReserveCartelaMutation();
-  const confirmReservationMutation = useConfirmReservationMutation();
-  const cancelReservationMutation = useCancelReservationMutation();
+  const confirmMutation = useConfirmReservationMutation();
+  const cancelMutation = useCancelReservationMutation();
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [paymentSource, setPaymentSource] = useState<RegistrationPaymentSource>("MONEY_WALLET");
-  const [activeReservation, setActiveReservation] = useState<CartelaReservationResult | null>(null);
+  const [payWithTickets, setPayWithTickets] = useState(false);
+  const [reservation, setReservation] = useState<CartelaReservationResult | null>(null);
 
-  const canUseBonus = Boolean(wallet && wallet.bonusCartelas > 0 && !session.isBigGame);
-  const canUseBigTicket = Boolean(wallet && wallet.bigGameTicketBalance > 0 && session.isBigGame);
+  const items = useMemo(() => buildPickerItems(catalog, registration, myCartelas), [catalog, registration, myCartelas]);
+  const ownedCount = useMemo(() => items.filter((i) => i.state === "mine").length, [items]);
+  const remaining = remainingCartelaSlots(session.maxCartelasPerPlayer ?? registration?.maxCartelasPerPlayer, ownedCount);
+  const { selectedIds, toggle, quickPick, remove, clear } = useRegistrationSelection(items, remaining);
 
-  const myCartelaIds = useMemo(() => new Set(myCartelas.map((c) => c.id)), [myCartelas]);
-  const heldByOthers = useMemo(() => {
-    const held = new Set<string>();
-    (registrationState?.reservedCartelas ?? []).forEach((r) => {
-      if (r.owner === "RESERVED_OTHER") held.add(r.cartelaId);
-    });
-    (registrationState?.registeredCartelas ?? []).forEach((r) => {
-      if (r.owner === "OTHER") held.add(r.cartelaId);
-    });
-    return held;
-  }, [registrationState]);
+  const canUseTickets = Boolean(session.isBigGame && (wallet?.bigGameTicketBalance ?? 0) > 0);
+  const cost = registrationCost({
+    count: selectedIds.size,
+    entryFee: session.entryFee,
+    isFreeGame: Boolean(session.isBonus),
+    bonusCartelas: wallet?.bonusCartelas ?? 0,
+    isBigGame: Boolean(session.isBigGame),
+    payWithTickets: canUseTickets && payWithTickets,
+    tickets: wallet?.bigGameTicketBalance ?? 0,
+  });
+  const paymentSource = canUseTickets && payWithTickets ? "BIG_GAME_TICKET" : "MONEY_WALLET";
 
-  const pickerItems: AvailableCartelaItem[] = useMemo(
-    () =>
-      (availableData?.cartelas || []).map((c) => ({
-        id: c.id,
-        cartelaNumber: c.cartelaNumber,
-        matrix: c.matrix,
-        isOwned: myCartelaIds.has(c.id),
-        isHeld: heldByOthers.has(c.id),
-      })),
-    [availableData?.cartelas, heldByOthers, myCartelaIds],
+  const register = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const numberOf = new Map(items.map((i) => [i.id, i.cartelaNumber]));
+      try {
+        if (session.slotId) {
+          const result = await bulkMutation.mutateAsync({
+            sessionId,
+            slotId: session.slotId,
+            cartelas: ids.map((id) => ({ cartelaId: id, cartelaNumber: numberOf.get(id) ?? 0 })),
+            paymentSource,
+          });
+          remove(ids);
+          if (result.registered.length > 0) {
+            haptics.notification("success");
+            toast.success(t("registeredCount", { count: result.registered.length }));
+          }
+          if (result.failures.length > 0) {
+            haptics.notification("warning");
+            toast.error(result.failures[0].reason || t("someCartelasFailed", { count: result.failures.length }));
+          }
+          return;
+        }
+        // No slot id (legacy payload): register one by one on the session.
+        for (const id of ids) await singleMutation.mutateAsync({ sessionId, cartelaId: id, paymentSource });
+        remove(ids);
+        haptics.notification("success");
+        toast.success(t("registeredCount", { count: ids.length }));
+      } catch (err) {
+        haptics.notification("error");
+        toast.error(errorMessage(err, t("registerFailed")));
+      }
+    },
+    [items, session.slotId, sessionId, paymentSource, bulkMutation, singleMutation, remove, t],
   );
-  const pickerById = useMemo(() => new Map(pickerItems.map((p) => [p.id, p])), [pickerItems]);
 
-  const toggleSelect = useCallback((id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const freeItems = () => pickerItems.filter((c) => !c.isOwned && !c.isHeld);
-
-  const handleQuickPick = (count: number) => {
-    const additions = freeItems()
-      .filter((c) => !selectedIds.has(c.id))
-      .slice(0, count)
-      .map((c) => c.id);
-    setSelectedIds((prev) => new Set([...prev, ...additions]));
+  const handleRegister = () => {
+    const ids = [...selectedIds];
+    requireAuth(() => void register(ids), "guest_prompt");
   };
 
-  const handleFilterPick = (type: "odds" | "evens" | "random" | "clear") => {
-    if (type === "clear") {
-      setSelectedIds(new Set());
-      return;
-    }
-    const available = freeItems();
-    const picked =
-      type === "random"
-        ? [...available].sort(() => 0.5 - Math.random()).slice(0, 3)
-        : available.filter((c) => (type === "odds" ? c.cartelaNumber % 2 !== 0 : c.cartelaNumber % 2 === 0)).slice(0, 5);
-    setSelectedIds(new Set(picked.map((c) => c.id)));
-  };
-
-  const handleQuickReserveSingle = async (cartelaId: string, cartelaNumber: number) => {
-    if (!isAuthenticated) {
-      requireAuth(() => {
-        const signInNote = "Signed in! Tap any card to hold it.";
-        toast.info(signInNote);
-      }, "guest_prompt");
-      return;
-    }
-    try {
-      const res = await reserveMutation.mutateAsync({ sessionId, cartelaId });
-      setActiveReservation({ ...res, cartelaNumber: res.cartelaNumber ?? cartelaNumber });
-      haptics.selection();
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Could not hold cartela";
-      toast.error(errMsg);
-    }
-  };
-
-  const handleRegisterSelected = async () => {
-    if (selectedIds.size === 0) return;
-    if (!isAuthenticated) {
-      requireAuth(() => {
-        const confirmMsg = "Signed in! Review and confirm your cartela purchase.";
-        toast.info(confirmMsg);
-      }, "guest_prompt");
-      return;
-    }
-    const ids = Array.from(selectedIds);
-    try {
-      await registerMutation.mutateAsync({
-        sessionId,
-        slotId: session.gameSlotId || session.gameSlot?.id || session.id,
-        cartelas: ids.map((id) => ({ cartelaId: id, cartelaNumber: pickerById.get(id)?.cartelaNumber ?? 1 })),
-        cartelaIds: ids,
-        paymentSource,
-      });
-      haptics.notification("success");
-      const okMsg = `Registered ${ids.length} cartela(s)!`;
-      toast.success(okMsg);
-      setSelectedIds(new Set());
-    } catch (err) {
-      haptics.notification("error");
-      const errMsg = err instanceof Error ? err.message : "Failed to register cartelas";
-      toast.error(errMsg);
-    }
-  };
-
-  const singleSelected = selectedIds.size === 1 ? pickerById.get(Array.from(selectedIds)[0]) : undefined;
-  const sourceButton = (source: RegistrationPaymentSource, label: string, activeClass: string) => (
-    <button
-      type="button"
-      onClick={() => setPaymentSource(source)}
-      className={`flex-1 rounded-xl py-1.5 text-[11px] font-bold tabular-nums transition ${
-        paymentSource === source ? `${activeClass} font-black` : "bg-surface-raised text-muted-foreground"
-      }`}
-    >
-      {label}
-    </button>
+  const hold = useCallback(
+    async (item: PickerItem) => {
+      try {
+        const res = await reserveMutation.mutateAsync({ sessionId, cartelaId: item.id, cartelaNumber: item.cartelaNumber });
+        haptics.selection();
+        setReservation(res);
+      } catch (err) {
+        toast.error(errorMessage(err, t("holdFailed")));
+      }
+    },
+    [reserveMutation, sessionId, t],
   );
+
+  const handleHold = (item: PickerItem) => requireAuth(() => void hold(item), "guest_prompt");
+
+  const handleConfirm = (reservationId: string) => {
+    confirmMutation.mutate(
+      { reservationId, sessionId },
+      {
+        onSuccess: () => {
+          setReservation(null);
+          clear();
+          haptics.notification("success");
+          toast.success(t("registeredCount", { count: 1 }));
+        },
+        onError: (err) => toast.error(errorMessage(err, t("registerFailed"))),
+      },
+    );
+  };
+
+  const handleCancel = useCallback(
+    (reservationId: string) => {
+      setReservation((current) => (current?.id === reservationId ? null : current));
+      cancelMutation.mutate({ reservationId, sessionId });
+    },
+    [cancelMutation, sessionId],
+  );
+
+  const singlePrice = registrationCost({
+    count: 1,
+    entryFee: session.entryFee,
+    isFreeGame: Boolean(session.isBonus),
+    bonusCartelas: wallet?.bonusCartelas ?? 0,
+    isBigGame: Boolean(session.isBigGame),
+    payWithTickets: false,
+    tickets: 0,
+  }).cashCost;
 
   return (
     <div className="space-y-3">
-      {(canUseBonus || canUseBigTicket) && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-card p-2">
-          {sourceButton(
-            "MONEY_WALLET",
-            t("useCashBalance"),
-            "bg-purple-700 text-white dark:bg-amber-500 dark:text-slate-950",
-          )}
-          {canUseBonus &&
-            sourceButton(
-              "BONUS_CARTELA",
-              `${t("useBonusCartela")} (${wallet?.bonusCartelas})`,
-              "bg-amber-500 text-slate-950",
-            )}
-          {canUseBigTicket &&
-            sourceButton(
-              "BIG_GAME_TICKET",
-              `${t("useBigGameTicket")} (${wallet?.bigGameTicketBalance})`,
-              "bg-amber-500 text-slate-950",
-            )}
+      <RegistrationCountdown scheduledStartAt={session.scheduledStartAt ?? null} entryFee={session.entryFee} isFree={Boolean(session.isBonus)} />
+
+      {canUseTickets && (
+        <div className="flex gap-1.5 rounded-2xl border border-border bg-card p-1.5" role="radiogroup">
+          {([false, true] as const).map((tickets) => (
+            <button
+              key={String(tickets)}
+              type="button"
+              role="radio"
+              aria-checked={payWithTickets === tickets}
+              onClick={() => setPayWithTickets(tickets)}
+              className={`flex-1 rounded-xl py-2 text-[11px] font-bold tabular-nums transition ${
+                payWithTickets === tickets ? "bg-purple-800 text-white dark:bg-amber-500 dark:text-slate-950" : "text-muted-foreground"
+              }`}
+            >
+              {tickets ? `${t("payWithTickets")} (${wallet?.bigGameTicketBalance ?? 0})` : t("payWithBalance")}
+            </button>
+          ))}
         </div>
       )}
 
-      {activeReservation ? (
+      {reservation && (
         <CartelaReservationSheet
-          reservation={activeReservation}
-          entryFee={session.entryFee}
-          isConfirming={confirmReservationMutation.isPending}
-          isCancelling={cancelReservationMutation.isPending}
-          onConfirm={(reservationId) => {
-            void confirmReservationMutation
-              .mutateAsync({ reservationId, sessionId })
-              .then(() => {
-                setActiveReservation(null);
-                const okMsg = t("buySuccess");
-                toast.success(okMsg);
-              })
-              .catch((err) => {
-                const errMsg = err instanceof Error ? err.message : "Confirmation failed";
-                toast.error(errMsg);
-              });
-          }}
-          onCancel={(reservationId) => {
-            void cancelReservationMutation
-              .mutateAsync({ reservationId, sessionId })
-              .finally(() => setActiveReservation(null));
-          }}
+          reservation={reservation}
+          priceLabel={singlePrice > 0 ? singlePrice.toLocaleString() : null}
+          isConfirming={confirmMutation.isPending}
+          isCancelling={cancelMutation.isPending}
+          onConfirm={handleConfirm}
+          onCancel={handleCancel}
         />
-      ) : null}
+      )}
 
       <BulkRegistrationBar
-        entryFee={paymentSource === "MONEY_WALLET" ? session.entryFee : 0}
-        userBalance={wallet?.balance ?? 0}
         selectedCount={selectedIds.size}
-        onQuickPick={handleQuickPick}
-        onFilterPick={handleFilterPick}
-        onRegister={() => void handleRegisterSelected()}
-        isRegistering={registerMutation.isPending}
+        remaining={remaining}
+        cost={cost}
+        cashBalance={wallet?.balance ?? 0}
+        isRegistering={bulkMutation.isPending || singleMutation.isPending}
+        onQuickPick={quickPick}
+        onClear={clear}
+        onRegister={handleRegister}
       />
 
       <CartelaPickerGrid
-        cartelas={pickerItems}
+        items={items}
         selectedIds={selectedIds}
-        onToggleSelect={toggleSelect}
-        isLoading={!availableData}
+        onToggleSelect={toggle}
+        onHoldPreview={handleHold}
+        isLoading={catalogLoading}
+        disabled={reserveMutation.isPending || remaining <= 0}
       />
-
-      {singleSelected && !activeReservation && (
-        <button
-          type="button"
-          onClick={() => void handleQuickReserveSingle(singleSelected.id, singleSelected.cartelaNumber)}
-          disabled={reserveMutation.isPending}
-          className="w-full rounded-2xl border border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-black text-amber-600 dark:text-amber-300"
-        >
-          ⏱ Hold Single Card #{singleSelected.cartelaNumber} for 10s
-        </button>
-      )}
     </div>
   );
 }

@@ -1,88 +1,83 @@
 "use client";
 
-import React from "react";
-
-interface CalledBall {
-  number: number;
-  letter: string;
-  order: number;
-}
+import { memo } from "react";
+import { LayoutGrid } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useSecondsUntil } from "../hooks/use-server-now";
+import type { CalledBall } from "../live-state-engine";
+import { BingoBall } from "./ui/bingo-ball";
 
 interface CalledBallStripProps {
   balls: CalledBall[];
+  /** Next auto-call deadline; hidden while a claim pauses calling. */
+  nextAutoCallAt?: string | null;
+  isPaused?: boolean;
   onOpenBoard?: () => void;
 }
 
-const LETTER_COLORS: Record<string, string> = {
-  B: "bg-[#2196F3] border-blue-400 text-white shadow-blue-500/40",
-  I: "bg-[#E53935] border-red-400 text-white shadow-red-500/40",
-  N: "bg-[#43A047] border-green-400 text-white shadow-green-500/40",
-  G: "bg-[#8E24AA] border-purple-400 text-white shadow-purple-500/40",
-  O: "bg-[#FB8C00] border-amber-400 text-white shadow-amber-500/40",
-};
+const RECENT_COUNT = 8;
 
-export function CalledBallStrip({ balls, onOpenBoard }: CalledBallStripProps) {
-  const latestBall = balls[balls.length - 1];
-  const previousBalls = balls.slice(0, -1).reverse();
+function NextBallCountdown({ at }: { at: string }) {
+  const t = useTranslations("arena");
+  const seconds = useSecondsUntil(at);
+  return (
+    <span className="tabular-nums" aria-live="off">
+      {t("nextBallIn", { seconds })}
+    </span>
+  );
+}
+
+/** Latest ball + recent balls + next-ball countdown (mobile `CalledNumbersStrip`). */
+export const CalledBallStrip = memo(function CalledBallStrip({
+  balls,
+  nextAutoCallAt,
+  isPaused = false,
+  onOpenBoard,
+}: CalledBallStripProps) {
+  const t = useTranslations("arena");
+  const latest = balls[balls.length - 1];
+  const recent = balls.slice(-RECENT_COUNT - 1, -1).reverse();
 
   return (
-    <div className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 shadow-sm transition-colors">
-      {/* Latest Drawn Ball */}
-      <div className="flex flex-col items-center">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-          Current
-        </span>
-        {latestBall ? (
-          <div
-            className={`mt-1 flex h-14 w-14 flex-col items-center justify-center rounded-2xl border-2 font-black shadow-lg animate-bounce ${
-              LETTER_COLORS[latestBall.letter] || "bg-purple-700 text-white"
-            }`}
-          >
-            <span className="text-[10px] leading-none opacity-80">
-              {latestBall.letter}
-            </span>
-            <span className="text-xl leading-none">{latestBall.number}</span>
-          </div>
+    <div className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 shadow-sm">
+      <div className="flex w-16 flex-col items-center gap-1">
+        {latest ? (
+          <BingoBall key={latest.order} number={latest.number} letter={latest.letter} size="lg" highlight className="animate-in zoom-in-50 duration-300" />
         ) : (
-          <div className="mt-1 flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed border-border bg-surface-raised text-xs text-muted-foreground">
-            Waiting
+          <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-border text-[10px] font-bold text-muted-foreground">
+            {t("waiting")}
           </div>
         )}
       </div>
 
-      {/* Previously Called Balls Carousel */}
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex items-center justify-between pb-1 text-[10px] font-semibold text-muted-foreground">
-          <span>Recent Balls ({balls.length}/75)</span>
-          {onOpenBoard && (
-            <button
-              type="button"
-              onClick={onOpenBoard}
-              className="text-purple-700 dark:text-amber-400 hover:opacity-80 font-bold"
-            >
-              View Board ↗
-            </button>
-          )}
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+          <span className="tabular-nums">{t("drawnCount", { count: balls.length })}</span>
+          {isPaused ? (
+            <span className="font-bold text-amber-600 dark:text-amber-400">{t("callingPaused")}</span>
+          ) : nextAutoCallAt ? (
+            <NextBallCountdown at={nextAutoCallAt} />
+          ) : null}
         </div>
-
-        <div className="flex items-center gap-2 overflow-x-auto py-1 scrollbar-none">
-          {previousBalls.length === 0 ? (
-            <span className="text-xs text-muted-foreground italic">No previous balls</span>
+        <div className="flex items-center gap-1.5 overflow-hidden [mask-image:linear-gradient(to_right,black_80%,transparent)]">
+          {recent.length === 0 ? (
+            <span className="text-xs italic text-muted-foreground">{t("noPreviousBalls")}</span>
           ) : (
-            previousBalls.map((b) => (
-              <div
-                key={`${b.letter}-${b.number}-${b.order}`}
-                className={`flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-xl border text-xs font-black shadow-sm ${
-                  LETTER_COLORS[b.letter] || "bg-surface-raised text-foreground"
-                }`}
-              >
-                <span className="text-[8px] leading-none opacity-75">{b.letter}</span>
-                <span className="text-xs leading-none">{b.number}</span>
-              </div>
-            ))
+            recent.map((b) => <BingoBall key={b.order} number={b.number} letter={b.letter} size="sm" />)
           )}
         </div>
       </div>
+
+      {onOpenBoard && (
+        <button
+          type="button"
+          onClick={onOpenBoard}
+          aria-label={t("openBoard")}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-raised text-foreground active:scale-95"
+        >
+          <LayoutGrid className="h-4 w-4" />
+        </button>
+      )}
     </div>
   );
-}
+});

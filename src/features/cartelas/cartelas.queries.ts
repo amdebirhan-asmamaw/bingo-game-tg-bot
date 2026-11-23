@@ -1,19 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { cartelasApi, type RegistrationPaymentSource } from "./cartelas.api";
+import type { BulkRegistrationResult, Cartela } from "./cartelas.types";
 
 export const cartelaKeys = {
   all: ["cartelas"] as const,
   myCartelas: (sessionId: string) => [...cartelaKeys.all, "my", sessionId] as const,
-  available: (sessionId?: string) => [...cartelaKeys.all, "available", sessionId] as const,
+  catalog: () => [...cartelaKeys.all, "catalog"] as const,
+  board: (cartelaId: string) => [...cartelaKeys.all, "board", cartelaId] as const,
 };
 
 export function useMyCartelas(sessionId?: string) {
   const { data: session, status } = useSession();
-  const isEnabled =
-    status === "authenticated" &&
-    Boolean(session?.authenticated) &&
-    Boolean(sessionId);
+  const isEnabled = status === "authenticated" && Boolean(session?.authenticated) && Boolean(sessionId);
 
   return useQuery({
     queryKey: cartelaKeys.myCartelas(sessionId || ""),
@@ -23,58 +22,74 @@ export function useMyCartelas(sessionId?: string) {
   });
 }
 
-export function useAvailableCartelas(sessionId?: string) {
+/** The catalog is static for the app's lifetime: load once, keep forever. */
+export function useCartelaCatalog() {
   return useQuery({
-    queryKey: cartelaKeys.available(sessionId),
-    queryFn: () => cartelasApi.getAvailableCartelas(sessionId),
-    staleTime: 5000,
+    queryKey: cartelaKeys.catalog(),
+    queryFn: () => cartelasApi.getCatalog(),
+    staleTime: Infinity,
+    gcTime: Infinity,
   });
+}
+
+function mergeCartelas(current: Cartela[] | undefined, incoming: Cartela[]): Cartela[] {
+  const byId = new Map((current ?? []).map((c) => [c.id, c]));
+  incoming.forEach((c) => byId.set(c.id, c));
+  return [...byId.values()].sort((a, b) => a.cartelaNumber - b.cartelaNumber);
+}
+
+/**
+ * Write a confirmed registration into the cache without letting an older in-flight
+ * `/my-cartelas` response overwrite it: cancel first, write, then refetch fresh.
+ */
+export async function commitRegisteredCartelas(
+  queryClient: QueryClient,
+  sessionId: string,
+  update: { replaceWith?: Cartela[] | null; add?: Cartela[] },
+): Promise<void> {
+  const key = cartelaKeys.myCartelas(sessionId);
+  await queryClient.cancelQueries({ queryKey: key });
+  queryClient.setQueryData<Cartela[]>(key, (current) =>
+    update.replaceWith ? mergeCartelas([], update.replaceWith) : mergeCartelas(current, update.add ?? []),
+  );
+  void queryClient.invalidateQueries({ queryKey: key });
+  void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+  void queryClient.invalidateQueries({ queryKey: ["games", "registration-state", sessionId] });
 }
 
 export function useRegisterCartelaMutation() {
   const queryClient = useQueryClient();
-
   return useMutation({
-    mutationFn: async ({
+    mutationFn: ({
       sessionId,
-      slotId,
-      cartelas,
-      cartelaIds,
       cartelaId,
-      paymentSource = "MONEY_WALLET",
+      paymentSource,
     }: {
       sessionId: string;
-      slotId?: string;
-      cartelas?: Array<{ cartelaId: string; cartelaNumber: number }>;
-      cartelaIds?: string[];
-      cartelaId?: string;
+      cartelaId: string;
       paymentSource?: RegistrationPaymentSource;
-    }) => {
-      // 1. Bulk atomic registration when slotId and cartelas list are provided
-      if (slotId && cartelas && cartelas.length > 0) {
-        return cartelasApi.registerSlotCartelasBulk(slotId, cartelas, paymentSource);
-      }
+    }) => cartelasApi.registerCartela(sessionId, cartelaId, paymentSource),
+    onSuccess: (cartela, vars) => commitRegisteredCartelas(queryClient, vars.sessionId, { add: [cartela] }),
+  });
+}
 
-      // 2. Single or fallback item registration
-      const ids = cartelaIds || (cartelaId ? [cartelaId] : []);
-      if (ids.length === 1) {
-        return cartelasApi.registerCartela(sessionId, ids[0], paymentSource);
-      }
-
-      const results = [];
-      for (const id of ids) {
-        const res = await cartelasApi.registerCartela(sessionId, id, paymentSource);
-        results.push(res);
-      }
-      return results;
-    },
-    onSuccess: (_, variables) => {
-      void queryClient.invalidateQueries({
-        queryKey: cartelaKeys.myCartelas(variables.sessionId),
-      });
-      void queryClient.invalidateQueries({ queryKey: cartelaKeys.available(variables.sessionId) });
-      void queryClient.invalidateQueries({ queryKey: ["wallet"] });
-      void queryClient.invalidateQueries({ queryKey: ["games"] });
-    },
+export function useBulkRegisterMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      slotId,
+      cartelas,
+      paymentSource,
+    }: {
+      sessionId: string;
+      slotId: string;
+      cartelas: Array<{ cartelaId: string; cartelaNumber: number }>;
+      paymentSource?: RegistrationPaymentSource;
+    }): Promise<BulkRegistrationResult> => cartelasApi.registerBulk(slotId, cartelas, paymentSource),
+    onSuccess: (result, vars) =>
+      commitRegisteredCartelas(queryClient, vars.sessionId, {
+        replaceWith: result.myCartelas,
+        add: result.registered,
+      }),
   });
 }
