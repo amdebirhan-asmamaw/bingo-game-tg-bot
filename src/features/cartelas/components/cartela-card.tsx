@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { memo, useEffect, useMemo, useState } from "react";
 import { flattenCartelaMatrix, FREE_CELL_INDEX, evaluateCartelaPatterns } from "../cartela-evaluator";
 import { haptics } from "@/lib/telegram/haptics";
 import { getSelectedDabber, type DabberOption } from "@/lib/theme/dabber-theme";
@@ -24,17 +24,20 @@ const COLUMN_HEADERS = [
   { letter: "O", bg: "bg-[#FB8C00]", text: "text-white" },
 ];
 
-export function CartelaCard({
+const EMPTY_CALLED: Set<number> = new Set();
+
+/** Memoized: pass stable `markedIndices` / `calledNumbersSet` / `onToggleMark` to skip re-renders. */
+export const CartelaCard = memo(function CartelaCard({
   cartelaNumber,
   matrix,
   markedIndices,
-  calledNumbersSet = new Set(),
+  calledNumbersSet = EMPTY_CALLED,
   onToggleMark,
   isInteractive = true,
   isOneAway = false,
 }: CartelaCardProps) {
-  const cells = flattenCartelaMatrix(matrix);
-  const evaluation = evaluateCartelaPatterns(markedIndices);
+  const cells = useMemo(() => flattenCartelaMatrix(matrix), [matrix]);
+  const evaluation = useMemo(() => evaluateCartelaPatterns(markedIndices), [markedIndices]);
   const [dabber, setDabber] = useState<DabberOption>(() => getSelectedDabber());
 
   // Listen to local dabber change if changed elsewhere
@@ -134,4 +137,4 @@ export function CartelaCard({
       </div>
     </div>
   );
-}
+});

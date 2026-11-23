@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import confetti from "canvas-confetti";
+import { fireConfetti } from "@/lib/effects/confetti";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { claimsApi } from "../claims.api";
@@ -61,7 +61,7 @@ export function ClaimButton({
       if (response.status === "VALID" || response.status === "CHECKING" || response.status === "PENDING") {
         haptics.notification("success");
         void soundEffects.playSound("bingo_valid");
-        confetti({
+        fireConfetti({
           particleCount: 100,
           spread: 70,
           origin: { y: 0.6 },

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from "react";
-import confetti from "canvas-confetti";
+import { fireConfetti } from "@/lib/effects/confetti";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
 import { useTranslations } from "next-intl";
@@ -61,12 +61,12 @@ export function WinnerDialog({
     if (isOpen) {
       soundEffects.playSound("winner_window");
       haptics.notification("success");
-      confetti({
+      fireConfetti({
         particleCount: 150,
         spread: 80,
         origin: { y: 0.5 },
       });
-      setCurrentIndex(0);
+      // currentIndex starts at 0: the dialog is mounted fresh each time it opens.
     }
   }, [isOpen]);
 
