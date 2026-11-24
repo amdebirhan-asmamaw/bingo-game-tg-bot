@@ -20,9 +20,19 @@ const subscribeStatus = (onChange: () => void) => socketService.onStatusChange((
 const getStatus = () => socketService.isConnected();
 const getServerStatus = () => false;
 
+const subscribeRoomMembership = (onChange: () => void) =>
+  socketService.onRoomMembershipChange(() => onChange());
+const getRoomMembership = () => socketService.isInSessionRoom();
+const getServerRoomMembership = () => false;
+
 /** Connection status without going through context (avoids re-rendering unrelated consumers). */
 export function useSocketConnected(): boolean {
   return useSyncExternalStore(subscribeStatus, getStatus, getServerStatus);
+}
+
+/** True while the socket is authenticated and actively joined to a `session:<id>` room (left `games:public`). */
+export function useInSessionRoom(): boolean {
+  return useSyncExternalStore(subscribeRoomMembership, getRoomMembership, getServerRoomMembership);
 }
 
 const SocketContext = createContext<SocketContextType>({
@@ -50,13 +60,15 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   // Re-authenticate the socket handshake when the login state changes.
   useEffect(() => {
     if (status === "loading") return;
+    const authenticated = status === "authenticated" && Boolean(session?.authenticated);
+    socketService.setAuthContext(authenticated);
     const authKey =
-      status === "authenticated" && session?.user?.id ? `auth:${session.user.id}` : "guest";
+      authenticated && session?.user?.id ? `auth:${session.user.id}` : "guest";
     if (prevAuthKeyRef.current !== null && prevAuthKeyRef.current !== authKey) {
       socketService.reconnectWithCurrentAuth();
     }
     prevAuthKeyRef.current = authKey;
-  }, [status, session?.user?.id]);
+  }, [status, session?.authenticated, session?.user?.id]);
 
   const value = React.useMemo(
     () => ({ isConnected, joinSession, leaveSession, on }),

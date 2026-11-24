@@ -17,8 +17,10 @@ interface CartelaPickerGridProps {
   items: PickerItem[];
   selectedIds: ReadonlySet<string>;
   onToggleSelect: (id: string) => void;
-  /** Hold the card for a few seconds and show its board. */
+  /** Hold a single card for preview, or recover an existing `RESERVED_ME` hold. */
   onHoldPreview: (item: PickerItem) => void;
+  /** Hold all selected available cards for multi-card board preview. */
+  onBulkHoldPreview?: (items: PickerItem[]) => void;
   isLoading?: boolean;
   disabled?: boolean;
 }
@@ -28,7 +30,7 @@ const STATE_CLASS: Record<PickerCellState, string> = {
   mine: "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   taken: "border-transparent bg-surface-muted text-muted-foreground/60 line-through",
   held: "border-dashed border-border bg-surface-muted text-muted-foreground/70",
-  heldByMe: "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  heldByMe: "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-400/50",
 };
 
 const PickerCell = memo(function PickerCell({
@@ -36,21 +38,26 @@ const PickerCell = memo(function PickerCell({
   selected,
   disabled,
   onToggleSelect,
+  onRecoverHold,
 }: {
   item: PickerItem;
   selected: boolean;
   disabled: boolean;
   onToggleSelect: (id: string) => void;
+  onRecoverHold: (item: PickerItem) => void;
 }) {
+  const isHeldByMe = item.state === "heldByMe";
   const selectable = item.state === "available" && !disabled;
+  const interactive = selectable || selected || (isHeldByMe && !disabled);
   return (
     <button
       type="button"
-      disabled={!selectable && !selected}
+      disabled={!interactive}
       aria-pressed={selected}
       onClick={() => {
         haptics.selection();
-        onToggleSelect(item.id);
+        if (isHeldByMe) onRecoverHold(item);
+        else onToggleSelect(item.id);
       }}
       className={cn(
         "flex h-10 items-center justify-center rounded-xl border text-xs font-black tabular-nums transition active:scale-95",
@@ -68,6 +75,7 @@ export function CartelaPickerGrid({
   selectedIds,
   onToggleSelect,
   onHoldPreview,
+  onBulkHoldPreview,
   isLoading = false,
   disabled = false,
 }: CartelaPickerGridProps) {
@@ -79,8 +87,11 @@ export function CartelaPickerGrid({
     () => (deferredQuery ? items.filter((i) => String(i.cartelaNumber).startsWith(deferredQuery)) : items),
     [items, deferredQuery],
   );
-  const singleSelected =
-    selectedIds.size === 1 ? items.find((i) => selectedIds.has(i.id) && i.state === "available") : undefined;
+  const selectedItems = useMemo(
+    () => items.filter((i) => selectedIds.has(i.id) && i.state === "available"),
+    [items, selectedIds],
+  );
+  const singleSelected = selectedItems.length === 1 ? selectedItems[0] : undefined;
 
   if (isLoading) {
     return <div className="h-56 animate-pulse rounded-2xl border border-border bg-card" aria-busy="true" />;
@@ -108,6 +119,7 @@ export function CartelaPickerGrid({
       <div className="flex flex-wrap items-center gap-3 text-[10px] font-semibold text-muted-foreground">
         <Legend className="border border-border bg-surface-raised" label={t("legend.available")} />
         <Legend className="bg-amber-400" label={t("legend.selected")} />
+        <Legend className="bg-amber-500/35 border border-amber-500" label="Held" />
         <Legend className="bg-emerald-500" label={t("legend.mine")} />
         <Legend className="bg-surface-muted" label={t("legend.taken")} />
       </div>
@@ -123,12 +135,13 @@ export function CartelaPickerGrid({
               selected={selectedIds.has(item.id)}
               disabled={disabled}
               onToggleSelect={onToggleSelect}
+              onRecoverHold={onHoldPreview}
             />
           ))}
         </div>
       )}
 
-      {singleSelected && (
+      {singleSelected ? (
         <button
           type="button"
           onClick={() => onHoldPreview(singleSelected)}
@@ -138,7 +151,17 @@ export function CartelaPickerGrid({
           <Eye className="h-4 w-4" />
           {t("holdAndPreview", { number: singleSelected.cartelaNumber })}
         </button>
-      )}
+      ) : selectedItems.length > 1 && onBulkHoldPreview ? (
+        <button
+          type="button"
+          onClick={() => onBulkHoldPreview(selectedItems)}
+          disabled={disabled}
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-black text-amber-700 disabled:opacity-50 dark:text-amber-300"
+        >
+          <Eye className="h-4 w-4" />
+          Hold & Preview {selectedItems.length} Cards
+        </button>
+      ) : null}
     </div>
   );
 }

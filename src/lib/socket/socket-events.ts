@@ -71,3 +71,12 @@ export interface BroadcastSocketPayload {
   createdAt?: string;
   expiresAt?: string | null;
 }
+
+export interface RegistrationCashbackPayload {
+  userId?: string;
+  amount: string | number;
+  sessionQualifyingCount?: number;
+  lifetimeQualifyingCount?: number;
+  tierMinCartelas?: number;
+  gameSessionId?: string;
+}

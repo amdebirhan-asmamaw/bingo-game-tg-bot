@@ -1,21 +1,35 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applySessionCartelaChanges,
+  mapBigGameCurrent,
+  mapBigGameSlotRoundWinners,
   mapCalledNumbers,
+  mapChainSessionRoundWinners,
   mapClaimResponse,
+  mapDisplayConfig,
   mapOperations,
   mapRegistrationState,
   mapSession,
   mapWinnerResults,
   mergeSessionViews,
 } from "../features/games/games.mappers";
+import { parseChainRound, parseSessionCartelasUpdated } from "../lib/socket/socket-payloads";
 import { mapCatalog, mapGameCartelas } from "../features/cartelas/cartelas.mappers";
 import { initialLiveState, liveGameReducer, mergeCalledBalls, type CalledBall } from "../features/games/live-state-engine";
 import { getClaimBlocker } from "../features/claims/claim-eligibility";
 import { ClaimStore, RECHECK_BACKOFF_MS, type ClaimTransport } from "../features/claims/claim-store";
-import { registrationCost, remainingCartelaSlots, sampleWithoutReplacement } from "../features/cartelas/registration-rules";
+import {
+  canUseBonusCartelas,
+  registrationCost,
+  remainingCartelaSlots,
+  sampleWithoutReplacement,
+} from "../features/cartelas/registration-rules";
 import { buildPickerItems } from "../features/games/hooks/use-registration-selection";
-import { resolveLivePresentationPhase } from "../features/games/live-presentation-phase";
+import {
+  resolveLivePresentationPhase,
+  shouldShowMissedRoundSplit,
+} from "../features/games/live-presentation-phase";
 import { ApiError } from "../lib/http/api-client";
 import type { ClaimOutcome } from "../features/games/games.mappers";
 
@@ -416,4 +430,174 @@ test("buildPickerItems marks mine / taken / held from registration state", () =>
     [],
   );
   assert.deepEqual(items.map((i) => i.state), ["available", "taken", "held", "mine"]);
+});
+
+// ---------- Big Game, Chain Game, deltas, missed-round & category rules ----------
+
+test("mapBigGameCurrent handles null and flat backend session envelope", () => {
+  assert.equal(mapBigGameCurrent(null), null);
+  const mapped = mapBigGameCurrent({
+    id: "bg-sess-1",
+    gameSlotId: "slot-bg",
+    category: "BIG_GAME",
+    status: "PLAYING",
+    roundIndex: 1,
+    roundCount: 3,
+    entryFee: "50.00",
+    prizeAmount: "5000.00",
+    bigGameName: "Sunday Jackpot",
+    bigGameTicketBalance: 4,
+    bigGameTicketSlotId: "slot-bg",
+    heldWaitingForLiveSlot: true,
+    blockingLiveGame: { sessionId: "norm-1", playCode: "G-12", status: "PLAYING" },
+    finishedRounds: [{ roundIndex: 0, prizeAmount: "0", winners: [] }],
+    nextRoundRegistration: {
+      id: "bg-sess-2",
+      gameSlotId: "slot-bg",
+      category: "BIG_GAME",
+      status: "READY",
+      roundIndex: 2,
+      roundCount: 3,
+      entryFee: "50.00",
+      prizeAmount: "5000.00",
+    },
+  });
+  assert.equal(mapped?.session.id, "bg-sess-1");
+  assert.equal(mapped?.bigGameName, "Sunday Jackpot");
+  assert.equal(mapped?.bigGameTicketBalance, 4);
+  assert.equal(mapped?.heldWaitingForLiveSlot, true);
+  assert.equal(mapped?.blockingLiveGame?.playCode, "G-12");
+  assert.equal(mapped?.nextRoundRegistration?.id, "bg-sess-2");
+});
+
+test("canUseBonusCartelas & remainingCartelaSlots match backend category rules", () => {
+  assert.equal(canUseBonusCartelas("NORMAL"), true);
+  assert.equal(canUseBonusCartelas("BIG_GOTD"), false);
+  assert.equal(canUseBonusCartelas("CHAIN_GAME"), false);
+  assert.equal(canUseBonusCartelas("BONUS"), false);
+  assert.equal(canUseBonusCartelas("BIG_GAME"), false);
+
+  assert.equal(
+    registrationCost({
+      count: 2,
+      entryFee: 20,
+      category: "BIG_GOTD",
+      isFreeGame: false,
+      bonusCartelas: 5,
+      isBigGame: false,
+      payWithTickets: false,
+      tickets: 0,
+    }).cashCost,
+    40,
+  );
+  assert.equal(
+    remainingCartelaSlots(null, 2, { category: "BONUS", remainingFreeCartelas: 3 }),
+    3,
+  );
+  assert.equal(remainingCartelaSlots(null, 2, { category: "BIG_GOTD" }), 3);
+  assert.equal(
+    remainingCartelaSlots(2, 99, { category: "BIG_GAME" }),
+    Number.POSITIVE_INFINITY,
+  );
+});
+
+test("applySessionCartelaChanges updates delta ownership using actorUserId", () => {
+  const initial = mapRegistrationState({
+    sessionId: "s1",
+    registeredCartelasSummary: [{ cartelaId: "c1", cartelaNumber: 1, owner: "RESERVED_ME", status: "RESERVED" }],
+    myCartelaIds: [],
+    entryFee: "10",
+    maxCartelasPerPlayer: 10,
+    remainingFreeCartelas: null,
+    registeredCartelasCount: 0,
+    reservedCartelasCount: 1,
+  })!;
+  const event = parseSessionCartelasUpdated({
+    sessionId: "s1",
+    slotId: "slot1",
+    registeredCartelasCount: 1,
+    changes: [
+      { cartelaId: "c1", cartelaNumber: 1, owner: "AVAILABLE" },
+      { cartelaId: "c2", cartelaNumber: 2, owner: "OTHER", actorUserId: "user-me" },
+      { cartelaId: "c3", cartelaNumber: 3, owner: "RESERVED_OTHER", actorUserId: "user-other" },
+    ],
+  })!;
+  const updated = applySessionCartelaChanges(initial, event.changes, "user-me", event.registeredCartelasCount);
+  assert.deepEqual(
+    updated.cartelas.map((c) => [c.cartelaId, c.owner]),
+    [
+      ["c2", "ME"],
+      ["c3", "RESERVED_OTHER"],
+    ],
+  );
+  assert.deepEqual(updated.myCartelaIds, ["c2"]);
+  assert.equal(updated.registeredCartelasCount, 1);
+});
+
+test("parseChainRound preserves roundPrizeAmount, winners, and roundCount", () => {
+  const ev = parseChainRound({
+    sessionId: "chain-1",
+    finishedRoundIndex: 1,
+    nextRoundIndex: 2,
+    roundCount: 3,
+    roundPrizeAmount: "400",
+    winningNumber: 22,
+    pausedUntil: "2026-11-24T10:00:15.000Z",
+    winners: [{ cartelaNumber: 7, amount: "400", owner: "ME" }],
+  });
+  assert.equal(ev?.finishedRoundIndex, 1);
+  assert.equal(ev?.roundIndex, 2);
+  assert.equal(ev?.roundPrizeAmount, 400);
+  assert.equal(ev?.winners[0]?.cartelaNumber, 7);
+});
+
+test("shouldShowMissedRoundSplit activates only when spectator has 0 cards and next READY game exists", () => {
+  const live = mapSession(operationItem)!;
+  const nextReady = mapSession({ ...operationItem, sessionId: "sess-2", rawStatus: "READY" })!;
+  assert.equal(
+    shouldShowMissedRoundSplit({
+      isDeepLinkedSession: false,
+      game: live,
+      phase: "liveCalling",
+      myCartelasCount: 0,
+      nextRegistration: nextReady,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldShowMissedRoundSplit({
+      isDeepLinkedSession: false,
+      game: live,
+      phase: "liveCalling",
+      myCartelasCount: 1,
+      nextRegistration: nextReady,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldShowMissedRoundSplit({
+      isDeepLinkedSession: true,
+      game: live,
+      phase: "liveCalling",
+      myCartelasCount: 0,
+      nextRegistration: nextReady,
+    }),
+    false,
+  );
+});
+
+test("round-winners & display-config mappers normalize backend responses", () => {
+  const chainWinners = mapChainSessionRoundWinners({
+    sessionId: "chain-1",
+    roundCount: 2,
+    rounds: [{ roundIndex: 1, status: "FINISHED", prizeAmount: "200.00", winnerResults: [] }],
+  });
+  assert.equal(chainWinners?.rounds[0]?.prizeAmount, 200);
+  const bgWinners = mapBigGameSlotRoundWinners({
+    slotId: "bg-slot",
+    roundCount: 2,
+    rounds: [{ roundIndex: 1, sessionId: "s1", status: "FINISHED", prizeAmount: "1000.00", winnerResults: [] }],
+  });
+  assert.equal(bgWinners?.rounds[0]?.prizeAmount, 1000);
+  assert.equal(mapDisplayConfig({ bigGameAnnouncementEnabled: false }).bigGameAnnouncementEnabled, false);
 });

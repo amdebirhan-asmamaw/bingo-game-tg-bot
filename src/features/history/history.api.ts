@@ -117,6 +117,60 @@ function normalizeHistoryItem(raw: RawBackendHistoryItem): AttendedGameEntry {
   };
 }
 
+interface RawWinnerResultItem {
+  gameCartelaId: string;
+  cartelaId: string;
+  cartelaNumber: number;
+  owner?: "ME" | "OTHER";
+  phoneNumber?: string | null;
+  amount: string;
+  b?: number[];
+  i?: (number | string)[];
+  n?: (number | string | null)[];
+  g?: number[];
+  o?: number[];
+  completedPatterns?: Array<{
+    name?: string;
+    key?: string;
+    cellIndices?: number[];
+    cells?: Array<[number, number]>;
+  }>;
+}
+
+function toNumericColumn(col: Array<number | string | null> | undefined): (number | null)[] | undefined {
+  if (!Array.isArray(col)) return undefined;
+  return col.map((cell) => {
+    if (cell == null || cell === "FREE") return null;
+    const n = Number(cell);
+    return Number.isFinite(n) ? n : null;
+  });
+}
+
+function normalizeWinnerResult(item: RawWinnerResultItem): SessionWinnerResultItem {
+  return {
+    gameCartelaId: item.gameCartelaId,
+    cartelaId: item.cartelaId,
+    cartelaNumber: Number(item.cartelaNumber),
+    owner: item.owner,
+    phoneNumber: item.phoneNumber ?? null,
+    amount: String(item.amount ?? "0"),
+    b: item.b?.map(Number),
+    i: item.i?.map(Number),
+    n: toNumericColumn(item.n),
+    g: item.g?.map(Number),
+    o: item.o?.map(Number),
+    completedPatterns: (item.completedPatterns ?? []).map((p) => {
+      const cellIndices =
+        Array.isArray(p.cellIndices) && p.cellIndices.length > 0
+          ? p.cellIndices
+          : (p.cells ?? [])
+              .filter((c): c is [number, number] => Array.isArray(c) && c.length === 2)
+              .map(([row, col]) => row * 5 + col);
+      return { name: p.name ?? p.key, key: p.key, cellIndices };
+    }),
+  };
+}
+
 export const historyApi = {
   async getMyHistory(page = 1, pageSize = 20): Promise<PaginatedResponse<AttendedGameEntry>> {
     const { data } = await apiClient.get<
@@ -151,31 +205,39 @@ export const historyApi = {
   }> {
     const [ballsRes, winnersRes] = await Promise.all([
       apiClient
-        .get<SessionCalledBall[] | { items?: SessionCalledBall[] }>(
+        .get<SessionCalledBall[] | { items?: SessionCalledBall[]; calledNumbers?: SessionCalledBall[] }>(
           `/games/sessions/${encodeURIComponent(sessionId)}/called-numbers`,
         )
         .catch(() => ({ data: [] as SessionCalledBall[] })),
       apiClient
-        .get<SessionWinnerResultItem[] | { winners?: SessionWinnerResultItem[] }>(
-          `/games/sessions/${encodeURIComponent(sessionId)}/winner-results`,
-        )
-        .catch(() => ({ data: [] as SessionWinnerResultItem[] })),
+        .get<
+          | RawWinnerResultItem[]
+          | { winnerResults?: RawWinnerResultItem[]; winners?: RawWinnerResultItem[] }
+        >(`/games/sessions/${encodeURIComponent(sessionId)}/winner-results`)
+        .catch(() => ({ data: [] as RawWinnerResultItem[] })),
     ]);
 
     const rawBalls = ballsRes.data;
     const calledNumbers = Array.isArray(rawBalls)
       ? rawBalls
-      : Array.isArray(rawBalls?.items)
-        ? rawBalls.items
-        : [];
+      : Array.isArray(rawBalls?.calledNumbers)
+        ? rawBalls.calledNumbers
+        : Array.isArray(rawBalls?.items)
+          ? rawBalls.items
+          : [];
 
     const rawWinners = winnersRes.data;
-    const winnerResults = Array.isArray(rawWinners)
+    const rawWinnerList = Array.isArray(rawWinners)
       ? rawWinners
-      : Array.isArray(rawWinners?.winners)
-        ? rawWinners.winners
-        : [];
+      : Array.isArray(rawWinners?.winnerResults)
+        ? rawWinners.winnerResults
+        : Array.isArray(rawWinners?.winners)
+          ? rawWinners.winners
+          : [];
 
-    return { calledNumbers, winnerResults };
+    return {
+      calledNumbers,
+      winnerResults: rawWinnerList.map(normalizeWinnerResult),
+    };
   },
 };

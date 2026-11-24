@@ -193,10 +193,81 @@ export interface CartelaReservationResult {
   matrix?: number[][];
 }
 
+export interface BulkReservationResult {
+  sessionId: string;
+  reservations: CartelaReservationResult[];
+  failures: Array<{ cartelaId: string; reason: string }>;
+}
+
+export interface BigGameRoundWinnerSummary {
+  userId?: string;
+  fullName?: string;
+  cartelaNumber: number;
+  amount: number;
+}
+
+export interface BigGameRoundSummary {
+  roundIndex: number;
+  sessionId?: string | null;
+  status?: string;
+  prizeAmount: number;
+  winners: BigGameRoundWinnerSummary[];
+}
+
 export interface BigGameSlotItem {
   slot: GameSlotSummary;
   session?: GameSession | null;
   myTicketCount?: number;
+}
+
+export interface BigGameCurrentState {
+  session: GameSession;
+  nextRoundRegistration: GameSession | null;
+  bigGameName: string | null;
+  bigGameTicketBalance: number;
+  bigGameTicketSlotId: string | null;
+  heldWaitingForLiveSlot: boolean;
+  blockingLiveGame: {
+    sessionId: string | null;
+    playCode: string | null;
+    category: string | null;
+    status: GameStatus | null;
+  } | null;
+  previousRound: BigGameRoundSummary | null;
+  finishedRounds: BigGameRoundSummary[];
+}
+
+export interface BigGameSlotRoundWinners {
+  slotId: string;
+  roundCount: number;
+  rounds: Array<{
+    roundIndex: number;
+    sessionId: string;
+    status: string;
+    prizeAmount: number;
+    winnerResults: SessionWinnerResult[];
+  }>;
+}
+
+export interface ChainSessionRoundWinners {
+  sessionId: string;
+  roundCount: number;
+  rounds: Array<{
+    roundIndex: number;
+    status: string;
+    outcome?: string;
+    gameRuleKey?: string | null;
+    gameRuleName?: string | null;
+    winningBallLetter?: string | null;
+    winningBallNumber?: number | null;
+    prizeAmount: number;
+    winnerResults: SessionWinnerResult[];
+  }>;
+}
+
+export interface AppDisplayConfig {
+  bigGameAnnouncementEnabled: boolean;
+  winnerPhoneDisplayMode: string;
 }
 
 /** A winning card, as shown in the result dialog. */

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, type Dispatch } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/features/auth/use-auth";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { useSocketConnected } from "@/lib/socket/socket-provider";
@@ -12,16 +13,19 @@ import {
   parseNumberCalled,
   parseOperationUpdated,
   parsePrizeUpdated,
+  parseServerTimestamp,
+  parseSessionCartelasUpdated,
   parseSessionPayload,
   payloadSessionId,
+  type ChainRoundEvent,
 } from "@/lib/socket/socket-payloads";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { cartelaKeys } from "@/features/cartelas/cartelas.queries";
 import { getClaimStore } from "@/features/claims/claim-store";
 import { gamesApi } from "../games.api";
 import { gameKeys } from "../games.queries";
-import { mergeSessionViews } from "../games.mappers";
-import type { GameSession } from "../games.types";
+import { applySessionCartelaChanges, isTerminalStatus, mergeSessionViews } from "../games.mappers";
+import type { GameSession, OperationsSnapshot, SessionRegistrationState } from "../games.types";
 import { LiveResumeSyncCoordinator, serverClock, type LiveGameAction } from "../live-state-engine";
 
 /** Poll called numbers this often while the socket is down (mobile parity). */
@@ -32,8 +36,8 @@ interface ArenaSocketSyncOptions {
   /** GameCartela ids owned by the player in this session (read through a ref). */
   myCartelaIds: ReadonlySet<string>;
   dispatch: Dispatch<LiveGameAction>;
-  /** A chain round restarted: per-round UI state (marks) must reset. */
-  onRoundReset: () => void;
+  /** Fired when a chain round ends (inter-round summary + pause). */
+  onChainRoundFinished?: (event: ChainRoundEvent) => void;
 }
 
 function patchSession(
@@ -44,26 +48,60 @@ function patchSession(
   queryClient.setQueryData<GameSession>(gameKeys.session(sessionId), (prev) => (prev ? patch(prev) : prev));
 }
 
+function patchOperationsSession(
+  queryClient: QueryClient,
+  sessionId: string,
+  patch: (prev: GameSession) => GameSession,
+): void {
+  queryClient.setQueryData<OperationsSnapshot>(gameKeys.operations(), (ops) => {
+    if (!ops) return ops;
+    return {
+      ...ops,
+      liveGame: ops.liveGame?.id === sessionId ? patch(ops.liveGame) : ops.liveGame,
+      checkingGame: ops.checkingGame?.id === sessionId ? patch(ops.checkingGame) : ops.checkingGame,
+      registrationOpenGame:
+        ops.registrationOpenGame?.id === sessionId
+          ? patch(ops.registrationOpenGame)
+          : ops.registrationOpenGame,
+    };
+  });
+}
+
 function upsertSession(queryClient: QueryClient, next: GameSession): void {
   queryClient.setQueryData<GameSession>(gameKeys.session(next.id), (prev) => mergeSessionViews(prev, next) ?? next);
 }
 
 /**
  * Owns the realtime lifecycle of one live session:
- * - joins the session room once per session, leaves it when the round ends so the
- *   public room (next game) is restored;
- * - keeps called numbers in sync on mount / (re)connect / resume / order gaps, and
- *   polls while disconnected;
- * - turns every game event into a reducer action, a cache patch or a claim-store input.
+ * - joins `session:<id>` when authenticated (leaving guests in `games:public`)
+ *   and restores `games:public` on any terminal transition (`FINISHED`, `NO_WINNER`, `CANCELLED`);
+ * - keeps called numbers in sync on mount / (re)connect / resume / order gaps;
+ * - turns every game event into a reducer action, a cache patch, or a claim-store input.
  */
-export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundReset }: ArenaSocketSyncOptions) {
+export function useArenaSocketSync({
+  sessionId,
+  myCartelaIds,
+  dispatch,
+  onChainRoundFinished,
+}: ArenaSocketSyncOptions) {
   const queryClient = useQueryClient();
   const isConnected = useSocketConnected();
+  const { isAuthenticated, user } = useAuth();
   const coordinatorRef = useRef(new LiveResumeSyncCoordinator(750));
 
-  const latestRef = useRef({ myCartelaIds, onRoundReset });
+  const latestRef = useRef({
+    myCartelaIds,
+    onChainRoundFinished,
+    currentUserId: user?.id ?? null,
+    isAuthenticated,
+  });
   useEffect(() => {
-    latestRef.current = { myCartelaIds, onRoundReset };
+    latestRef.current = {
+      myCartelaIds,
+      onChainRoundFinished,
+      currentUserId: user?.id ?? null,
+      isAuthenticated,
+    };
   });
 
   const syncSnapshot = useCallback(
@@ -111,7 +149,9 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
   // Room membership + event handlers: one subscription per session.
   useEffect(() => {
     if (!sessionId) return;
-    socketService.joinSession(sessionId);
+    if (isAuthenticated) {
+      socketService.joinSession(sessionId);
+    }
     const claims = getClaimStore(sessionId);
     const isOurs = (payload: unknown) => payloadSessionId(payload) === sessionId;
     const isMine = (gameCartelaId: string | null) =>
@@ -123,7 +163,7 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
     const onRoundEnded = () => {
       // Restore `games:public` so the next READY game's events reach us.
       socketService.leaveSession(sessionId);
-      invalidate(gameKeys.operations(), cartelaKeys.myCartelas(sessionId), ["wallet"]);
+      invalidate(gameKeys.operations(), gameKeys.bigGame(), cartelaKeys.myCartelas(sessionId), ["wallet"]);
     };
 
     const unsubs = [
@@ -132,11 +172,15 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
         if (!event || event.sessionId !== sessionId) return;
         serverClock.syncWithServer(event.serverNow);
         dispatch({ type: "ADD_CALLED_BALL", sessionId, ball: event.ball });
-        patchSession(queryClient, sessionId, (prev) => ({
+        const applyCalledPatch = (prev: GameSession): GameSession => ({
           ...prev,
+          status: prev.status === "READY" ? "PLAYING" : prev.status,
           nextAutoCallAt: event.nextAutoCallAt,
           calledNumbersCount: Math.max(prev.calledNumbersCount ?? 0, event.ball.order),
-        }));
+        });
+        patchSession(queryClient, sessionId, applyCalledPatch);
+        patchOperationsSession(queryClient, sessionId, applyCalledPatch);
+
         if (event.ball.order > lastAnnouncedOrder) {
           lastAnnouncedOrder = event.ball.order;
           soundEffects.announceBall(event.ball.letter, event.ball.number);
@@ -144,6 +188,7 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
       }),
 
       socketService.on(SOCKET_EVENTS.GAME_STATUS_CHANGED, (payload) => {
+        serverClock.syncWithServer(parseServerTimestamp(payload));
         const next = parseSessionPayload(payload);
         if (!next || next.id !== sessionId) return;
         upsertSession(queryClient, next);
@@ -152,6 +197,24 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
           invalidate(gameKeys.winnerResults(sessionId), cartelaKeys.myCartelas(sessionId));
         } else if (next.status === "PLAYING") {
           dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: null });
+          invalidate(gameKeys.operations(), gameKeys.bigGame());
+        } else if (isTerminalStatus(next.status)) {
+          dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: null });
+          if (next.status === "FINISHED" || next.status === "NO_WINNER") {
+            invalidate(gameKeys.winnerResults(sessionId));
+          }
+          onRoundEnded();
+        }
+      }),
+
+      socketService.on(SOCKET_EVENTS.SESSION_UPDATED, (payload) => {
+        serverClock.syncWithServer(parseServerTimestamp(payload));
+        const next = parseSessionPayload(payload);
+        if (!next || next.id !== sessionId) return;
+        upsertSession(queryClient, next);
+        patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, next) ?? prev);
+        if (isTerminalStatus(next.status)) {
+          onRoundEnded();
         }
       }),
 
@@ -182,7 +245,9 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
         const event = parseClaimEvent(payload);
         if (!event || event.sessionId !== sessionId) return;
         dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: event.gameCartelaId });
-        if (isMine(event.gameCartelaId)) claims.applyFailed(event);
+        if (isMine(event.gameCartelaId) || event.claimAttemptId != null) {
+          claims.applyFailed(event);
+        }
       }),
 
       ...[
@@ -210,6 +275,7 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
       ),
 
       socketService.on(SOCKET_EVENTS.GAME_FINISHED, (payload) => {
+        serverClock.syncWithServer(parseServerTimestamp(payload));
         const next = parseSessionPayload(payload);
         if (!next || next.id !== sessionId) return;
         upsertSession(queryClient, next);
@@ -233,42 +299,54 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
       socketService.on(SOCKET_EVENTS.CHAIN_ROUND_FINISHED, (payload) => {
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
-        patchSession(queryClient, sessionId, (prev) => ({ ...prev, roundPausedUntil: event.pausedUntil }));
+        patchSession(queryClient, sessionId, (prev) => ({
+          ...prev,
+          roundPausedUntil: event.pausedUntil,
+          winnerWindowEndsAt: null,
+        }));
+        latestRef.current.onChainRoundFinished?.(event);
         invalidate(gameKeys.session(sessionId), gameKeys.chainRounds(sessionId), gameKeys.winnerResults(sessionId));
       }),
 
       socketService.on(SOCKET_EVENTS.CHAIN_ROUND_STARTED, (payload) => {
+        // CHAIN_GAME plays all rounds inside ONE GameSession: called balls and marked cells
+        // are NEVER cleared between rounds — only per-round claims & round metadata advance.
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
-        lastAnnouncedOrder = 0;
         claims.resetRound();
-        dispatch({ type: "RESET_ROUND" });
-        latestRef.current.onRoundReset();
-        patchSession(queryClient, sessionId, (prev) => ({
+        dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: null });
+        dispatch({ type: "WINNER_WINDOW", endsAt: null });
+        const patchChainStart = (prev: GameSession): GameSession => ({
           ...prev,
           roundIndex: event.roundIndex ?? prev.roundIndex,
+          roundCount: event.roundCount ?? prev.roundCount,
+          roundPrizeAmount: event.roundPrizeAmount ?? prev.roundPrizeAmount,
           roundPausedUntil: null,
-          calledNumbersCount: 0,
-        }));
-        invalidate(gameKeys.session(sessionId), cartelaKeys.myCartelas(sessionId));
-        void syncSnapshot(true);
+          winnerWindowEndsAt: null,
+        });
+        patchSession(queryClient, sessionId, patchChainStart);
+        patchOperationsSession(queryClient, sessionId, patchChainStart);
+        invalidate(gameKeys.session(sessionId), gameKeys.chainRounds(sessionId), cartelaKeys.myCartelas(sessionId));
       }),
 
       socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, (payload) => {
         const event = parsePrizeUpdated(payload);
         if (!event || event.sessionId !== sessionId) return;
-        patchSession(queryClient, sessionId, (prev) => ({
+        const applyPrize = (prev: GameSession): GameSession => ({
           ...prev,
           prizeAmount: event.prizeAmount ?? prev.prizeAmount,
           prizePool: event.prizeAmount ?? prev.prizePool,
           registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
           registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
-        }));
+        });
+        patchSession(queryClient, sessionId, applyPrize);
+        patchOperationsSession(queryClient, sessionId, applyPrize);
       }),
 
       socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, (payload) => {
         const event = parseOperationUpdated(payload);
         if (!event || event.sessionId !== sessionId) return;
+        serverClock.syncWithServer(event.serverNow);
         if (event.reason === "auto_call_changed") {
           patchSession(queryClient, sessionId, (prev) => ({ ...prev, nextAutoCallAt: event.nextAutoCallAt }));
         } else if (event.reason !== "number_called") {
@@ -277,7 +355,42 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
       }),
 
       socketService.on(SOCKET_EVENTS.SESSION_CARTELAS_UPDATED, (payload) => {
-        if (!isOurs(payload)) return;
+        const event = parseSessionCartelasUpdated(payload);
+        if (!event || event.sessionId !== sessionId) return;
+        if (event.prizeAmount != null || event.registeredCartelasCount != null) {
+          const applyCount = (prev: GameSession): GameSession => ({
+            ...prev,
+            prizeAmount: event.prizeAmount ?? prev.prizeAmount,
+            prizePool: event.prizeAmount ?? prev.prizePool,
+            registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
+            registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
+          });
+          patchSession(queryClient, sessionId, applyCount);
+          patchOperationsSession(queryClient, sessionId, applyCount);
+        }
+
+        const prevReg = queryClient.getQueryData<SessionRegistrationState>(
+          gameKeys.registrationState(sessionId),
+        );
+        if (prevReg && event.changes.length > 0) {
+          queryClient.setQueryData<SessionRegistrationState>(
+            gameKeys.registrationState(sessionId),
+            applySessionCartelaChanges(
+              prevReg,
+              event.changes,
+              latestRef.current.currentUserId,
+              event.registeredCartelasCount,
+            ),
+          );
+          const involvesMe = event.changes.some(
+            (c) =>
+              latestRef.current.currentUserId &&
+              c.actorUserId === latestRef.current.currentUserId &&
+              c.owner === "OTHER",
+          );
+          if (involvesMe) invalidate(cartelaKeys.myCartelas(sessionId), ["wallet"]);
+          return;
+        }
         invalidate(gameKeys.registrationState(sessionId));
       }),
 
@@ -292,7 +405,7 @@ export function useArenaSocketSync({ sessionId, myCartelaIds, dispatch, onRoundR
       socketService.leaveSession(sessionId);
       unsubs.forEach((unsub) => unsub());
     };
-  }, [sessionId, dispatch, queryClient, syncSnapshot]);
+  }, [sessionId, isAuthenticated, dispatch, queryClient, syncSnapshot]);
 
   return { resync: syncSnapshot };
 }

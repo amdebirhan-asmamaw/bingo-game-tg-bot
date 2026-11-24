@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Award, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { flattenCartelaMatrix, FREE_CELL_INDEX } from "@/features/cartelas/cartela-evaluator";
 import { fireConfetti } from "@/lib/effects/confetti";
@@ -9,10 +9,15 @@ import { haptics } from "@/lib/telegram/haptics";
 import { BINGO_COLUMN_COLORS, BINGO_LETTERS } from "@/lib/theme/bingo-colors";
 import { cn } from "@/lib/utils";
 import { CURRENCY } from "@/lib/utils/money.util";
+import { useBigGameSlotRoundWinnersQuery, useChainRoundWinnersQuery } from "../games.queries";
 import type { SessionWinnerResult } from "../games.types";
 
 interface WinnerDialogProps {
   results: SessionWinnerResult[];
+  sessionId?: string;
+  slotId?: string | null;
+  isChainGame?: boolean;
+  isBigGame?: boolean;
   onClose: () => void;
 }
 
@@ -60,11 +65,27 @@ function WinnerBoard({ result }: { result: SessionWinnerResult }) {
   );
 }
 
-/** Round result: every winning card with its pattern, winning ball and payout. */
-export function WinnerDialog({ results, onClose }: WinnerDialogProps) {
+/** Round result: winning card(s) with pattern highlights, winning ball, payout, and all-rounds tabs for Chain/Big Game. */
+export function WinnerDialog({
+  results,
+  sessionId,
+  slotId,
+  isChainGame = false,
+  isBigGame = false,
+  onClose,
+}: WinnerDialogProps) {
   const t = useTranslations("arena");
   const ordered = useMemo(() => [...results].sort((a, b) => Number(b.isMine) - Number(a.isMine)), [results]);
   const [index, setIndex] = useState(0);
+  const [tab, setTab] = useState<"round" | "allRounds">("round");
+
+  const { data: chainWinners } = useChainRoundWinnersQuery(sessionId, Boolean(isChainGame && sessionId));
+  const { data: bigGameWinners } = useBigGameSlotRoundWinnersQuery(
+    slotId ?? undefined,
+    Boolean(isBigGame && slotId),
+  );
+  const allRounds = isChainGame ? chainWinners?.rounds : isBigGame ? bigGameWinners?.rounds : undefined;
+
   const iWon = ordered.some((r) => r.isMine);
   const myTotal = ordered.filter((r) => r.isMine).reduce((sum, r) => sum + r.amount, 0);
 
@@ -84,7 +105,7 @@ export function WinnerDialog({ results, onClose }: WinnerDialogProps) {
       aria-modal="true"
       aria-label={iWon ? t("youWon") : t("roundWinners")}
     >
-      <div className="relative w-full max-w-sm space-y-4 rounded-3xl border-2 border-amber-400 bg-card p-5 text-center shadow-2xl">
+      <div className="relative max-h-[88vh] w-full max-w-sm space-y-4 overflow-y-auto rounded-3xl border-2 border-amber-400 bg-card p-5 text-center shadow-2xl">
         <button
           type="button"
           onClick={onClose}
@@ -106,54 +127,116 @@ export function WinnerDialog({ results, onClose }: WinnerDialogProps) {
               +{myTotal.toLocaleString()} {CURRENCY}
             </p>
           )}
-          {ordered.length > 1 && (
+          {ordered.length > 1 && tab === "round" && (
             <p className="mt-0.5 text-[11px] font-bold text-muted-foreground">{t("splitWin", { count: ordered.length })}</p>
           )}
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-border bg-surface-raised p-3">
-          <div className="flex items-center justify-between text-xs">
-            <span className="rounded-md border border-border bg-card px-2 py-0.5 font-black tabular-nums">
-              #{current.cartelaNumber}
-              {current.isMine && <span className="ml-1 text-emerald-600 dark:text-emerald-400">· {t("yours")}</span>}
-            </span>
-            <span className="font-black tabular-nums text-amber-600 dark:text-amber-400">
-              {current.amount.toLocaleString()} {CURRENCY}
-            </span>
+        {allRounds && allRounds.length > 1 && (
+          <div className="flex rounded-xl border border-border bg-surface-raised p-1">
+            <button
+              type="button"
+              onClick={() => setTab("round")}
+              className={cn(
+                "flex-1 rounded-lg py-1.5 text-[11px] font-black transition",
+                tab === "round" ? "bg-amber-400 text-slate-950" : "text-muted-foreground",
+              )}
+            >
+              {t("roundWinners")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("allRounds")}
+              className={cn(
+                "flex-1 rounded-lg py-1.5 text-[11px] font-black transition",
+                tab === "allRounds" ? "bg-amber-400 text-slate-950" : "text-muted-foreground",
+              )}
+            >
+              All Rounds ({allRounds.length})
+            </button>
           </div>
-          <WinnerBoard result={current} />
-          {current.lastCalledNumber && (
-            <p className="text-[11px] text-muted-foreground">
-              {t("winningBall")}: <strong className="text-foreground">{current.lastCalledNumber.letter}-{current.lastCalledNumber.number}</strong>
-            </p>
-          )}
-          {current.phoneNumber && <p className="text-[11px] tabular-nums text-muted-foreground">{current.phoneNumber}</p>}
-        </div>
+        )}
 
-        {ordered.length > 1 && (
-          <div className="flex items-center justify-center gap-3">
-            <button
-              type="button"
-              disabled={index === 0}
-              onClick={() => setIndex((i) => Math.max(0, i - 1))}
-              aria-label={t("previous")}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface-raised disabled:opacity-30"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-xs font-bold tabular-nums">
-              {index + 1} / {ordered.length}
-            </span>
-            <button
-              type="button"
-              disabled={index >= ordered.length - 1}
-              onClick={() => setIndex((i) => Math.min(ordered.length - 1, i + 1))}
-              aria-label={t("next")}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface-raised disabled:opacity-30"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+        {tab === "allRounds" && allRounds ? (
+          <div className="space-y-2 text-left">
+            {allRounds.map((round) => (
+              <div key={round.roundIndex} className="rounded-2xl border border-border bg-surface-raised p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-black">
+                  <span>Round {round.roundIndex}</span>
+                  <span className="text-amber-600 dark:text-amber-400 tabular-nums">
+                    {round.prizeAmount.toLocaleString()} {CURRENCY}
+                  </span>
+                </div>
+                {round.winnerResults.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">{t("noWinnerTitle")}</p>
+                ) : (
+                  <div className="space-y-1">
+                    {round.winnerResults.map((w) => (
+                      <div
+                        key={w.gameCartelaId}
+                        className="flex items-center justify-between rounded-xl border border-border bg-card px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="flex items-center gap-1 font-bold tabular-nums">
+                          <Award className="h-3 w-3 text-amber-500" />#{w.cartelaNumber}
+                          {w.isMine ? ` (${t("yours")})` : w.phoneNumber ? ` · ${w.phoneNumber}` : ""}
+                        </span>
+                        <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {w.amount.toLocaleString()} {CURRENCY}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
+        ) : (
+          <>
+            <div className="space-y-3 rounded-2xl border border-border bg-surface-raised p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="rounded-md border border-border bg-card px-2 py-0.5 font-black tabular-nums">
+                  #{current.cartelaNumber}
+                  {current.isMine && <span className="ml-1 text-emerald-600 dark:text-emerald-400">· {t("yours")}</span>}
+                </span>
+                <span className="font-black tabular-nums text-amber-600 dark:text-amber-400">
+                  {current.amount.toLocaleString()} {CURRENCY}
+                </span>
+              </div>
+              <WinnerBoard result={current} />
+              {current.lastCalledNumber && (
+                <p className="text-[11px] text-muted-foreground">
+                  {t("winningBall")}: <strong className="text-foreground">{current.lastCalledNumber.letter}-{current.lastCalledNumber.number}</strong>
+                </p>
+              )}
+              {current.phoneNumber && <p className="text-[11px] tabular-nums text-muted-foreground">{current.phoneNumber}</p>}
+            </div>
+
+            {ordered.length > 1 && (
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  onClick={() => setIndex((i) => Math.max(0, i - 1))}
+                  aria-label={t("previous")}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface-raised disabled:opacity-30"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="text-xs font-bold tabular-nums">
+                  {index + 1} / {ordered.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={index >= ordered.length - 1}
+                  onClick={() => setIndex((i) => Math.min(ordered.length - 1, i + 1))}
+                  aria-label={t("next")}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-surface-raised disabled:opacity-30"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         <button

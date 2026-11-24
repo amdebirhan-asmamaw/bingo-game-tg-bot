@@ -1,5 +1,12 @@
 import { apiClient } from "@/lib/http/api-client";
-import type { BulkRegisterResponseDto, CartelaBoardDto, GameCartelaDto } from "@/features/games/contracts/backend.dto";
+import type {
+  BulkRegisterResponseDto,
+  BulkReserveResponseDto,
+  CartelaBoardDto,
+  GameCartelaDto,
+} from "@/features/games/contracts/backend.dto";
+import { mapReservation } from "@/features/games/games.mappers";
+import type { BulkReservationResult } from "@/features/games/games.types";
 import { mapBoard, mapCatalog, mapGameCartela, mapGameCartelas } from "./cartelas.mappers";
 import type { BulkRegistrationResult, Cartela, CartelaCatalogItem } from "./cartelas.types";
 
@@ -66,6 +73,40 @@ export const cartelasApi = {
       registered: mapGameCartelas(data?.successes),
       failures: Array.isArray(data?.failures) ? data.failures : [],
       myCartelas: Array.isArray(data?.myCartelas) ? mapGameCartelas(data.myCartelas) : null,
+    };
+  },
+
+  async reserveBulkBySlot(
+    slotId: string,
+    cartelaIds: string[],
+    numberById?: ReadonlyMap<string, number>,
+  ): Promise<BulkReservationResult> {
+    const { data } = await apiClient.post<BulkReserveResponseDto>(
+      `/games/slots/${enc(slotId)}/reserve-cartelas-bulk`,
+      { cartelaIds },
+      { timeoutMs: BULK_TIMEOUT_MS },
+    );
+    return {
+      sessionId: data.sessionId,
+      reservations: (data.reservations ?? []).map((r) => mapReservation(r, numberById?.get(r.cartelaId))),
+      failures: Array.isArray(data?.failures) ? data.failures : [],
+    };
+  },
+
+  async reserveBulkBySession(
+    sessionId: string,
+    cartelaIds: string[],
+    numberById?: ReadonlyMap<string, number>,
+  ): Promise<BulkReservationResult> {
+    const { data } = await apiClient.post<BulkReserveResponseDto>(
+      `/games/sessions/${enc(sessionId)}/reserve-cartelas-bulk`,
+      { cartelaIds },
+      { timeoutMs: BULK_TIMEOUT_MS },
+    );
+    return {
+      sessionId: data.sessionId || sessionId,
+      reservations: (data.reservations ?? []).map((r) => mapReservation(r, numberById?.get(r.cartelaId))),
+      failures: Array.isArray(data?.failures) ? data.failures : [],
     };
   },
 };

@@ -283,3 +283,46 @@ export interface TimeConfigDto {
   finishedResultDisplaySeconds?: number;
   serverNow?: string;
 }
+
+export interface DisplayConfigDto {
+  bigGameAnnouncementEnabled?: boolean;
+  winnerPhoneDisplayMode?: string;
+}
+
+export interface BulkReserveResponseDto {
+  sessionId: string;
+  reservations: ReservationDto[];
+  failures: Array<{ cartelaId: string; reason: string }>;
+}
+
+export interface BigGameRoundSummaryDto {
+  roundIndex: number;
+  sessionId?: string | null;
+  status?: string;
+  prizeAmount?: string | number | null;
+  winners?: Array<{
+    userId?: string;
+    fullName?: string;
+    cartelaNumber: number;
+    amount: string | number;
+  }>;
+}
+
+export interface BigGameCurrentDto extends SessionDto {
+  registeredByMoneyCount?: number;
+  registeredByTicketCount?: number;
+  registeredByCarriedCount?: number;
+  heldWaitingForLiveSlot?: boolean;
+  blockingLiveGame?: {
+    sessionId?: string;
+    playCode?: string | null;
+    category?: string;
+    status?: WireGameStatus;
+  } | null;
+  previousRound?: BigGameRoundSummaryDto | null;
+  finishedRounds?: BigGameRoundSummaryDto[];
+  bigGameTicketBalance?: number;
+  bigGameTicketSlotId?: string | null;
+  bigGameName?: string | null;
+  nextRoundRegistration?: BigGameCurrentDto | null;
+}

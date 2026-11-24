@@ -93,3 +93,26 @@ export function useBulkRegisterMutation() {
       }),
   });
 }
+
+export function useBulkReserveMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      sessionId,
+      slotId,
+      cartelaIds,
+      numberById,
+    }: {
+      sessionId: string;
+      slotId?: string | null;
+      cartelaIds: string[];
+      numberById?: ReadonlyMap<string, number>;
+    }) =>
+      slotId
+        ? cartelasApi.reserveBulkBySlot(slotId, cartelaIds, numberById)
+        : cartelasApi.reserveBulkBySession(sessionId, cartelaIds, numberById),
+    onSettled: (_data, _err, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ["games", "registration-state", vars.sessionId] });
+    },
+  });
+}

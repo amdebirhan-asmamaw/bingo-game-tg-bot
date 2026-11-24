@@ -100,3 +100,38 @@ export function secondsUntilIso(iso?: string | null, nowMs = Date.now()): number
   if (!Number.isFinite(targetMs)) return 0;
   return Math.max(0, Math.ceil((targetMs - nowMs) / 1000));
 }
+
+export interface MissedRoundSplitParams {
+  isDeepLinkedSession: boolean;
+  game: GameSession | null | undefined;
+  phase: LivePresentationPhase;
+  myCartelasCount: number;
+  myCartelasLoading?: boolean;
+  nextRegistration: GameSession | null | undefined;
+}
+
+const LIVE_SPECTATOR_PHASES: ReadonlySet<LivePresentationPhase> = new Set([
+  "liveWaitingFirstBall",
+  "liveCalling",
+  "checking",
+  "winnerWindow",
+]);
+
+/**
+ * Mirrors mobile `LiveUiMode.missedRoundRegistration`: when a live game is running
+ * without any cartelas owned by the player and the next round is already READY for
+ * registration, show a compact live preview above the next round's registration panel.
+ */
+export function shouldShowMissedRoundSplit({
+  isDeepLinkedSession,
+  game,
+  phase,
+  myCartelasCount,
+  myCartelasLoading = false,
+  nextRegistration,
+}: MissedRoundSplitParams): boolean {
+  if (isDeepLinkedSession || !game || !nextRegistration) return false;
+  if (myCartelasLoading || myCartelasCount > 0) return false;
+  if (nextRegistration.id === game.id || nextRegistration.status !== "READY") return false;
+  return LIVE_SPECTATOR_PHASES.has(phase);
+}

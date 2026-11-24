@@ -106,6 +106,10 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
             reasonCode={claim.reasonCode ?? cartela.blockReason ?? null}
             ball={cartela.activeNumberWhenBlocked ?? null}
           />
+        ) : claim.phase === "failed" ? (
+          <p className="mt-2 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+            Claim verification timed out or failed — tap RETRY to submit again.
+          </p>
         ) : null
       }
     />

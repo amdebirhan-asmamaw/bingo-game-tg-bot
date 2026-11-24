@@ -37,7 +37,10 @@ function reviewHoldUntil(session: GameSession | null, displaySeconds: number): s
  *   but keeps a finished/cancelled session on screen for `finishedResultDisplaySeconds`
  *   before moving on, like the mobile app.
  */
-export function useActiveSession(sessionIdProp?: string): ActiveSessionResult {
+export function useActiveSession(
+  sessionIdProp?: string,
+  sessionOverride?: GameSession | null,
+): ActiveSessionResult {
   const { isAuthenticated } = useAuth();
   const { data: operations, isLoading: opsLoading } = useCurrentOperations();
   const { data: timeConfig } = useTimeConfig();
@@ -46,11 +49,17 @@ export function useActiveSession(sessionIdProp?: string): ActiveSessionResult {
   const candidateId = sessionIdProp ?? pickActiveSession(operations)?.id ?? null;
   const [followedId, setFollowedId] = useState<string | null>(candidateId);
 
-  const sessionId = sessionIdProp ?? followedId ?? candidateId;
-  // Session detail is JWT-only; guests (spectators) rely on the operations entry.
+  const sessionId = sessionOverride?.id ?? sessionIdProp ?? followedId ?? candidateId;
+  // Session detail is JWT-only; guests (spectators) rely on the operations entry or override.
   const { data: detail, isLoading: detailLoading } = useGameSession(sessionId ?? undefined, isAuthenticated);
+  const fromOpsOrOverride =
+    sessionOverride && sessionOverride.id === sessionId
+      ? sessionOverride
+      : sessionId
+        ? findSessionInOperations(operations, sessionId)
+        : null;
   const session = mergeSessionViews(
-    sessionId ? findSessionInOperations(operations, sessionId) : null,
+    fromOpsOrOverride,
     detail && detail.id === sessionId ? detail : null,
   );
 
@@ -64,7 +73,7 @@ export function useActiveSession(sessionIdProp?: string): ActiveSessionResult {
 
   // Follow the operations pick unless we're holding a finished round on screen.
   // (State adjusted during render: React's "store info from previous renders" pattern.)
-  if (!sessionIdProp && candidateId !== followedId) {
+  if (!sessionIdProp && !sessionOverride && candidateId !== followedId) {
     const holding = holdUntil != null && nowMs < new Date(holdUntil).getTime();
     const followedStillLive = session != null && !isTerminalStatus(session.status) && candidateId == null;
     if (!holding && !followedStillLive) setFollowedId(candidateId);
@@ -74,6 +83,7 @@ export function useActiveSession(sessionIdProp?: string): ActiveSessionResult {
     session,
     operations,
     nowMs,
-    isLoading: opsLoading || (isAuthenticated && Boolean(sessionId) && detailLoading && !session),
+    isLoading:
+      !session && (opsLoading || (isAuthenticated && Boolean(sessionId) && detailLoading)),
   };
 }

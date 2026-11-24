@@ -2,7 +2,8 @@
 
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Award, CheckCircle2, Hash, X } from "lucide-react";
+import { Award, CheckCircle2, Hash, Layers, X } from "lucide-react";
+import { useChainRoundWinnersQuery } from "@/features/games/games.queries";
 import {
   historyApi,
   type AttendedGameEntry,
@@ -104,6 +105,10 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
     enabled: Boolean(entry?.id),
     staleTime: 5 * 60_000,
   });
+  const { data: chainRounds } = useChainRoundWinnersQuery(
+    entry?.id,
+    Boolean(entry?.id && entry.category === "CHAIN_GAME"),
+  );
 
   if (!entry) return null;
 
@@ -189,6 +194,43 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
                   <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
                     +{Number(w.amount).toLocaleString()} {CURRENCY}
                   </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Chain Game Multi-Round Breakdown */}
+        {chainRounds && chainRounds.rounds.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-muted-foreground">
+              <Layers className="h-3.5 w-3.5 text-purple-500" />
+              <span>Chain Rounds ({chainRounds.rounds.length})</span>
+            </div>
+            <div className="space-y-1.5">
+              {chainRounds.rounds.map((r) => (
+                <div
+                  key={r.roundIndex}
+                  className="rounded-xl border border-border bg-surface-raised px-3 py-2 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between font-black">
+                    <span>
+                      R{r.roundIndex} {r.gameRuleName ? `· ${r.gameRuleName}` : ""}
+                    </span>
+                    <span className="text-amber-500 tabular-nums">
+                      {r.prizeAmount.toLocaleString()} {CURRENCY}
+                    </span>
+                  </div>
+                  {r.winnerResults.length > 0 ? (
+                    r.winnerResults.map((w) => (
+                      <p key={w.gameCartelaId} className="text-[11px] text-muted-foreground tabular-nums">
+                        🏆 #{w.cartelaNumber} {w.isMine ? "(You)" : w.phoneNumber ? `· ${w.phoneNumber}` : ""} —{" "}
+                        {w.amount.toLocaleString()} {CURRENCY}
+                      </p>
+                    ))
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">{r.outcome ?? r.status}</p>
+                  )}
                 </div>
               ))}
             </div>

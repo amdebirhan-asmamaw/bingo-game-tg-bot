@@ -4,7 +4,11 @@ import type { Cartela } from "@/features/cartelas/cartelas.types";
 import type { GameCartelaDto, ReservationDto } from "./contracts/backend.dto";
 import type { CalledBall } from "./live-state-engine";
 import {
+  mapBigGameCurrent,
+  mapBigGameSlotRoundWinners,
   mapCalledNumbers,
+  mapChainSessionRoundWinners,
+  mapDisplayConfig,
   mapOperations,
   mapRegistrationState,
   mapReservation,
@@ -13,11 +17,13 @@ import {
   mapWinnerResults,
 } from "./games.mappers";
 import type {
-  BigGameSlotItem,
+  AppDisplayConfig,
+  BigGameCurrentState,
+  BigGameSlotRoundWinners,
   CartelaReservationResult,
   ChainRoundResult,
+  ChainSessionRoundWinners,
   GameSession,
-  GameSlotSummary,
   GameTimeConfig,
   OperationsSnapshot,
   SessionRegistrationState,
@@ -89,18 +95,32 @@ export const gamesApi = {
     return Array.isArray(data) ? data : [];
   },
 
+  async getChainRoundWinners(sessionId: string): Promise<ChainSessionRoundWinners | null> {
+    const { data } = await apiClient.get<unknown>(
+      `/games/sessions/${enc(sessionId)}/round-winners`,
+    );
+    return mapChainSessionRoundWinners(data);
+  },
+
   async getWinnerResults(sessionId: string): Promise<SessionWinnerResult[]> {
     const { data } = await apiClient.get<unknown>(`/games/sessions/${enc(sessionId)}/winner-results`);
     return mapWinnerResults(data);
   },
 
-  async getBigGameCurrent(): Promise<BigGameSlotItem[]> {
-    const { data } = await apiClient.get<
-      BigGameSlotItem[] | { slots?: BigGameSlotItem[]; slot?: GameSlotSummary; session?: unknown }
-    >("/games/big-game/current");
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.slots)) return data.slots;
-    if (data?.slot) return [{ slot: data.slot, session: mapSession(data.session) }];
-    return [];
+  async getDisplayConfig(): Promise<AppDisplayConfig> {
+    const { data } = await apiClient.get<unknown>("/games/display-config");
+    return mapDisplayConfig(data);
+  },
+
+  async getBigGameCurrent(): Promise<BigGameCurrentState | null> {
+    const { data } = await apiClient.get<unknown>("/games/big-game/current");
+    return mapBigGameCurrent(data);
+  },
+
+  async getBigGameSlotRoundWinners(slotId: string): Promise<BigGameSlotRoundWinners | null> {
+    const { data } = await apiClient.get<unknown>(
+      `/games/slots/${enc(slotId)}/big-game/round-winners`,
+    );
+    return mapBigGameSlotRoundWinners(data);
   },
 };

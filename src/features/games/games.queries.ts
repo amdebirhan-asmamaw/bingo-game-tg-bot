@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
-import { useSocketConnected } from "@/lib/socket/socket-provider";
+import { useInSessionRoom, useSocketConnected } from "@/lib/socket/socket-provider";
 import { cartelaKeys, commitRegisteredCartelas } from "@/features/cartelas/cartelas.queries";
 import { gamesApi } from "./games.api";
 import { serverClock } from "./live-state-engine";
@@ -17,9 +17,13 @@ export const gameKeys = {
   calledNumbers: (id: string) => [...gameKeys.all, "called-numbers", id] as const,
   registrationState: (id: string) => [...gameKeys.all, "registration-state", id] as const,
   chainRounds: (id: string) => [...gameKeys.all, "chain-rounds", id] as const,
+  chainRoundWinners: (id: string) => [...gameKeys.all, "chain-round-winners", id] as const,
   winnerResults: (id: string) => [...gameKeys.all, "winner-results", id] as const,
   timeConfig: () => [...gameKeys.all, "time-config"] as const,
+  displayConfig: () => [...gameKeys.all, "display-config"] as const,
   bigGame: () => [...gameKeys.all, "big-game", "current"] as const,
+  bigGameSlotWinners: (slotId: string) =>
+    [...gameKeys.all, "big-game", "slot-winners", slotId] as const,
 };
 
 /**
@@ -32,12 +36,14 @@ export function GamesRealtimeSync(): null {
   useEffect(() => {
     const refreshOps = () => {
       void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
+      void queryClient.invalidateQueries({ queryKey: gameKeys.bigGame() });
     };
     const unsubs = [
       socketService.on(SOCKET_EVENTS.GAME_STATUS_CHANGED, refreshOps),
       socketService.on(SOCKET_EVENTS.GAME_CANCELLED, refreshOps),
       socketService.on(SOCKET_EVENTS.GAME_FINISHED, refreshOps),
       socketService.on(SOCKET_EVENTS.SESSION_UPDATED, refreshOps),
+      socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_CREATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_UPDATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_STATUS_CHANGED, refreshOps),
@@ -56,17 +62,26 @@ export function GamesRealtimeSync(): null {
 
 /**
  * Polling intervals: realtime events drive updates while the socket is up, so
- * only a slow safety-net poll runs; the fast interval applies while disconnected.
+ * only a slow safety-net poll runs; while joined inside a `session:<id>` room,
+ * players leave `games:public` on the backend, so operations polls faster (10s)
+ * to keep concurrent/next-round visibility fresh.
  */
 const POLL = {
-  operations: { connected: 30_000, disconnected: 5_000 },
+  operations: { connectedPublic: 30_000, connectedInSession: 10_000, disconnected: 5_000 },
   session: { connected: 30_000, disconnected: 5_000 },
   registrationState: { connected: 15_000, disconnected: 4_000 },
-  bigGame: { connected: 30_000, disconnected: 8_000 },
+  bigGame: { connectedPublic: 30_000, connectedInSession: 10_000, disconnected: 8_000 },
 } as const;
 
 export function useCurrentOperations() {
   const isSocketConnected = useSocketConnected();
+  const inSessionRoom = useInSessionRoom();
+  const refetchInterval = !isSocketConnected
+    ? POLL.operations.disconnected
+    : inSessionRoom
+      ? POLL.operations.connectedInSession
+      : POLL.operations.connectedPublic;
+
   return useQuery({
     queryKey: gameKeys.operations(),
     queryFn: async () => {
@@ -74,7 +89,7 @@ export function useCurrentOperations() {
       serverClock.syncWithServer(ops.serverNow);
       return ops;
     },
-    refetchInterval: isSocketConnected ? POLL.operations.connected : POLL.operations.disconnected,
+    refetchInterval,
     staleTime: 2500,
   });
 }
@@ -136,13 +151,53 @@ export function useChainRoundsQuery(sessionId?: string, enabled = true) {
   });
 }
 
+export function useDisplayConfig() {
+  return useQuery({
+    queryKey: gameKeys.displayConfig(),
+    queryFn: async () => {
+      try {
+        return await gamesApi.getDisplayConfig();
+      } catch {
+        return { bigGameAnnouncementEnabled: true, winnerPhoneDisplayMode: "MASKED" };
+      }
+    },
+    staleTime: 5 * 60_000,
+    placeholderData: { bigGameAnnouncementEnabled: true, winnerPhoneDisplayMode: "MASKED" },
+  });
+}
+
+export function useChainRoundWinnersQuery(sessionId?: string, enabled = true) {
+  return useQuery({
+    queryKey: gameKeys.chainRoundWinners(sessionId || ""),
+    queryFn: () => gamesApi.getChainRoundWinners(sessionId!),
+    enabled: Boolean(sessionId) && enabled,
+    staleTime: 30_000,
+  });
+}
+
 export function useBigGameCurrentQuery() {
   const isSocketConnected = useSocketConnected();
+  const inSessionRoom = useInSessionRoom();
+  const refetchInterval = !isSocketConnected
+    ? POLL.bigGame.disconnected
+    : inSessionRoom
+      ? POLL.bigGame.connectedInSession
+      : POLL.bigGame.connectedPublic;
+
   return useQuery({
     queryKey: gameKeys.bigGame(),
     queryFn: () => gamesApi.getBigGameCurrent(),
-    refetchInterval: isSocketConnected ? POLL.bigGame.connected : POLL.bigGame.disconnected,
-    staleTime: 3000,
+    refetchInterval,
+    staleTime: 2500,
+  });
+}
+
+export function useBigGameSlotRoundWinnersQuery(slotId?: string, enabled = true) {
+  return useQuery({
+    queryKey: gameKeys.bigGameSlotWinners(slotId || ""),
+    queryFn: () => gamesApi.getBigGameSlotRoundWinners(slotId!),
+    enabled: Boolean(slotId) && enabled,
+    staleTime: 10_000,
   });
 }
 

@@ -5,8 +5,11 @@
 import { columnsToMatrix } from "@/features/cartelas/cartelas.mappers";
 import { letterForBall } from "@/lib/theme/bingo-colors";
 import type {
+  BigGameCurrentDto,
+  BigGameRoundSummaryDto,
   CalledNumbersDto,
   ClaimResponseDto,
+  DisplayConfigDto,
   OperationItemDto,
   OperationsDto,
   RegistrationStateDto,
@@ -16,14 +19,21 @@ import type {
   WinnerResultDto,
   WireClaimStatus,
 } from "./contracts/backend.dto";
+import type { SessionCartelaChangeEvent } from "@/lib/socket/socket-payloads";
 import type { CalledBall } from "./live-state-engine";
 import type {
+  AppDisplayConfig,
+  BigGameCurrentState,
+  BigGameRoundSummary,
+  BigGameSlotRoundWinners,
   CartelaReservationResult,
+  ChainSessionRoundWinners,
   GameSession,
   GameStatus,
   GameTimeConfig,
   OperationsSnapshot,
   QueueSlot,
+  RegistrationCartelaSummary,
   RegistrationOwner,
   SessionRegistrationState,
   SessionWinnerResult,
@@ -415,6 +425,169 @@ export function mapTimeConfig(input: unknown): GameTimeConfig {
     cartelaHoldSeconds: pick("cartelaHoldSeconds"),
     bulkSelectionHoldSeconds: pick("bulkSelectionHoldSeconds"),
     finishedResultDisplaySeconds: pick("finishedResultDisplaySeconds"),
+  };
+}
+
+export function mapDisplayConfig(input: unknown): AppDisplayConfig {
+  const raw = (asRecord(input) ?? {}) as DisplayConfigDto;
+  return {
+    bigGameAnnouncementEnabled: raw.bigGameAnnouncementEnabled !== false,
+    winnerPhoneDisplayMode:
+      typeof raw.winnerPhoneDisplayMode === "string" && raw.winnerPhoneDisplayMode
+        ? raw.winnerPhoneDisplayMode
+        : "MASKED",
+  };
+}
+
+function mapBigGameRoundSummary(dto: BigGameRoundSummaryDto | null | undefined): BigGameRoundSummary | null {
+  if (!dto || typeof dto !== "object") return null;
+  const winners = Array.isArray(dto.winners)
+    ? dto.winners.map((w) => ({
+        userId: w.userId,
+        fullName: w.fullName,
+        cartelaNumber: toNumber(w.cartelaNumber),
+        amount: toNumber(w.amount),
+      }))
+    : [];
+  return {
+    roundIndex: toNumber(dto.roundIndex, 1),
+    sessionId: dto.sessionId ?? null,
+    status: dto.status,
+    prizeAmount: toNumber(dto.prizeAmount),
+    winners,
+  };
+}
+
+/**
+ * Backend `GET /games/big-game/current` returns `null` or a flat `GameSession` object
+ * enriched with Big Game metadata (`nextRoundRegistration`, `previousRound`,
+ * `finishedRounds`, `heldWaitingForLiveSlot`, `blockingLiveGame`, ticket balance).
+ */
+export function mapBigGameCurrent(input: unknown): BigGameCurrentState | null {
+  if (!input) return null;
+  const candidate = Array.isArray(input)
+    ? (input[0] as unknown)
+    : asRecord(input)?.session
+      ? asRecord(input)?.session
+      : input;
+  const raw = asRecord(candidate) as BigGameCurrentDto | null;
+  if (!raw) return null;
+  const session = mapSession(raw);
+  if (!session) return null;
+
+  const finishedRoundsRaw = Array.isArray(raw.finishedRounds) ? raw.finishedRounds : [];
+  const blockingRaw = asRecord(raw.blockingLiveGame);
+
+  return {
+    session,
+    nextRoundRegistration: raw.nextRoundRegistration ? mapSession(raw.nextRoundRegistration) : null,
+    bigGameName:
+      typeof raw.bigGameName === "string" && raw.bigGameName.trim()
+        ? raw.bigGameName
+        : (raw.name ?? null),
+    bigGameTicketBalance: toNumber(raw.bigGameTicketBalance),
+    bigGameTicketSlotId: raw.bigGameTicketSlotId ?? null,
+    heldWaitingForLiveSlot: Boolean(raw.heldWaitingForLiveSlot),
+    blockingLiveGame: blockingRaw
+      ? {
+          sessionId: (blockingRaw.sessionId as string | undefined) ?? null,
+          playCode: (blockingRaw.playCode as string | undefined) ?? null,
+          category: (blockingRaw.category as string | undefined) ?? null,
+          status: toGameStatus(blockingRaw.status),
+        }
+      : null,
+    previousRound: mapBigGameRoundSummary(raw.previousRound),
+    finishedRounds: finishedRoundsRaw
+      .map((item) => mapBigGameRoundSummary(item))
+      .filter((item): item is BigGameRoundSummary => item !== null),
+  };
+}
+
+export function mapChainSessionRoundWinners(input: unknown): ChainSessionRoundWinners | null {
+  const raw = asRecord(input);
+  if (!raw || typeof raw.sessionId !== "string") return null;
+  const rawRounds = Array.isArray(raw.rounds) ? (raw.rounds as Raw[]) : [];
+  return {
+    sessionId: raw.sessionId,
+    roundCount: toNumber(raw.roundCount, rawRounds.length),
+    rounds: rawRounds.map((round) => ({
+      roundIndex: toNumber(round.roundIndex, 1),
+      status: typeof round.status === "string" ? round.status : "FINISHED",
+      outcome: typeof round.outcome === "string" ? round.outcome : undefined,
+      gameRuleKey: typeof round.gameRuleKey === "string" ? round.gameRuleKey : null,
+      gameRuleName: typeof round.gameRuleName === "string" ? round.gameRuleName : null,
+      winningBallLetter: typeof round.winningBallLetter === "string" ? round.winningBallLetter : null,
+      winningBallNumber: round.winningBallNumber == null ? null : toNumber(round.winningBallNumber),
+      prizeAmount: toNumber(round.prizeAmount),
+      winnerResults: mapWinnerResults(round.winnerResults),
+    })),
+  };
+}
+
+export function mapBigGameSlotRoundWinners(input: unknown): BigGameSlotRoundWinners | null {
+  const raw = asRecord(input);
+  if (!raw || typeof raw.slotId !== "string") return null;
+  const rawRounds = Array.isArray(raw.rounds) ? (raw.rounds as Raw[]) : [];
+  return {
+    slotId: raw.slotId,
+    roundCount: toNumber(raw.roundCount, rawRounds.length),
+    rounds: rawRounds.map((round) => ({
+      roundIndex: toNumber(round.roundIndex, 1),
+      sessionId: typeof round.sessionId === "string" ? round.sessionId : "",
+      status: typeof round.status === "string" ? round.status : "FINISHED",
+      prizeAmount: toNumber(round.prizeAmount),
+      winnerResults: mapWinnerResults(round.winnerResults),
+    })),
+  };
+}
+
+export function applySessionCartelaChanges(
+  prev: SessionRegistrationState,
+  changes: readonly SessionCartelaChangeEvent[],
+  currentUserId: string | null,
+  registeredCartelasCount?: number | null,
+): SessionRegistrationState {
+  if (changes.length === 0 && registeredCartelasCount == null) return prev;
+  const byCartelaId = new Map<string, RegistrationCartelaSummary>(
+    prev.cartelas.map((c) => [c.cartelaId, c]),
+  );
+  const myIds = new Set(prev.myCartelaIds);
+
+  for (const change of changes) {
+    const isMe = Boolean(currentUserId && change.actorUserId && change.actorUserId === currentUserId);
+    if (change.owner === "AVAILABLE") {
+      byCartelaId.delete(change.cartelaId);
+      myIds.delete(change.cartelaId);
+      continue;
+    }
+
+    const resolvedOwner: RegistrationOwner =
+      change.owner === "RESERVED_OTHER" || change.owner === "RESERVED_ME"
+        ? isMe || change.owner === "RESERVED_ME"
+          ? "RESERVED_ME"
+          : "RESERVED_OTHER"
+        : isMe || change.owner === "ME"
+          ? "ME"
+          : "OTHER";
+
+    const status = resolvedOwner.startsWith("RESERVED") ? "RESERVED" : "REGISTERED";
+    byCartelaId.set(change.cartelaId, {
+      cartelaId: change.cartelaId,
+      cartelaNumber: change.cartelaNumber || byCartelaId.get(change.cartelaId)?.cartelaNumber || 0,
+      owner: resolvedOwner,
+      status,
+      expiresAt: change.expiresAt,
+    });
+    if (resolvedOwner === "ME") {
+      myIds.add(change.cartelaId);
+    }
+  }
+
+  return {
+    ...prev,
+    cartelas: [...byCartelaId.values()].sort((a, b) => a.cartelaNumber - b.cartelaNumber),
+    myCartelaIds: [...myIds],
+    registeredCartelasCount: registeredCartelasCount ?? prev.registeredCartelasCount,
   };
 }
 

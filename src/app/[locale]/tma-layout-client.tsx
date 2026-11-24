@@ -15,6 +15,7 @@ import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notificat
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { WalletRealtimeSync } from "@/features/wallet/wallet.queries";
+import { CashbackCelebrationBanner } from "@/features/wallet/components/cashback-celebration-banner";
 import { GamesRealtimeSync } from "@/features/games/games.queries";
 import { NotificationsRealtimeSync } from "@/features/notifications/notifications.queries";
 import { SupportRealtimeSync } from "@/features/support/support.queries";
@@ -134,6 +135,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       <NotificationsRealtimeSync />
       <SupportRealtimeSync />
       <Header />
+      <CashbackCelebrationBanner />
       <BroadcastTopBanner />
       <main className="flex-1 px-4 py-4">{children}</main>
       <BottomNav />
