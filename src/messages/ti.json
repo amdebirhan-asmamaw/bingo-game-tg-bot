@@ -390,6 +390,24 @@
     "spectatingTitle": "ነዚ ጸወታ ትዕዘቡ ኣለኹም",
     "spectatingBody": "ዝቕጽል ጸወታ ምስ ተኸፍተ ካርቴላ ተመዝገቡ።",
     "claimValid": "ቢንጎ ተረጋጊጹ! ተዓዋቲ ኢኹም።",
-    "claimFailedRetry": "ሕቶኹም ክጽረ ኣይከኣለን። ደጊምኩም ንምፍታን ቢንጎ ጠውቑ።"
+    "claimFailedRetry": "ሕቶኹም ክጽረ ኣይከኣለን። ደጊምኩም ንምፍታን ቢንጎ ጠውቑ።",
+    "yoursShort": "ናተይ",
+    "takenShort": "ተታሒዙ",
+    "reservedShort": "ተታሒዙ",
+    "selectMode": "ምረጽ",
+    "reviewCount": "ርኣይ ({count})",
+    "clearShort": "ኣጽሪ",
+    "exitSelect": "ወድእ",
+    "shuffle": "ሕውስ",
+    "tapToPreviewHint": "ንምርኣይን ንምምዝጋብን ቁጽሪ ጠውቑ ወይ ብዙሕ ንምምራጽ ምረጽ ጠውቑ።",
+    "closesIn": "ይዕጸው {time}",
+    "nowPlaying": "ሕጂ ይጻወት",
+    "gameRule": "ጸወታ",
+    "myRegShort": "ናተይ",
+    "viewBoards": "ካርድታት ርኣይ",
+    "thisIsYours": "እዚ ካርቴላ ንዓኹም ተመዝጊቡ ኣሎ",
+    "drawnShort": "ዝወጹ {count}/75",
+    "nextShort": "ዝቕጽል {seconds}ካ",
+    "gameInfo": "ሓበሬታ ጸወታ"
   }
 }

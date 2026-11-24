@@ -2,51 +2,59 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import dynamic from "next/dynamic";
-import { ChevronDown, ChevronUp, Flame, Hourglass, Loader2, LogIn, PlusCircle, Radio, XCircle } from "lucide-react";
+import { ChevronDown, ChevronUp, Hourglass, LogIn, PlusCircle, Radio, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/use-auth";
 import { useMyCartelas } from "@/features/cartelas";
 import { getClaimBlocker, releaseClaimStores, useAutoBingo, useBingoClaims } from "@/features/claims";
 import { useWalletQuery } from "@/features/wallet/wallet.queries";
-import { haptics } from "@/lib/telegram/haptics";
 import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
+import { haptics } from "@/lib/telegram/haptics";
 import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
 import { useWinnerResultsQuery } from "../games.queries";
 import type { GameSession } from "../games.types";
-import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
-import { initialLiveState, liveGameReducer } from "../live-state-engine";
+import { useActiveSession } from "../hooks/use-active-session";
+import { useArenaFeatureFlags, useArenaLifecycleEffects, useClaimFeedback } from "../hooks/use-arena-effects";
+import { useArenaMarks } from "../hooks/use-arena-marks";
+import { useArenaSocketSync } from "../hooks/use-arena-socket-sync";
 import {
   isChainRoundPauseActive,
   resolveLivePresentationPhase,
   secondsUntilIso,
   shouldShowMissedRoundSplit,
 } from "../live-presentation-phase";
-import { useActiveSession } from "../hooks/use-active-session";
-import { useArenaSocketSync } from "../hooks/use-arena-socket-sync";
-import { useArenaMarks } from "../hooks/use-arena-marks";
-import { useArenaFeatureFlags, useArenaLifecycleEffects, useClaimFeedback } from "../hooks/use-arena-effects";
-import { BigGameAnnouncementBanner } from "./big-game-announcement-banner";
-import { CalledBallStrip } from "./called-ball-strip";
-import { LiveGameHeader } from "./live-game-header";
-import { ChainRoundLadder } from "./chain-round-ladder";
-import { WinnerWindowBanner } from "./winner-window-banner";
-import { PhaseBanner } from "./ui/phase-banner";
-import { ArenaCartelaList } from "./arena/arena-cartela-list";
+import { initialLiveState, liveGameReducer } from "../live-state-engine";
+import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
+import {
+  ArenaCartelaList,
+  persistArenaSortMode,
+  readArenaSortMode,
+} from "./arena/arena-cartela-list";
 import { ArenaIdleView } from "./arena/arena-idle-view";
 import { ArenaRegistrationPanel } from "./arena/arena-registration-panel";
 import { MissedLiveGamePreview } from "./arena/missed-live-game-preview";
+import { RoundFinishedBanner } from "./arena/round-finished-banner";
+import { BigGameAnnouncementBanner } from "./big-game-announcement-banner";
+import { CalledBallStrip, type ArenaSortMode, type StripClaimSummary } from "./called-ball-strip";
+import { CollapsibleLiveTopSection } from "./top-bar/collapsible-live-top-section";
+import { RegistrationOpenCluster } from "./top-bar/registration-open-cluster";
+import { PhaseBanner } from "./ui/phase-banner";
+import { WinnerWindowBanner } from "./winner-window-banner";
 
-// Overlays load on demand (and keep canvas-confetti out of the initial chunk).
-const CallerBoardModal = dynamic(() => import("./caller-board-modal").then((m) => m.CallerBoardModal), { ssr: false });
 const WinnerDialog = dynamic(() => import("./winner-dialog").then((m) => m.WinnerDialog), { ssr: false });
 
-const BALL_PHASES = new Set(["liveWaitingFirstBall", "liveCalling", "winnerWindow", "checking", "interRoundPause", "review"]);
+const BALL_PHASES = new Set([
+  "liveWaitingFirstBall",
+  "liveCalling",
+  "winnerWindow",
+  "checking",
+  "interRoundPause",
+  "review",
+]);
 
 interface LiveArenaViewProps {
-  /** Deep link `/play/:sessionId`: show exactly this session. */
   sessionIdProp?: string;
-  /** Authoritative snapshot from a parent host (e.g., `/play/big-game`). */
   sessionOverride?: GameSession | null;
   showBackButton?: boolean;
 }
@@ -60,17 +68,20 @@ export function LiveArenaView({
 
   if (isLoading && !session) {
     return (
-      <div className="space-y-3 py-2" aria-busy="true">
-        <div className="h-24 animate-pulse rounded-2xl border border-border bg-card" />
-        <div className="h-20 animate-pulse rounded-2xl border border-border bg-card" />
-        <div className="h-72 animate-pulse rounded-2xl border border-border bg-card" />
+      <div className="space-y-2 py-1" aria-busy="true">
+        <div className="h-16 animate-pulse rounded-2xl border border-border bg-card" />
+        <div className="h-14 animate-pulse rounded-2xl border border-border bg-card" />
+        <div className="grid grid-cols-2 gap-1.5">
+          <div className="aspect-square animate-pulse rounded-xl border border-border bg-card" />
+          <div className="aspect-square animate-pulse rounded-xl border border-border bg-card" />
+        </div>
       </div>
     );
   }
 
   if (!session || session.status === "NEXT") {
     return (
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {!sessionIdProp && !sessionOverride && <BigGameAnnouncementBanner />}
         <ArenaIdleView queue={operations?.queue ?? []} />
       </div>
@@ -124,7 +135,9 @@ function LiveArenaActiveSession({
 
   const [liveState, dispatch] = useReducer(liveGameReducer, initialLiveState);
   const rule = session.gameRule?.key ?? session.ruleType ?? "ONE_LINE";
+  const ruleName = getLocalizedRuleName(rule, locale, session.gameRule?.name);
   const marksPersistenceKey = `${user?.id ?? "guest"}:${sessionId}`;
+
   const { evaluations, cellsById, calledOnCardKeys, toggleMark } = useArenaMarks(
     myCartelas,
     liveState.calledNumbersSet,
@@ -136,6 +149,14 @@ function LiveArenaActiveSession({
   const [lastFinishedChainRound, setLastFinishedChainRound] = useState<ChainRoundEvent | null>(null);
   const [spectateOverride, setSpectateOverride] = useState(false);
   const [manualAddOpen, setManualAddOpen] = useState(false);
+  const [gameInfoExpanded, setGameInfoExpanded] = useState(false);
+  const [sortMode, setSortMode] = useState<ArenaSortMode>(readArenaSortMode);
+  const [boardsSheetOpen, setBoardsSheetOpen] = useState(false);
+
+  const handleSortModeChange = useCallback((mode: ArenaSortMode) => {
+    setSortMode(mode);
+    persistArenaSortMode(mode);
+  }, []);
 
   useArenaSocketSync({
     sessionId,
@@ -192,20 +213,32 @@ function LiveArenaActiveSession({
     claimsOpen,
   });
 
-  // Round result dialog: once per finished session, from the finished payload or the API.
   const isFinished = session.status === "FINISHED";
   const { data: fetchedResults } = useWinnerResultsQuery(sessionId, isFinished && !session.winnerResults?.length);
   const winnerResults = session.winnerResults?.length ? session.winnerResults : (fetchedResults ?? []);
-  const [dismissedResultsFor, setDismissedResultsFor] = useState<string | null>(null);
-  const showResults = isFinished && winnerResults.length > 0 && dismissedResultsFor !== sessionId;
 
-  const [isBoardOpen, setIsBoardOpen] = useState(false);
-  const openBoard = useCallback(() => setIsBoardOpen(true), []);
-  const closeBoard = useCallback(() => setIsBoardOpen(false), []);
+  const claimSummary = useMemo<StripClaimSummary>(() => {
+    const checkingNumbers: number[] = [];
+    const winnerNumbers: number[] = [];
+    const blockedNumbers: number[] = [];
+    for (const c of myCartelas) {
+      const cs = claims.get(c.id);
+      if (cs?.phase === "submitting" || cs?.phase === "checking") checkingNumbers.push(c.cartelaNumber);
+      else if (cs?.phase === "valid" || c.status === "WINNER") winnerNumbers.push(c.cartelaNumber);
+      else if (cs?.phase === "invalid" || c.status === "BLOCKED") blockedNumbers.push(c.cartelaNumber);
+    }
+    return {
+      checkingNumbers,
+      winnerNumbers,
+      blockedNumbers,
+      externalCheckingNumber:
+        liveState.checking && !liveState.checking.isMine ? (liveState.checking.cartelaNumber ?? null) : null,
+    };
+  }, [myCartelas, claims, liveState.checking]);
 
   if (phase === "noActiveGame") {
     return (
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {!isDeepLinkedSession && <BigGameAnnouncementBanner />}
         <ArenaIdleView queue={operations?.queue ?? []} />
       </div>
@@ -213,7 +246,6 @@ function LiveArenaActiveSession({
   }
 
   const lastBall = liveState.calledBalls[liveState.calledBalls.length - 1] ?? null;
-  const oneAwayCount = evaluations.filter((e) => e.evalResult.isOneAway).length;
   const isPlaying = session.status === "PLAYING" || session.status === "CHECKING";
   const noWinnerGraceSeconds = secondsUntilIso(session.noWinnerGraceEndsAt, nowMs);
   const nextRegistration =
@@ -231,13 +263,24 @@ function LiveArenaActiveSession({
   });
   const showMissedRoundSplit = missedRoundEligible && !spectateOverride;
   const canJoinInPlayManual =
-    session.operationMode === "MANUAL" &&
-    session.status === "PLAYING" &&
-    !isChainPause;
+    session.operationMode === "MANUAL" && session.status === "PLAYING" && !isChainPause;
 
   return (
-    <div className="space-y-3 pb-4">
+    <div className="space-y-2 pb-2">
       {!isDeepLinkedSession && <BigGameAnnouncementBanner />}
+
+      {operations?.bigGameLiveElsewhere &&
+        operations.bigGameLiveElsewhere.sessionId !== session.id &&
+        !isOverrideHost && (
+          <Link
+            href="/play/big-game"
+            onClick={() => haptics.selection()}
+            className="flex items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-black text-amber-700 dark:text-[#F5C542]"
+          >
+            <span>🏆 {t("bigGameLive")}</span>
+            <span aria-hidden>→</span>
+          </Link>
+        )}
 
       {showMissedRoundSplit && nextRegistration ? (
         <>
@@ -248,7 +291,27 @@ function LiveArenaActiveSession({
             isSpectatingFull={false}
             onToggleSpectate={() => setSpectateOverride(true)}
           />
+          <RegistrationOpenCluster
+            session={nextRegistration}
+            ruleKey={nextRegistration.gameRule?.key ?? nextRegistration.ruleType ?? "ONE_LINE"}
+            ruleName={getLocalizedRuleName(
+              nextRegistration.gameRule?.key ?? nextRegistration.ruleType ?? "ONE_LINE",
+              locale,
+              nextRegistration.gameRule?.name,
+            )}
+            myRegisteredCount={0}
+          />
           <ArenaRegistrationPanel session={nextRegistration} wallet={wallet} />
+        </>
+      ) : phase === "registrationOpen" ? (
+        <>
+          <RegistrationOpenCluster
+            session={session}
+            ruleKey={rule}
+            ruleName={ruleName}
+            myRegisteredCount={myCartelas.length}
+          />
+          <ArenaRegistrationPanel session={session} wallet={wallet} />
         </>
       ) : (
         <>
@@ -262,45 +325,21 @@ function LiveArenaActiveSession({
             />
           )}
 
-          <LiveGameHeader
-            gameCode={String(session.playCode ?? session.gameNumber ?? "")}
-            ruleName={getLocalizedRuleName(rule, locale, session.gameRule?.name)}
-            prizeAmount={session.prizePool}
-            registeredCount={session.registeredCartelasCount ?? 0}
-            phase={phase}
-            roundIndex={session.roundIndex}
-            roundCount={session.isChainGame ? session.roundCount : undefined}
+          {/* Collapsed by default during Live Play to maximize 2-column cartela room */}
+          <CollapsibleLiveTopSection
+            session={session}
+            ruleKey={rule}
+            ruleName={ruleName}
+            myRegisteredCount={myCartelas.length}
+            expanded={gameInfoExpanded}
+            lastFinishedChainRound={lastFinishedChainRound}
           />
 
-          {operations?.bigGameLiveElsewhere && operations.bigGameLiveElsewhere.sessionId !== session.id && !isOverrideHost && (
-            <Link
-              href="/play/big-game"
-              onClick={() => haptics.selection()}
-              className="flex items-center justify-between rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs font-black text-amber-700 dark:text-amber-300"
-            >
-              <span>🏆 {t("bigGameLive")}</span>
-              <span aria-hidden>→</span>
-            </Link>
-          )}
-
-          <ChainRoundLadder session={session} lastFinishedRound={lastFinishedChainRound} />
-
-          {phase === "registrationOpen" && <ArenaRegistrationPanel session={session} wallet={wallet} />}
-
           {phase === "preparingGame" && (
-            <PhaseBanner tone="warn" pulse icon={<Hourglass className="h-5 w-5" />} title={t("preparingTitle")} body={t("preparingBody")} />
+            <PhaseBanner tone="warn" pulse icon={<Hourglass className="h-4 w-4" />} title={t("preparingTitle")} body={t("preparingBody")} />
           )}
           {phase === "liveWaitingFirstBall" && (
-            <PhaseBanner tone="warn" icon={<Radio className="h-5 w-5" />} title={t("firstBallTitle")} body={t("firstBallBody")} />
-          )}
-          {liveState.checking && (phase === "liveCalling" || phase === "checking") && (
-            <PhaseBanner
-              tone="warn"
-              pulse
-              icon={<Loader2 className="h-5 w-5 animate-spin" />}
-              title={liveState.checking.isMine ? t("checkingMine") : t("checkingOther", { number: liveState.checking.cartelaNumber ?? "?" })}
-              body={t("callingPausedBody")}
-            />
+            <PhaseBanner tone="warn" icon={<Radio className="h-4 w-4" />} title={t("firstBallTitle")} body={t("firstBallBody")} />
           )}
           {(phase === "winnerWindow" || phase === "interRoundPause") && (
             <WinnerWindowBanner
@@ -312,32 +351,22 @@ function LiveArenaActiveSession({
             <PhaseBanner
               tone="warn"
               pulse
-              icon={<Hourglass className="h-5 w-5" />}
+              icon={<Hourglass className="h-4 w-4" />}
               title={`Final claim window (${noWinnerGraceSeconds}s)`}
-              body="All 75 numbers have been drawn — claim any completed BINGO before the round closes."
+              body="All 75 numbers drawn — claim completed BINGO now."
             />
           )}
           {phase === "review" && (
-            <PhaseBanner
-              title={session.status === "NO_WINNER" ? t("noWinnerTitle") : t("roundFinishedTitle")}
-              body={t("nextGameSoon")}
-              action={
-                winnerResults.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setDismissedResultsFor(null)}
-                    className="shrink-0 rounded-xl bg-purple-800 px-3 py-2 text-[11px] font-black text-white dark:bg-amber-500 dark:text-slate-950"
-                  >
-                    {t("viewResults")}
-                  </button>
-                ) : undefined
-              }
+            <RoundFinishedBanner
+              results={winnerResults}
+              noWinner={session.status === "NO_WINNER"}
+              onOpenBoards={winnerResults.length > 0 ? () => setBoardsSheetOpen(true) : undefined}
             />
           )}
           {(phase === "cancelled" || phase === "noPlayersJoined") && (
             <PhaseBanner
               tone="danger"
-              icon={<XCircle className="h-5 w-5" />}
+              icon={<XCircle className="h-4 w-4" />}
               title={phase === "noPlayersJoined" ? t("noPlayersTitle") : t("cancelledTitle")}
               body={t("refundedBody")}
             />
@@ -346,14 +375,20 @@ function LiveArenaActiveSession({
           {BALL_PHASES.has(phase) && (
             <CalledBallStrip
               balls={liveState.calledBalls}
+              calledNumbersSet={liveState.calledNumbersSet}
               nextAutoCallAt={isPlaying ? session.nextAutoCallAt : null}
               isPaused={isPlaying && (liveState.checking != null || !session.nextAutoCallAt) && calledCount > 0}
-              onOpenBoard={openBoard}
+              gameInfoExpanded={gameInfoExpanded}
+              onToggleGameInfo={() => setGameInfoExpanded((v) => !v)}
+              sortMode={sortMode}
+              onSortModeChange={handleSortModeChange}
+              showSortControls={evaluations.length > 1}
+              claimSummary={claimSummary}
             />
           )}
 
           {canJoinInPlayManual && (
-            <div className="space-y-2 rounded-2xl border border-emerald-500/40 bg-card p-3">
+            <div className="space-y-2 rounded-2xl border border-emerald-500/40 bg-card p-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -364,7 +399,7 @@ function LiveArenaActiveSession({
               >
                 <span className="flex items-center gap-1.5">
                   <PlusCircle className="h-4 w-4" />
-                  {myCartelas.length > 0 ? "Add More Cartelas (Manual Mode)" : "Join This Round (Manual Mode)"}
+                  {myCartelas.length > 0 ? "Add More Cartelas" : "Join This Round"}
                 </span>
                 {manualAddOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
               </button>
@@ -372,44 +407,37 @@ function LiveArenaActiveSession({
             </div>
           )}
 
-          {nextRegistration && phase !== "registrationOpen" && !missedRoundEligible && (
+          {nextRegistration && !missedRoundEligible && (
             <Link
               href={`/play/${nextRegistration.id}`}
               onClick={() => haptics.selection()}
-              className="flex items-center justify-between rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-black text-emerald-800 dark:text-emerald-200"
+              className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-black text-emerald-800 dark:text-emerald-200"
             >
               <span>{t("nextGameOpen")}</span>
               <span aria-hidden>→</span>
             </Link>
           )}
 
-          {oneAwayCount > 0 && claimsOpen && (
-            <div className="flex items-center gap-2 rounded-2xl border border-rose-500/50 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-              <Flame className="h-4 w-4" />
-              {t("oneAwayCount", { count: oneAwayCount })}
-            </div>
-          )}
-
           {myCartelas.length === 0 && BALL_PHASES.has(phase) && (
-            <PhaseBanner
-              title={t("spectatingTitle")}
-              body={t("spectatingBody")}
-              action={
-                !isAuthenticated ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptics.selection();
-                      openAuthModal("guest_prompt");
-                    }}
-                    className="flex shrink-0 items-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-black text-slate-950"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    Sign In
-                  </button>
-                ) : undefined
-              }
-            />
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-black text-foreground">{t("spectatingTitle")}</p>
+                <p className="truncate text-[10px] text-muted-foreground">{t("spectatingBody")}</p>
+              </div>
+              {!isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.selection();
+                    openAuthModal("guest_prompt");
+                  }}
+                  className="flex shrink-0 items-center gap-1 rounded-xl bg-[#F5C542] px-2.5 py-1.5 text-[10px] font-black text-[#2B0A57]"
+                >
+                  <LogIn className="h-3 w-3" />
+                  Sign In
+                </button>
+              )}
+            </div>
           )}
 
           <ArenaCartelaList
@@ -418,29 +446,21 @@ function LiveArenaActiveSession({
             lastCalledNumber={lastBall?.number ?? null}
             claims={claims}
             claimsOpen={claimsOpen}
+            sortMode={sortMode}
             onToggleMark={toggleMark}
             onClaim={handleClaim}
           />
         </>
       )}
 
-      {isBoardOpen && (
-        <CallerBoardModal
-          isOpen
-          onClose={closeBoard}
-          calledNumbersSet={liveState.calledNumbersSet}
-          lastCalledNumber={lastBall?.number ?? null}
-        />
-      )}
-
-      {showResults && (
+      {boardsSheetOpen && winnerResults.length > 0 && (
         <WinnerDialog
           results={winnerResults}
           sessionId={sessionId}
           slotId={session.slotId}
           isChainGame={session.isChainGame}
           isBigGame={session.isBigGame}
-          onClose={() => setDismissedResultsFor(sessionId)}
+          onClose={() => setBoardsSheetOpen(false)}
         />
       )}
     </div>

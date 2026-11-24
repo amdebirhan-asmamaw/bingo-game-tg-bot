@@ -2,22 +2,23 @@
 
 import { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { CheckCircle2, Eye, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/use-auth";
 import {
-  BulkRegistrationBar,
-  CartelaCard,
   CartelaPickerGrid,
+  RegistrationActionDock,
+  RegistrationToolbar,
   canUseBonusCartelas,
   registrationCost,
   remainingCartelaSlots,
+  sampleWithoutReplacement,
   useBulkRegisterMutation,
   useBulkReserveMutation,
   useCartelaCatalog,
   useMyCartelas,
   useRegisterCartelaMutation,
+  type Cartela,
   type PickerItem,
 } from "@/features/cartelas";
 import type { WalletInfo } from "@/features/wallet/wallet.types";
@@ -31,11 +32,7 @@ import {
 } from "../../games.queries";
 import type { CartelaReservationResult, GameSession } from "../../games.types";
 import { buildPickerItems, useRegistrationSelection } from "../../hooks/use-registration-selection";
-import { RegistrationCountdown } from "./registration-countdown";
 
-const NO_MARKS: ReadonlySet<number> = new Set();
-
-// Only shown after the player holds card(s): keep out of the arena's initial chunk.
 const CartelaReservationSheet = dynamic(
   () => import("../cartela-reservation-sheet").then((m) => m.CartelaReservationSheet),
   { ssr: false },
@@ -48,7 +45,6 @@ const BulkCartelaReviewSheet = dynamic(
 interface ArenaRegistrationPanelProps {
   session: GameSession;
   wallet: WalletInfo | null | undefined;
-  /** True when shown inline during MANUAL PLAYING mode (hide pre-start countdown). */
   inPlayMode?: boolean;
 }
 
@@ -67,6 +63,7 @@ export function ArenaRegistrationPanel({
   const { data: myCartelas = [] } = useMyCartelas(sessionId);
   const { data: catalog = [], isLoading: catalogLoading } = useCartelaCatalog();
   const { data: registration } = useRegistrationStateQuery(sessionId);
+
   const bulkMutation = useBulkRegisterMutation();
   const bulkReserveMutation = useBulkReserveMutation();
   const singleMutation = useRegisterCartelaMutation();
@@ -74,13 +71,19 @@ export function ArenaRegistrationPanel({
   const confirmMutation = useConfirmReservationMutation();
   const cancelMutation = useCancelReservationMutation();
 
-  const [payWithTickets, setPayWithTickets] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [shuffledIds, setShuffledIds] = useState<string[] | null>(null);
+  const [payWithTickets, setPayWithTickets] = useState(true);
   const [reservation, setReservation] = useState<CartelaReservationResult | null>(null);
   const [bulkReservations, setBulkReservations] = useState<CartelaReservationResult[]>([]);
   const [isConfirmingBulk, setIsConfirmingBulk] = useState(false);
-  const [previewOwnedId, setPreviewOwnedId] = useState<string | null>(null);
+  const [previewOwnedCard, setPreviewOwnedCard] = useState<Cartela | null>(null);
 
-  const items = useMemo(() => buildPickerItems(catalog, registration, myCartelas), [catalog, registration, myCartelas]);
+  const items = useMemo(
+    () => buildPickerItems(catalog, registration, myCartelas),
+    [catalog, registration, myCartelas],
+  );
   const ownedCount = useMemo(() => items.filter((i) => i.state === "mine").length, [items]);
   const remaining = remainingCartelaSlots(
     session.maxCartelasPerPlayer ?? registration?.maxCartelasPerPlayer,
@@ -90,7 +93,7 @@ export function ArenaRegistrationPanel({
       remainingFreeCartelas: registration?.remainingFreeCartelas,
     },
   );
-  const { selectedIds, toggle, quickPick, remove, clear } = useRegistrationSelection(items, remaining);
+  const { selectedIds, toggle, remove, clear } = useRegistrationSelection(items, remaining);
 
   const canUseTickets = Boolean(session.isBigGame && (wallet?.bigGameTicketBalance ?? 0) > 0);
   const bonusBalance = canUseBonusCartelas(session.category) ? (wallet?.bonusCartelas ?? 0) : 0;
@@ -107,7 +110,40 @@ export function ArenaRegistrationPanel({
   });
   const paymentSource = canUseTickets && payWithTickets ? "BIG_GAME_TICKET" : "MONEY_WALLET";
 
-  const register = useCallback(
+  const handleSelectModeChange = useCallback(
+    (enabled: boolean) => {
+      setSelectMode(enabled);
+      if (!enabled) clear();
+    },
+    [clear],
+  );
+
+  const handleShuffle = useCallback(() => {
+    if (catalog.length === 0) return;
+    setShuffledIds(sampleWithoutReplacement(catalog, catalog.length).map((c) => c.id));
+  }, [catalog]);
+
+  const holdSingle = useCallback(
+    async (item: PickerItem) => {
+      try {
+        const res = await reserveMutation.mutateAsync({
+          sessionId,
+          slotId: session.slotId,
+          cartelaId: item.id,
+          cartelaNumber: item.cartelaNumber,
+        });
+        haptics.selection();
+        setPreviewOwnedCard(null);
+        setBulkReservations([]);
+        setReservation(res);
+      } catch (err) {
+        toast.error(errorMessage(err, t("holdFailed")));
+      }
+    },
+    [reserveMutation, sessionId, session.slotId, t],
+  );
+
+  const registerDirect = useCallback(
     async (ids: string[]) => {
       if (ids.length === 0) return;
       const numberOf = new Map(items.map((i) => [i.id, i.cartelaNumber]));
@@ -123,86 +159,72 @@ export function ArenaRegistrationPanel({
           if (result.registered.length > 0) {
             haptics.notification("success");
             toast.success(t("registeredCount", { count: result.registered.length }));
+            setSelectMode(false);
           }
           if (result.failures.length > 0) {
-            haptics.notification("warning");
             toast.error(result.failures[0].reason || t("someCartelasFailed", { count: result.failures.length }));
           }
           return;
         }
         for (const id of ids) await singleMutation.mutateAsync({ sessionId, cartelaId: id, paymentSource });
         remove(ids);
+        setSelectMode(false);
         haptics.notification("success");
         toast.success(t("registeredCount", { count: ids.length }));
       } catch (err) {
-        haptics.notification("error");
         toast.error(errorMessage(err, t("registerFailed")));
       }
     },
     [items, session.slotId, sessionId, paymentSource, bulkMutation, singleMutation, remove, t],
   );
 
-  const handleRegister = () => {
-    const ids = [...selectedIds];
-    requireAuth(() => void register(ids), "guest_prompt");
-  };
-
-  const hold = useCallback(
-    async (item: PickerItem) => {
-      try {
-        const res = await reserveMutation.mutateAsync({
-          sessionId,
-          slotId: session.slotId,
-          cartelaId: item.id,
-          cartelaNumber: item.cartelaNumber,
-        });
+  const openBulkReview = useCallback(async () => {
+    const pickedItems = items.filter((i) => selectedIds.has(i.id) && i.state === "available");
+    if (pickedItems.length === 0) return;
+    if (inPlayMode) {
+      await registerDirect(pickedItems.map((i) => i.id));
+      return;
+    }
+    const numberById = new Map(pickedItems.map((i) => [i.id, i.cartelaNumber]));
+    try {
+      const res = await bulkReserveMutation.mutateAsync({
+        sessionId,
+        slotId: session.slotId,
+        cartelaIds: pickedItems.map((i) => i.id),
+        numberById,
+      });
+      if (res.reservations.length > 0) {
         haptics.selection();
-        setBulkReservations([]);
-        setReservation(res);
-      } catch (err) {
-        toast.error(errorMessage(err, t("holdFailed")));
+        setReservation(null);
+        setPreviewOwnedCard(null);
+        setBulkReservations(res.reservations);
+        remove(res.reservations.map((r) => r.cartelaId));
       }
+      if (res.failures.length > 0) {
+        toast.error(res.failures[0].reason || t("someCartelasFailed", { count: res.failures.length }));
+      }
+    } catch (err) {
+      toast.error(errorMessage(err, t("holdFailed")));
+    }
+  }, [items, selectedIds, inPlayMode, registerDirect, bulkReserveMutation, sessionId, session.slotId, remove, t]);
+
+  const handleHoldSingle = (item: PickerItem) => requireAuth(() => void holdSingle(item), "guest_prompt");
+  const handleReviewBulk = () => requireAuth(() => void openBulkReview(), "guest_prompt");
+
+  const handleOwnedGridTap = useCallback(
+    (item: PickerItem) => {
+      const found = myCartelas.find((c) => c.cartelaId === item.id || c.cartelaNumber === item.cartelaNumber);
+      if (found) setPreviewOwnedCard(found);
     },
-    [reserveMutation, sessionId, session.slotId, t],
+    [myCartelas],
   );
 
-  const holdBulk = useCallback(
-    async (pickedItems: PickerItem[]) => {
-      const numberById = new Map(pickedItems.map((i) => [i.id, i.cartelaNumber]));
-      try {
-        const res = await bulkReserveMutation.mutateAsync({
-          sessionId,
-          slotId: session.slotId,
-          cartelaIds: pickedItems.map((i) => i.id),
-          numberById,
-        });
-        if (res.reservations.length > 0) {
-          haptics.selection();
-          setReservation(null);
-          setBulkReservations(res.reservations);
-          remove(res.reservations.map((r) => r.cartelaId));
-        }
-        if (res.failures.length > 0) {
-          toast.error(res.failures[0].reason || t("someCartelasFailed", { count: res.failures.length }));
-        }
-      } catch (err) {
-        toast.error(errorMessage(err, t("holdFailed")));
-      }
-    },
-    [bulkReserveMutation, sessionId, session.slotId, remove, t],
-  );
-
-  const handleHold = (item: PickerItem) => requireAuth(() => void hold(item), "guest_prompt");
-  const handleBulkHold = (pickedItems: PickerItem[]) =>
-    requireAuth(() => void holdBulk(pickedItems), "guest_prompt");
-
-  const handleConfirm = (reservationId: string) => {
+  const handleConfirmSingle = (reservationId: string) => {
     confirmMutation.mutate(
       { reservationId, sessionId },
       {
         onSuccess: () => {
           setReservation(null);
-          clear();
           haptics.notification("success");
           toast.success(t("registeredCount", { count: 1 }));
         },
@@ -211,9 +233,9 @@ export function ArenaRegistrationPanel({
     );
   };
 
-  const handleCancel = useCallback(
+  const handleCancelSingle = useCallback(
     (reservationId: string) => {
-      setReservation((current) => (current?.id === reservationId ? null : current));
+      setReservation((curr) => (curr?.id === reservationId ? null : curr));
       cancelMutation.mutate({ reservationId, sessionId });
     },
     [cancelMutation, sessionId],
@@ -251,6 +273,7 @@ export function ArenaRegistrationPanel({
       if (confirmed > 0) {
         haptics.notification("success");
         toast.success(t("registeredCount", { count: confirmed }));
+        setSelectMode(false);
       }
       setBulkReservations((curr) => curr.filter((r) => failedIds.has(r.id)));
       clear();
@@ -266,8 +289,8 @@ export function ArenaRegistrationPanel({
     isFreeGame: Boolean(session.isBonus),
     bonusCartelas: bonusBalance,
     isBigGame: Boolean(session.isBigGame),
-    payWithTickets: false,
-    tickets: 0,
+    payWithTickets: canUseTickets && payWithTickets,
+    tickets: wallet?.bigGameTicketBalance ?? 0,
   }).cashCost;
 
   const bulkCost = registrationCost({
@@ -281,98 +304,80 @@ export function ArenaRegistrationPanel({
     tickets: wallet?.bigGameTicketBalance ?? 0,
   });
 
-  const previewOwnedCard = myCartelas.find((c) => c.id === previewOwnedId) ?? null;
+  const walletBalance = wallet?.balance ?? null;
+  const remainingBalance = walletBalance != null ? walletBalance - cost.cashCost : null;
+  const isBusy =
+    reserveMutation.isPending ||
+    bulkReserveMutation.isPending ||
+    bulkMutation.isPending ||
+    singleMutation.isPending;
 
   return (
-    <div className="space-y-3">
-      {!inPlayMode && (
-        <RegistrationCountdown
-          scheduledStartAt={session.scheduledStartAt ?? null}
-          entryFee={session.entryFee}
-          isFree={Boolean(session.isBonus)}
-        />
+    <div className="space-y-1.5">
+      <RegistrationToolbar
+        walletBalance={walletBalance}
+        remainingBalance={remainingBalance}
+        bonusBalance={bonusBalance}
+        isFreeEntry={Boolean(session.isBonus)}
+        canUseTickets={canUseTickets}
+        ticketBalance={wallet?.bigGameTicketBalance ?? 0}
+        payWithTickets={payWithTickets}
+        onPayWithTicketsChange={setPayWithTickets}
+        selectMode={selectMode}
+        onSelectModeChange={handleSelectModeChange}
+        canSelectMore={remaining > 0}
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
+        isShuffled={shuffledIds != null}
+        onShuffle={handleShuffle}
+        ownedCards={myCartelas}
+        onPreviewOwned={setPreviewOwnedCard}
+      />
+
+      {!selectMode && remaining > 0 && (
+        <p className="px-1 text-[10px] font-semibold text-muted-foreground">{t("tapToPreviewHint")}</p>
       )}
 
-      {/* Registered cartela chips + inline 5x5 board preview */}
-      {myCartelas.length > 0 && (
-        <div className="space-y-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/5 p-3">
-          <div className="flex items-center justify-between text-xs font-black text-emerald-700 dark:text-emerald-300">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4" />
-              {t("myCartelas", { count: myCartelas.length })}
-            </span>
-            <span className="text-[10px] font-semibold text-muted-foreground">Tap to view board</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {myCartelas.map((card) => {
-              const active = card.id === previewOwnedId;
-              return (
-                <button
-                  key={card.id}
-                  type="button"
-                  onClick={() => {
-                    haptics.selection();
-                    setPreviewOwnedId(active ? null : card.id);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-black tabular-nums transition ${
-                    active
-                      ? "border-emerald-500 bg-emerald-600 text-white"
-                      : "border-emerald-500/40 bg-card text-foreground"
-                  }`}
-                >
-                  <Eye className="h-3 w-3" />#{card.cartelaNumber}
-                </button>
-              );
-            })}
-          </div>
-          {previewOwnedCard && (
-            <div className="pt-2 flex flex-col items-center gap-2">
-              <CartelaCard
-                cartelaNumber={previewOwnedCard.cartelaNumber}
-                matrix={previewOwnedCard.matrix}
-                markedIndices={NO_MARKS}
-                isInteractive={false}
-              />
-              <button
-                type="button"
-                onClick={() => setPreviewOwnedId(null)}
-                className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-                {t("close")}
-              </button>
-            </div>
-          )}
-        </div>
+      {remaining <= 0 && (
+        <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+          Maximum cartelas reached for this session.
+        </p>
       )}
 
-      {canUseTickets && (
-        <div className="flex gap-1.5 rounded-2xl border border-border bg-card p-1.5" role="radiogroup">
-          {([false, true] as const).map((tickets) => (
-            <button
-              key={String(tickets)}
-              type="button"
-              role="radio"
-              aria-checked={payWithTickets === tickets}
-              onClick={() => setPayWithTickets(tickets)}
-              className={`flex-1 rounded-xl py-2 text-[11px] font-bold tabular-nums transition ${
-                payWithTickets === tickets ? "bg-purple-800 text-white dark:bg-amber-500 dark:text-slate-950" : "text-muted-foreground"
-              }`}
-            >
-              {tickets ? `${t("payWithTickets")} (${wallet?.bigGameTicketBalance ?? 0})` : t("payWithBalance")}
-            </button>
-          ))}
-        </div>
-      )}
+      <CartelaPickerGrid
+        items={items}
+        selectedIds={selectedIds}
+        selectMode={selectMode}
+        searchQuery={searchQuery}
+        shuffledIds={shuffledIds}
+        onToggleSelect={toggle}
+        onHoldPreview={handleHoldSingle}
+        onOwnedPreview={handleOwnedGridTap}
+        isLoading={catalogLoading}
+        disabled={isBusy || (remaining <= 0 && !items.some((i) => i.state === "heldByMe"))}
+      />
 
-      {reservation && (
+      <RegistrationActionDock
+        selectMode={selectMode}
+        selectedCount={selectedIds.size}
+        cost={cost}
+        cashBalance={wallet?.balance ?? 0}
+        isBusy={isBusy}
+        onClear={clear}
+        onExitSelectMode={() => handleSelectModeChange(false)}
+        onReview={handleReviewBulk}
+      />
+
+      {(reservation || previewOwnedCard) && (
         <CartelaReservationSheet
           reservation={reservation}
+          ownedCard={previewOwnedCard}
           priceLabel={singlePrice > 0 ? singlePrice.toLocaleString() : null}
           isConfirming={confirmMutation.isPending}
           isCancelling={cancelMutation.isPending}
-          onConfirm={handleConfirm}
-          onCancel={handleCancel}
+          onConfirm={handleConfirmSingle}
+          onCancel={handleCancelSingle}
+          onCloseOwned={() => setPreviewOwnedCard(null)}
         />
       )}
 
@@ -391,37 +396,6 @@ export function ArenaRegistrationPanel({
           onConfirmAll={() => void handleConfirmAllBulk()}
         />
       )}
-
-      <BulkRegistrationBar
-        selectedCount={selectedIds.size}
-        remaining={remaining}
-        cost={cost}
-        cashBalance={wallet?.balance ?? 0}
-        isRegistering={bulkMutation.isPending || singleMutation.isPending || bulkReserveMutation.isPending}
-        onQuickPick={quickPick}
-        onClear={clear}
-        onRegister={handleRegister}
-      />
-
-      {remaining <= 0 && (
-        <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
-          Maximum cartelas reached for this {session.category === "BONUS" ? "bonus" : ""} session.
-        </p>
-      )}
-
-      <CartelaPickerGrid
-        items={items}
-        selectedIds={selectedIds}
-        onToggleSelect={toggle}
-        onHoldPreview={handleHold}
-        onBulkHoldPreview={handleBulkHold}
-        isLoading={catalogLoading}
-        disabled={
-          reserveMutation.isPending ||
-          bulkReserveMutation.isPending ||
-          (remaining <= 0 && !items.some((i) => i.state === "heldByMe"))
-        }
-      />
     </div>
   );
 }

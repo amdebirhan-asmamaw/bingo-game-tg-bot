@@ -390,6 +390,24 @@
     "spectatingTitle": "ይህን ጨዋታ እየተመለከቱ ነው",
     "spectatingBody": "ቀጣዩ ጨዋታ ሲከፈት ካርቴላ ይመዝገቡ።",
     "claimValid": "ቢንጎ ተረጋግጧል! አሸናፊ ነዎት።",
-    "claimFailedRetry": "ጥያቄዎን ማጣራት አልተቻለም። እንደገና ለመሞከር ቢንጎን ይጫኑ።"
+    "claimFailedRetry": "ጥያቄዎን ማጣራት አልተቻለም። እንደገና ለመሞከር ቢንጎን ይጫኑ።",
+    "yoursShort": "የእኔ",
+    "takenShort": "ተይዟል",
+    "reservedShort": "ተይዟል",
+    "selectMode": "ምረጥ",
+    "reviewCount": "ይመልከቱ ({count})",
+    "clearShort": "አጽዳ",
+    "exitSelect": "ጨርስ",
+    "shuffle": "ቀላቅል",
+    "tapToPreviewHint": "ለማየትና ለመመዝገብ ቁጥር ይንኩ ወይም ብዙ ለመምረጥ ምረጥን ይጫኑ።",
+    "closesIn": "ይዘጋል {time}",
+    "nowPlaying": "አሁን በመጫወት ላይ",
+    "gameRule": "ጨዋታ",
+    "myRegShort": "የእኔ",
+    "viewBoards": "ካርዶችን እይ",
+    "thisIsYours": "ይህ ካርቴላ ለእርስዎ ተመዝግቧል",
+    "drawnShort": "የወጡ {count}/75",
+    "nextShort": "ቀጣይ {seconds}ሰ",
+    "gameInfo": "የጨዋታ መረጃ"
   }
 }

@@ -390,6 +390,24 @@
     "spectatingTitle": "Tapha kana ilaalaa jirtu",
     "spectatingBody": "Yeroo taphni itti aanu banamu kartelaa galmeessaa.",
     "claimValid": "BINGO mirkanaa'eera! Mo'ataa dha.",
-    "claimFailedRetry": "Gaaffiin keessan mirkanaa'uu hin dandeenye. Irra deebi'uuf BINGO tuqaa."
+    "claimFailedRetry": "Gaaffiin keessan mirkanaa'uu hin dandeenye. Irra deebi'uuf BINGO tuqaa.",
+    "yoursShort": "Koo",
+    "takenShort": "Qabame",
+    "reservedShort": "Qab",
+    "selectMode": "Filadhu",
+    "reviewCount": "Ilaali ({count})",
+    "clearShort": "Haqi",
+    "exitSelect": "Xumuri",
+    "shuffle": "Maki",
+    "tapToPreviewHint": "Ilaaluu fi galmaa'uuf lakkoofsa tuqaa, ykn baay'eef Filadhu tuqaa.",
+    "closesIn": "Cufama {time}",
+    "nowPlaying": "Amma Taphachaa",
+    "gameRule": "Tapha",
+    "myRegShort": "Koo",
+    "viewBoards": "Kaardii Ilaali",
+    "thisIsYours": "Kartelaan kun kan keessani",
+    "drawnShort": "Ba'an {count}/75",
+    "nextShort": "Itti aanu {seconds}s",
+    "gameInfo": "Odeeffannoo"
   }
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import { memo, useDeferredValue, useMemo, useState } from "react";
-import { Eye, Search } from "lucide-react";
+import { memo, useDeferredValue, useMemo } from "react";
+import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useSecondsUntil } from "@/features/games/hooks/use-server-now";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
 import type { PickerCellState } from "../registration-rules";
@@ -11,166 +12,256 @@ export interface PickerItem {
   id: string;
   cartelaNumber: number;
   state: PickerCellState;
+  expiresAt?: string;
 }
 
-interface CartelaPickerGridProps {
-  items: PickerItem[];
-  selectedIds: ReadonlySet<string>;
-  onToggleSelect: (id: string) => void;
-  /** Hold a single card for preview, or recover an existing `RESERVED_ME` hold. */
-  onHoldPreview: (item: PickerItem) => void;
-  /** Hold all selected available cards for multi-card board preview. */
-  onBulkHoldPreview?: (items: PickerItem[]) => void;
-  isLoading?: boolean;
-  disabled?: boolean;
+export interface ChipLabels {
+  yours: string;
+  taken: string;
+  reserved: string;
 }
 
-const STATE_CLASS: Record<PickerCellState, string> = {
-  available: "border-border bg-surface-raised text-foreground",
-  mine: "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  taken: "border-transparent bg-surface-muted text-muted-foreground/60 line-through",
-  held: "border-dashed border-border bg-surface-muted text-muted-foreground/70",
-  heldByMe: "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-400/50",
-};
+export interface ChipVisualSpec {
+  primaryText: string;
+  isTextStatus: boolean;
+  interactive: boolean;
+  showCheckBadge: boolean;
+  showHoldTimer: boolean;
+}
+
+/** Pure chip visual state resolver matching mobile `CartelaNumberChip`. */
+export function resolveChipVisual(
+  item: PickerItem,
+  selected: boolean,
+  selectMode: boolean,
+  disabled: boolean,
+  labels: ChipLabels,
+): ChipVisualSpec {
+  if (item.state === "mine") {
+    return {
+      primaryText: labels.yours,
+      isTextStatus: true,
+      interactive: !selectMode,
+      showCheckBadge: false,
+      showHoldTimer: false,
+    };
+  }
+  if (item.state === "taken") {
+    return {
+      primaryText: labels.taken,
+      isTextStatus: true,
+      interactive: false,
+      showCheckBadge: false,
+      showHoldTimer: false,
+    };
+  }
+  if (item.state === "held") {
+    return {
+      primaryText: labels.reserved,
+      isTextStatus: true,
+      interactive: false,
+      showCheckBadge: false,
+      showHoldTimer: false,
+    };
+  }
+  if (item.state === "heldByMe") {
+    return {
+      primaryText: String(item.cartelaNumber),
+      isTextStatus: false,
+      interactive: !disabled,
+      showCheckBadge: false,
+      showHoldTimer: Boolean(item.expiresAt),
+    };
+  }
+  return {
+    primaryText: String(item.cartelaNumber),
+    isTextStatus: false,
+    interactive: selected || (!disabled && item.state === "available"),
+    showCheckBadge: selected,
+    showHoldTimer: false,
+  };
+}
+
+function HoldTimerBadge({ expiresAt }: { expiresAt: string }) {
+  const seconds = useSecondsUntil(expiresAt);
+  if (seconds <= 0) return null;
+  return (
+    <span className="pointer-events-none absolute -right-0.5 -top-1 rounded-full bg-[#F5C542] px-1 text-[8px] font-black leading-tight tabular-nums text-[#2B0A57] shadow-sm">
+      {seconds}s
+    </span>
+  );
+}
 
 const PickerCell = memo(function PickerCell({
   item,
   selected,
+  selectMode,
   disabled,
-  onToggleSelect,
-  onRecoverHold,
+  labels,
+  onSelectTap,
+  onSinglePreviewTap,
+  onOwnedTap,
 }: {
   item: PickerItem;
   selected: boolean;
+  selectMode: boolean;
   disabled: boolean;
-  onToggleSelect: (id: string) => void;
-  onRecoverHold: (item: PickerItem) => void;
+  labels: ChipLabels;
+  onSelectTap: (id: string) => void;
+  onSinglePreviewTap: (item: PickerItem) => void;
+  onOwnedTap?: (item: PickerItem) => void;
 }) {
-  const isHeldByMe = item.state === "heldByMe";
-  const selectable = item.state === "available" && !disabled;
-  const interactive = selectable || selected || (isHeldByMe && !disabled);
+  const spec = resolveChipVisual(item, selected, selectMode, disabled, labels);
+
+  const handleClick = () => {
+    haptics.selection();
+    if (item.state === "mine") {
+      onOwnedTap?.(item);
+      return;
+    }
+    if (item.state === "heldByMe") {
+      onSinglePreviewTap(item);
+      return;
+    }
+    if (selectMode) {
+      onSelectTap(item.id);
+    } else {
+      onSinglePreviewTap(item);
+    }
+  };
+
   return (
     <button
       type="button"
-      disabled={!interactive}
+      disabled={!spec.interactive}
       aria-pressed={selected}
-      onClick={() => {
-        haptics.selection();
-        if (isHeldByMe) onRecoverHold(item);
-        else onToggleSelect(item.id);
-      }}
+      onClick={handleClick}
       className={cn(
-        "flex h-10 items-center justify-center rounded-xl border text-xs font-black tabular-nums transition active:scale-95",
-        selected ? "border-amber-500 bg-amber-400 text-slate-950 shadow-sm ring-2 ring-amber-300/60" : STATE_CLASS[item.state],
+        "relative flex aspect-[1.2/1] w-full items-center justify-center rounded-[10px] border px-0.5 transition active:scale-95",
+        spec.isTextStatus ? "text-[9px] font-extrabold tracking-tight" : "text-[11px] font-black tabular-nums",
+        selected
+          ? "border-[#F5C542] bg-[#F5C542] text-[#2B0A57] shadow-sm ring-1 ring-[#F5C542]/70"
+          : item.state === "available"
+            ? "border-chip-available-border bg-chip-available text-white shadow-xs"
+            : item.state === "mine"
+              ? "border-emerald-500/55 bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
+              : item.state === "heldByMe"
+                ? "border-[#F5C542] bg-amber-500/20 text-amber-800 dark:text-[#F5C542]"
+                : "border-border/50 bg-surface-muted/85 text-muted-foreground/65",
       )}
     >
-      {item.cartelaNumber}
+      <span className="truncate leading-none">{spec.primaryText}</span>
+
+      {spec.showCheckBadge && (
+        <span className="pointer-events-none absolute -right-0.5 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#2B0A57] text-[#F5C542] shadow-sm">
+          <Check className="h-2.5 w-2.5 stroke-[3.5]" />
+        </span>
+      )}
+
+      {spec.showHoldTimer && item.expiresAt && <HoldTimerBadge expiresAt={item.expiresAt} />}
     </button>
   );
 });
 
-/** Cartela number picker (mobile 8-column registration grid) with search and a legend. */
+interface CartelaPickerGridProps {
+  items: PickerItem[];
+  selectedIds: ReadonlySet<string>;
+  selectMode?: boolean;
+  searchQuery?: string;
+  shuffledIds?: readonly string[] | null;
+  onToggleSelect: (id: string) => void;
+  onHoldPreview: (item: PickerItem) => void;
+  onOwnedPreview?: (item: PickerItem) => void;
+  isLoading?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * Unconditional 8-column registration grid matching mobile `RegistrationCartelaGrid`
+ * (`crossAxisCount: 8, crossAxisSpacing: 4, mainAxisSpacing: 4, childAspectRatio: 1.2`).
+ */
 export function CartelaPickerGrid({
   items,
   selectedIds,
+  selectMode = false,
+  searchQuery = "",
+  shuffledIds = null,
   onToggleSelect,
   onHoldPreview,
-  onBulkHoldPreview,
+  onOwnedPreview,
   isLoading = false,
   disabled = false,
 }: CartelaPickerGridProps) {
   const t = useTranslations("arena");
-  const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(query.trim());
+  const deferredQuery = useDeferredValue(searchQuery.trim());
 
-  const visible = useMemo(
-    () => (deferredQuery ? items.filter((i) => String(i.cartelaNumber).startsWith(deferredQuery)) : items),
-    [items, deferredQuery],
+  const labels = useMemo<ChipLabels>(
+    () => ({
+      yours: t("yoursShort"),
+      taken: t("takenShort"),
+      reserved: t("reservedShort"),
+    }),
+    [t],
   );
-  const selectedItems = useMemo(
-    () => items.filter((i) => selectedIds.has(i.id) && i.state === "available"),
-    [items, selectedIds],
-  );
-  const singleSelected = selectedItems.length === 1 ? selectedItems[0] : undefined;
+
+  const visible = useMemo(() => {
+    if (deferredQuery) {
+      return items
+        .filter((i) => String(i.cartelaNumber).startsWith(deferredQuery))
+        .sort((a, b) => a.cartelaNumber - b.cartelaNumber);
+    }
+    if (shuffledIds && shuffledIds.length > 0) {
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const ordered: PickerItem[] = [];
+      for (const id of shuffledIds) {
+        const found = byId.get(id);
+        if (found) {
+          ordered.push(found);
+          byId.delete(id);
+        }
+      }
+      byId.forEach((rest) => ordered.push(rest));
+      return ordered;
+    }
+    return items;
+  }, [items, deferredQuery, shuffledIds]);
 
   if (isLoading) {
-    return <div className="h-56 animate-pulse rounded-2xl border border-border bg-card" aria-busy="true" />;
+    return (
+      <div className="grid grid-cols-8 gap-1 rounded-2xl border border-border bg-card p-2" aria-busy="true">
+        {Array.from({ length: 40 }, (_, idx) => (
+          <div key={idx} className="aspect-[1.2/1] animate-pulse rounded-[10px] bg-surface-muted" />
+        ))}
+      </div>
+    );
+  }
+
+  if (visible.length === 0) {
+    return (
+      <div className="rounded-2xl border border-border bg-card py-8 text-center text-xs font-semibold text-muted-foreground">
+        {t("noCartelasMatch")}
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-3 rounded-2xl border border-border bg-card p-3 shadow-sm">
-      <div className="flex items-center gap-2">
-        <h3 className="flex-1 text-xs font-black uppercase tracking-wider text-muted-foreground">
-          {t("pickCartelas")}
-        </h3>
-        <label className="flex h-8 w-28 items-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2">
-          <Search className="h-3.5 w-3.5 text-muted-foreground" />
-          <input
-            inputMode="numeric"
-            value={query}
-            onChange={(e) => setQuery(e.target.value.replace(/\D/g, ""))}
-            placeholder={t("searchNumber")}
-            aria-label={t("searchNumber")}
-            className="w-full bg-transparent text-xs font-bold outline-none placeholder:font-normal"
-          />
-        </label>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3 text-[10px] font-semibold text-muted-foreground">
-        <Legend className="border border-border bg-surface-raised" label={t("legend.available")} />
-        <Legend className="bg-amber-400" label={t("legend.selected")} />
-        <Legend className="bg-amber-500/35 border border-amber-500" label="Held" />
-        <Legend className="bg-emerald-500" label={t("legend.mine")} />
-        <Legend className="bg-surface-muted" label={t("legend.taken")} />
-      </div>
-
-      {visible.length === 0 ? (
-        <p className="py-6 text-center text-xs text-muted-foreground">{t("noCartelasMatch")}</p>
-      ) : (
-        <div className="grid max-h-72 grid-cols-6 gap-1.5 overflow-y-auto overscroll-contain pr-0.5 min-[400px]:grid-cols-8">
-          {visible.map((item) => (
-            <PickerCell
-              key={item.id}
-              item={item}
-              selected={selectedIds.has(item.id)}
-              disabled={disabled}
-              onToggleSelect={onToggleSelect}
-              onRecoverHold={onHoldPreview}
-            />
-          ))}
-        </div>
-      )}
-
-      {singleSelected ? (
-        <button
-          type="button"
-          onClick={() => onHoldPreview(singleSelected)}
+    <div
+      data-testid="registration-cartela-grid"
+      className="grid max-h-[54dvh] grid-cols-8 gap-1 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-1.5 shadow-sm"
+    >
+      {visible.map((item) => (
+        <PickerCell
+          key={item.id}
+          item={item}
+          selected={selectedIds.has(item.id)}
+          selectMode={selectMode}
           disabled={disabled}
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-black text-amber-700 disabled:opacity-50 dark:text-amber-300"
-        >
-          <Eye className="h-4 w-4" />
-          {t("holdAndPreview", { number: singleSelected.cartelaNumber })}
-        </button>
-      ) : selectedItems.length > 1 && onBulkHoldPreview ? (
-        <button
-          type="button"
-          onClick={() => onBulkHoldPreview(selectedItems)}
-          disabled={disabled}
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-black text-amber-700 disabled:opacity-50 dark:text-amber-300"
-        >
-          <Eye className="h-4 w-4" />
-          Hold & Preview {selectedItems.length} Cards
-        </button>
-      ) : null}
+          labels={labels}
+          onSelectTap={onToggleSelect}
+          onSinglePreviewTap={onHoldPreview}
+          onOwnedTap={onOwnedPreview}
+        />
+      ))}
     </div>
-  );
-}
-
-function Legend({ className, label }: { className: string; label: string }) {
-  return (
-    <span className="flex items-center gap-1">
-      <span className={cn("h-2.5 w-2.5 rounded-full", className)} />
-      {label}
-    </span>
   );
 }

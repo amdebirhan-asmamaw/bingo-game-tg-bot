@@ -128,8 +128,10 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const isArenaRoute = pathname === "/" || pathname === "/play" || pathname.startsWith("/play/");
+
   return (
-    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-background pb-20 text-foreground shadow-2xl transition-colors duration-200">
+    <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col bg-background pb-16 text-foreground shadow-2xl transition-colors duration-200">
       <WalletRealtimeSync />
       <GamesRealtimeSync />
       <NotificationsRealtimeSync />
@@ -137,7 +139,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       <Header />
       <CashbackCelebrationBanner />
       <BroadcastTopBanner />
-      <main className="flex-1 px-4 py-4">{children}</main>
+      <main className={isArenaRoute ? "flex-1 px-2.5 py-2" : "flex-1 px-3.5 py-3"}>{children}</main>
       <BottomNav />
 
       {/* Forced Admin Broadcast Overlay */}

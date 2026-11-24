@@ -390,6 +390,24 @@
     "spectatingTitle": "You are watching this game",
     "spectatingBody": "Register cartelas when the next game opens.",
     "claimValid": "BINGO confirmed! You are a winner.",
-    "claimFailedRetry": "Your claim could not be checked. Tap BINGO to try again."
+    "claimFailedRetry": "Your claim could not be checked. Tap BINGO to try again.",
+    "yoursShort": "Yours",
+    "takenShort": "Taken",
+    "reservedShort": "Res",
+    "selectMode": "Select",
+    "reviewCount": "Review ({count})",
+    "clearShort": "Clear",
+    "exitSelect": "Done",
+    "shuffle": "Shuffle",
+    "tapToPreviewHint": "Tap a number to preview & register, or tap Select for multiple.",
+    "closesIn": "Closes {time}",
+    "nowPlaying": "Now Playing",
+    "gameRule": "Game",
+    "myRegShort": "Reg",
+    "viewBoards": "View Boards",
+    "thisIsYours": "This cartela is registered to you",
+    "drawnShort": "Drawn {count}/75",
+    "nextShort": "Next {seconds}s",
+    "gameInfo": "Game info"
   }
 }

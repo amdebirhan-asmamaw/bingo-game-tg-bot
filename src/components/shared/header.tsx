@@ -28,14 +28,14 @@ export function Header() {
     : null;
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-border bg-card/95 px-3.5 backdrop-blur-md transition-colors">
+    <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-border bg-card/95 px-2.5 backdrop-blur-md transition-colors">
       <Link href="/play" onClick={() => haptics.selection()} className="flex min-w-0 items-center gap-2">
-        <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface-raised shadow-sm">
+        <div className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface-raised shadow-sm">
           <Image
             src="/app-logo.png"
             alt="Friends Bingo Logo"
-            width={36}
-            height={36}
+            width={32}
+            height={32}
             className="h-full w-full object-contain p-0.5"
             priority
           />

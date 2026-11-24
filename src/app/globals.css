@@ -72,6 +72,16 @@
   --color-surface-raised: var(--surface-raised);
   --color-surface-muted: var(--surface-muted);
   --color-stat-pill: var(--stat-pill);
+  --color-live-scaffold: var(--live-scaffold);
+  --color-live-card: var(--live-card);
+  --color-live-card-border: var(--live-card-border);
+  --color-live-cluster: var(--live-cluster);
+  --color-live-cluster-border: var(--live-cluster-border);
+  --color-live-cell: var(--live-cell);
+  --color-live-cell-border: var(--live-cell-border);
+  --color-live-cell-text: var(--live-cell-text);
+  --color-chip-available: var(--chip-available);
+  --color-chip-available-border: var(--chip-available-border);
 
   --font-inter: var(--font-inter);
   --font-poppins: var(--font-poppins);
@@ -119,6 +129,16 @@
   --surface-raised: #F7F3EC;
   --surface-muted: #DDD6CA;
   --stat-pill: #DDD6CA;
+  --live-scaffold: #F3EFE6;
+  --live-card: #EAE3D5;
+  --live-card-border: #E5DEC9;
+  --live-cluster: #FAF7F0;
+  --live-cluster-border: #E4DBC7;
+  --live-cell: #F5EFE6;
+  --live-cell-border: #E4DAC7;
+  --live-cell-text: #2B0A57;
+  --chip-available: #4C1D95;
+  --chip-available-border: rgba(245, 197, 66, 0.42);
 
   --chart-1: #2196F3;
   --chart-2: #E53935;
@@ -171,6 +191,16 @@
   --surface-raised: #251D3A;
   --surface-muted: #1e1930;
   --stat-pill: #251D3A;
+  --live-scaffold: #0D0A14;
+  --live-card: #1A1528;
+  --live-card-border: rgba(245, 197, 66, 0.2);
+  --live-cluster: #1E1730;
+  --live-cluster-border: rgba(245, 197, 66, 0.22);
+  --live-cell: #2A2340;
+  --live-cell-border: rgba(185, 176, 206, 0.2);
+  --live-cell-text: #F2EFFA;
+  --chip-available: #4C1D95;
+  --chip-available-border: rgba(245, 197, 66, 0.35);
 
   --sidebar: #1A1528;
   --sidebar-foreground: #F8FAFC;

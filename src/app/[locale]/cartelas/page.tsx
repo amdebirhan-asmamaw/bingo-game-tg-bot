@@ -191,7 +191,7 @@ export default function CartelasPage() {
             </Link>
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-3">
+          <div className="grid grid-cols-2 items-start gap-1.5">
             {myCartelas.map((c) => {
               const saved = persistedMarks[c.id] ?? [];
               const markedIndices = new Set<number>([FREE_CELL_INDEX, ...saved]);
@@ -199,6 +199,7 @@ export default function CartelasPage() {
               return (
                 <CartelaCard
                   key={c.id}
+                  density="live"
                   cartelaNumber={c.cartelaNumber}
                   matrix={c.matrix}
                   markedIndices={markedIndices}

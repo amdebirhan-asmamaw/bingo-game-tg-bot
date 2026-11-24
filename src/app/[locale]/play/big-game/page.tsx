@@ -8,6 +8,7 @@ import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { useBigGameCurrentQuery, useBigGameSlotRoundWinnersQuery } from "@/features/games";
 import { ArenaRegistrationPanel } from "@/features/games/components/arena/arena-registration-panel";
 import { LiveArenaView } from "@/features/games/components/live-arena-view";
+import { RegistrationOpenCluster } from "@/features/games/components/top-bar/registration-open-cluster";
 import { useRerenderAt } from "@/features/games/hooks/use-server-now";
 import { getLocalizedRuleName } from "@/features/games/patterns/game-rule-catalog";
 import { useWalletQuery } from "@/features/wallet";
@@ -194,7 +195,19 @@ export default function BigGameHubPage() {
           {showLiveHost ? (
             <LiveArenaView sessionIdProp={session.id} sessionOverride={session} />
           ) : !beforeRegOpens && session.status === "READY" ? (
-            <ArenaRegistrationPanel session={session} wallet={wallet} />
+            <div className="space-y-2">
+              <RegistrationOpenCluster
+                session={session}
+                ruleKey={session.gameRule?.key ?? session.ruleType ?? "ONE_LINE"}
+                ruleName={getLocalizedRuleName(
+                  session.gameRule?.key ?? session.ruleType ?? "ONE_LINE",
+                  locale,
+                  session.gameRule?.name,
+                )}
+                myRegisteredCount={0}
+              />
+              <ArenaRegistrationPanel session={session} wallet={wallet} />
+            </div>
           ) : null}
 
           {/* Concurrent Next-Round Registration while Round N is Live */}

@@ -1,14 +1,22 @@
 "use client";
 
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Info } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { cn } from "@/lib/utils";
+import { haptics } from "@/lib/telegram/haptics";
 import { BINGO_COLUMN_COLORS, BINGO_LETTERS } from "@/lib/theme/bingo-colors";
 import { useSelectedDabber } from "@/lib/theme/use-selected-dabber";
+import { cn } from "@/lib/utils";
 import { flattenCartelaMatrix, FREE_CELL_INDEX } from "../cartela-evaluator";
 import type { CartelaStatus } from "../cartelas.types";
+import { DabberColorPopover } from "./dabber-color-popover";
 
 const EMPTY: ReadonlySet<number> = new Set();
+
+export interface CartelaBlockInfo {
+  reasonText: string;
+  ballLabel?: string | null;
+}
 
 interface CartelaCardProps {
   cartelaNumber: number;
@@ -18,24 +26,26 @@ interface CartelaCardProps {
   calledNumbersSet?: ReadonlySet<number>;
   onToggleMark?: (cellIndex: number) => void;
   isInteractive?: boolean;
-  /** Cells of the completed pattern for the active rule (from `evaluateCartelaRule`). */
+  /** `"live"` fits 2-up side-by-side columns cleanly; `"preview"` is single-card studio/sheet size. */
+  density?: "live" | "preview";
   patternCells?: ReadonlySet<number>;
-  /** Cells that would complete the pattern (one away). */
   oneAwayCells?: ReadonlySet<number>;
   isReady?: boolean;
   isOneAway?: boolean;
   status?: CartelaStatus;
-  /** The latest called ball, highlighted when on this card. */
   lastCalledNumber?: number | null;
-  /** Right side of the header, e.g. the BINGO claim pill. */
+  /** Center/action slot in the header (e.g. `BingoClaimPill`). */
   headerAction?: ReactNode;
-  /** Content under the grid, e.g. the block reason. */
+  /** Show compact dauber color dot picker on the right of the header. */
+  showDabberPicker?: boolean;
+  /** Compact `(i)` popover reason for blocked/failed cards (avoids stretching 2-col row height). */
+  blockInfo?: CartelaBlockInfo | null;
   footer?: ReactNode;
 }
 
 type CellVisual = "free" | "pattern" | "oneAway" | "last" | "marked" | "called" | "plain";
 
-function cellVisual(
+export function resolveCellVisual(
   index: number,
   num: number | null,
   props: {
@@ -57,18 +67,61 @@ function cellVisual(
 }
 
 const CELL_CLASS: Record<Exclude<CellVisual, "marked">, string> = {
-  free: "bg-emerald-600 text-white",
-  pattern: "bg-amber-400 text-slate-950 ring-2 ring-white/80 shadow-md shadow-amber-400/40",
-  oneAway: "bg-rose-500/15 text-rose-600 ring-2 ring-rose-500 animate-pulse dark:text-rose-300",
-  last: "bg-amber-400 text-slate-950 ring-2 ring-amber-600",
-  called: "bg-surface-raised text-foreground ring-2 ring-amber-400/80",
-  plain: "bg-surface-raised text-foreground border border-border",
+  free: "bg-[#16A34A] text-white",
+  pattern: "bg-[#F5C542] text-[#2B0A57] ring-1 ring-white/85 font-black shadow-xs",
+  oneAway: "bg-rose-500/20 text-rose-600 ring-1 ring-rose-500 animate-pulse dark:text-rose-300",
+  last: "bg-[#F5C542] text-[#2B0A57] ring-1 ring-amber-600 font-black",
+  called: "bg-live-cell text-live-cell-text ring-1 ring-[#F5C542]/80",
+  plain: "bg-live-cell text-live-cell-text border border-live-cell-border",
 };
 
+function BlockReasonPopover({ info }: { info: CartelaBlockInfo }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative flex shrink-0 items-center">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          haptics.selection();
+          setOpen((v) => !v);
+        }}
+        aria-label="Block reason"
+        aria-expanded={open}
+        className="flex h-5 w-5 items-center justify-center rounded-full border border-rose-500/40 bg-rose-500/15 text-rose-600 dark:text-rose-300 active:scale-95"
+      >
+        <Info className="h-3 w-3" />
+      </button>
+
+      {open && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-0 top-full z-30 mt-1 w-44 rounded-xl border border-rose-500/40 bg-popover p-2 text-[10px] font-semibold leading-snug text-rose-700 shadow-xl dark:text-rose-200 animate-in fade-in-0 zoom-in-95 duration-150"
+        >
+          <p>{info.reasonText}</p>
+          {info.ballLabel && <p className="mt-0.5 font-black tabular-nums">{info.ballLabel}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
- * One 5×5 cartela. Pure presentation: marking, pattern and claim state are
- * computed by the caller (`useArenaMarks`, the claim store) and passed in.
- * Memoised — pass stable sets / callbacks to skip re-renders.
+ * 5×5 Cartela board matching mobile `LiveCartelaCard` + `CartelaBoardWidget`.
+ * In `density="live"`, fits two cards side-by-side cleanly on 360px+ viewports.
  */
 export const CartelaCard = memo(function CartelaCard({
   cartelaNumber,
@@ -77,13 +130,15 @@ export const CartelaCard = memo(function CartelaCard({
   calledNumbersSet = EMPTY,
   onToggleMark,
   isInteractive = true,
+  density = "preview",
   patternCells = EMPTY,
   oneAwayCells = EMPTY,
   isReady = false,
-  isOneAway = false,
   status = "REGISTERED",
   lastCalledNumber,
   headerAction,
+  showDabberPicker = false,
+  blockInfo = null,
   footer,
 }: CartelaCardProps) {
   const t = useTranslations("arena");
@@ -91,48 +146,66 @@ export const CartelaCard = memo(function CartelaCard({
   const cells = useMemo(() => flattenCartelaMatrix(matrix), [matrix]);
   const isBlocked = status === "BLOCKED";
   const isWinner = status === "WINNER";
+  const isLive = density === "live";
   const interactive = isInteractive && !isBlocked && !isWinner && Boolean(onToggleMark);
 
   return (
     <div
       className={cn(
-        "relative w-full max-w-[360px] rounded-2xl border-2 bg-card p-2.5 shadow-md transition-colors duration-200",
+        "relative w-full border bg-live-card transition-colors duration-150",
+        isLive ? "rounded-xl p-1.5 shadow-xs" : "max-w-[340px] rounded-2xl p-2 shadow-md",
         isWinner
-          ? "border-amber-400 shadow-amber-500/30"
+          ? "border-emerald-500 ring-1 ring-emerald-500/35"
           : isBlocked
-            ? "border-rose-500/80 opacity-90"
+            ? "border-rose-500/65 opacity-95"
             : isReady
-              ? "border-amber-400 ring-2 ring-amber-400/40"
-              : isOneAway
-                ? "border-rose-400/70"
-                : "border-border",
+              ? "border-[#F5C542] ring-1 ring-[#F5C542]/45"
+              : "border-live-card-border",
       )}
     >
-      <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-        <span className="rounded-lg border border-border bg-surface-raised px-2 py-0.5 text-[11px] font-black tabular-nums tracking-wide text-foreground">
+      {/* Compact 3-slot header: #number | BINGO / Winner / Blocked | Dauber or (i) */}
+      <div className={cn("flex items-center justify-between gap-1", isLive ? "mb-1 min-h-6" : "mb-1.5 min-h-7")}>
+        <span
+          className={cn(
+            "shrink-0 rounded-md border border-amber-500/35 bg-amber-500/15 font-black tabular-nums text-amber-900 dark:text-[#F5C542]",
+            isLive ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]",
+          )}
+        >
           #{cartelaNumber}
         </span>
-        {isBlocked ? (
-          <span className="rounded-full border border-rose-300 bg-rose-100 px-2 py-0.5 text-[10px] font-black uppercase text-rose-700 dark:border-rose-500/50 dark:bg-rose-500/15 dark:text-rose-300">
-            {t("blocked")}
-          </span>
-        ) : isWinner ? (
-          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black uppercase text-white">
-            {t("winner")}
-          </span>
-        ) : isOneAway && !isReady ? (
-          <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
-            {t("oneAway")}
-          </span>
-        ) : null}
-        <div className="ml-auto">{headerAction}</div>
+
+        <div className="flex min-w-0 flex-1 items-center justify-center">
+          {isBlocked ? (
+            <span className="truncate rounded-full border border-rose-400/50 bg-rose-500/15 px-2 py-0.5 text-[9px] font-black uppercase text-rose-700 dark:text-rose-300">
+              {t("blocked")}
+            </span>
+          ) : isWinner ? (
+            <span className="truncate rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-black uppercase text-white">
+              {t("winner")}
+            </span>
+          ) : (
+            headerAction
+          )}
+        </div>
+
+        {blockInfo ? (
+          <BlockReasonPopover info={blockInfo} />
+        ) : showDabberPicker ? (
+          <DabberColorPopover />
+        ) : (
+          <span className={isLive ? "w-5 shrink-0" : "w-1 shrink-0"} aria-hidden />
+        )}
       </div>
 
-      <div className="mb-1 grid grid-cols-5 gap-[3px]">
+      {/* B-I-N-G-O colored letter strip */}
+      <div className="mb-[3px] grid grid-cols-5 gap-[3px]">
         {BINGO_LETTERS.map((letter) => (
           <div
             key={letter}
-            className="flex h-7 items-center justify-center rounded-md text-sm font-black"
+            className={cn(
+              "flex items-center justify-center rounded-[5px] font-black leading-none",
+              isLive ? "h-5 text-[11px]" : "h-6 text-xs",
+            )}
             style={{ color: BINGO_COLUMN_COLORS[letter], backgroundColor: `${BINGO_COLUMN_COLORS[letter]}29` }}
           >
             {letter}
@@ -140,9 +213,10 @@ export const CartelaCard = memo(function CartelaCard({
         ))}
       </div>
 
+      {/* 5×5 square number grid */}
       <div className="grid grid-cols-5 gap-[3px]">
         {cells.map((num, index) => {
-          const visual = cellVisual(index, num, {
+          const visual = resolveCellVisual(index, num, {
             marked: markedIndices,
             called: calledNumbersSet,
             pattern: patternCells,
@@ -157,12 +231,19 @@ export const CartelaCard = memo(function CartelaCard({
               onClick={() => onToggleMark?.(index)}
               aria-pressed={visual !== "plain" && visual !== "called"}
               className={cn(
-                "flex aspect-square items-center justify-center rounded-[22%] text-[15px] font-bold tabular-nums transition-colors duration-200",
+                "flex aspect-square items-center justify-center rounded-[6px] font-extrabold tabular-nums leading-none transition-colors duration-150",
+                isLive ? "text-[12px]" : "text-[14px]",
                 interactive && visual !== "free" && "active:scale-95",
-                visual === "marked" ? cn(dabber.twBg, "text-white") : CELL_CLASS[visual],
+                visual === "marked" ? cn(dabber.twBg, "text-white shadow-inner") : CELL_CLASS[visual],
               )}
             >
-              {visual === "free" ? <span className="text-[10px] font-black">{t("free")}</span> : num}
+              {visual === "free" ? (
+                <span className={cn("font-black leading-none", isLive ? "text-[8px]" : "text-[9px]")}>
+                  {isLive ? "★" : t("free")}
+                </span>
+              ) : (
+                num
+              )}
             </button>
           );
         })}

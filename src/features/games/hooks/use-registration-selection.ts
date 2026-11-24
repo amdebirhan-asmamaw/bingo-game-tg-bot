@@ -20,10 +20,19 @@ export function buildPickerItems(
   myCartelas: readonly Cartela[],
 ): PickerItem[] {
   const owners = new Map<string, PickerCellState>();
-  registration?.cartelas.forEach((c) => owners.set(c.cartelaId, OWNER_STATE[c.owner] ?? "taken"));
+  const expiresById = new Map<string, string>();
+  registration?.cartelas.forEach((c) => {
+    owners.set(c.cartelaId, OWNER_STATE[c.owner] ?? "taken");
+    if (c.expiresAt) expiresById.set(c.cartelaId, c.expiresAt);
+  });
   registration?.myCartelaIds.forEach((id) => owners.set(id, "mine"));
   myCartelas.forEach((c) => owners.set(c.cartelaId, "mine"));
-  return catalog.map((c) => ({ id: c.id, cartelaNumber: c.cartelaNumber, state: owners.get(c.id) ?? "available" }));
+  return catalog.map((c) => ({
+    id: c.id,
+    cartelaNumber: c.cartelaNumber,
+    state: owners.get(c.id) ?? "available",
+    expiresAt: expiresById.get(c.id),
+  }));
 }
 
 /**
