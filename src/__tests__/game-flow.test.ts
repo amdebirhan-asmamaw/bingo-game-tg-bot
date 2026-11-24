@@ -5,6 +5,7 @@ import {
   mapBigGameCurrent,
   mapBigGameSlotRoundWinners,
   mapCalledNumbers,
+  mapChainRoundPlan,
   mapChainSessionRoundWinners,
   mapClaimResponse,
   mapDisplayConfig,
@@ -14,6 +15,7 @@ import {
   mapWinnerResults,
   mergeSessionViews,
 } from "../features/games/games.mappers";
+import { normalizeLeaderboard } from "../features/leaderboard/leaderboard.api";
 import { parseChainRound, parseSessionCartelasUpdated } from "../lib/socket/socket-payloads";
 import { mapCatalog, mapGameCartelas } from "../features/cartelas/cartelas.mappers";
 import { initialLiveState, liveGameReducer, mergeCalledBalls, type CalledBall } from "../features/games/live-state-engine";
@@ -600,4 +602,75 @@ test("round-winners & display-config mappers normalize backend responses", () =>
   });
   assert.equal(bgWinners?.rounds[0]?.prizeAmount, 1000);
   assert.equal(mapDisplayConfig({ bigGameAnnouncementEnabled: false }).bigGameAnnouncementEnabled, false);
+});
+
+test("mapChainRoundPlan parses backend getRoundPlan object and distinguishes CURRENT/UPCOMING from decided rounds", () => {
+  const plan = mapChainRoundPlan({
+    sessionId: "chain-99",
+    roundCount: 3,
+    currentRound: 2,
+    roundPausedUntil: null,
+    totalPrizeAmount: "900",
+    currentRoundPrizeAmount: "300",
+    rounds: [
+      {
+        roundIndex: 1,
+        gameRuleKey: "ONE_LINE",
+        gameRuleName: "One line",
+        prizeAmount: "200",
+        paidAmount: "200",
+        state: "WON",
+        finalizedAt: "2026-11-24T09:00:00.000Z",
+        winners: [{ gameCartelaId: "gc-1", cartelaNumber: 14, amount: "200" }],
+      },
+      {
+        roundIndex: 2,
+        gameRuleKey: "TWO_LINES",
+        gameRuleName: "Two lines",
+        prizeAmount: "300",
+        paidAmount: null,
+        state: "CURRENT",
+        finalizedAt: null,
+        winners: [],
+      },
+      {
+        roundIndex: 3,
+        gameRuleKey: "FULL_HOUSE",
+        gameRuleName: "Full house",
+        prizeAmount: "400",
+        paidAmount: null,
+        state: "UPCOMING",
+        finalizedAt: null,
+        winners: [],
+      },
+    ],
+  });
+
+  assert.equal(plan.length, 3);
+  assert.equal(plan[0]?.isDecided, true);
+  assert.equal(plan[0]?.winners?.[0]?.cartelaNumber, 14);
+  assert.equal(plan[1]?.state, "CURRENT");
+  assert.equal(plan[1]?.isDecided, false);
+  assert.equal(plan[2]?.state, "UPCOMING");
+  assert.equal(plan[2]?.isDecided, false);
+});
+
+test("normalizeLeaderboard maps backend entries, displayName, cartelaWins, gamesWon, and me standing", () => {
+  const lb = normalizeLeaderboard({
+    period: "WEEK",
+    labelStart: "2026-11-17",
+    labelEnd: "2026-11-24",
+    entries: [
+      { rank: 1, userId: "u-1", displayName: "Abebe K.", cartelaWins: 18, gamesWon: 12 },
+      { rank: 2, userId: "u-2", displayName: "Sara M.", cartelaWins: 11, gamesWon: 9 },
+    ],
+    me: { rank: 5, cartelaWins: 4, gamesWon: 3 },
+  });
+
+  assert.equal(lb.period, "WEEK");
+  assert.equal(lb.entries.length, 2);
+  assert.equal(lb.entries[0]?.displayName, "Abebe K.");
+  assert.equal(lb.entries[0]?.cartelaWins, 18);
+  assert.equal(lb.entries[0]?.gamesWon, 12);
+  assert.deepEqual(lb.me, { rank: 5, cartelaWins: 4, gamesWon: 3 });
 });

@@ -50,10 +50,15 @@ interface StorageLike {
 }
 
 function defaultStorage(): StorageLike | null {
+  if (typeof window === "undefined") return null;
   try {
-    return typeof window !== "undefined" ? window.sessionStorage : null;
+    return window.localStorage;
   } catch {
-    return null;
+    try {
+      return window.sessionStorage;
+    } catch {
+      return null;
+    }
   }
 }
 

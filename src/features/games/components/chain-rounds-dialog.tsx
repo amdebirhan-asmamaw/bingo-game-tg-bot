@@ -62,9 +62,10 @@ export function ChainRoundsDialog({ session, onClose }: ChainRoundsDialogProps) 
           {Array.from({ length: roundCount }, (_, idx) => {
             const roundNum = idx + 1;
             const res = roundResults.find((r) => r.roundIndex === roundNum);
+            const isResDecided = res != null && res.isDecided !== false;
             const fullRound = allWinners?.rounds.find((r) => r.roundIndex === roundNum);
-            const isCurrent = roundNum === currentRound && !res && !finished;
-            const isDone = Boolean(res || fullRound) || (finished && roundNum <= currentRound);
+            const isCurrent = roundNum === currentRound && !isResDecided && !finished;
+            const isDone = Boolean(isResDecided || fullRound) || (finished && roundNum <= currentRound);
             const ruleLabel = getLocalizedRuleName(
               fullRound?.gameRuleKey ?? res?.gameRule?.key ?? res?.gameRuleKey ?? session.gameRule?.key,
               locale,
@@ -140,7 +141,7 @@ export function ChainRoundsDialog({ session, onClose }: ChainRoundsDialogProps) 
                       </span>
                     ))}
                   </div>
-                ) : res?.outcome ? (
+                ) : isResDecided && res?.outcome ? (
                   <p className="text-[11px] text-muted-foreground">{res.outcome}</p>
                 ) : null}
               </div>

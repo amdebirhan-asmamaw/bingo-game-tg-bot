@@ -49,6 +49,9 @@ export interface ChainRoundResult {
   prizeAmount: string | number;
   paidAmount?: string | number;
   outcome: string;
+  /** Plan state from `GET /games/sessions/:id/chain-rounds`: `CURRENT`, `UPCOMING`, or decided outcome. */
+  state?: string;
+  isDecided?: boolean;
   winningBallLetter?: string | null;
   winningBallNumber?: number | null;
   finalizedAt?: string | null;
@@ -142,6 +145,17 @@ export interface OperationsSnapshot {
   queue: QueueSlot[];
   serverNow?: string;
   bigGameLiveElsewhere?: { sessionId: string; phase: "live" | "held" } | null;
+  bigGameNextRegistration?: {
+    sessionId: string;
+    slotId: string;
+    roundIndex: number;
+    roundCount?: number | null;
+    scheduledStartAt?: string | null;
+    registrationOpensAt?: string | null;
+    registeredCartelasCount?: number;
+    playCode?: string | null;
+    staticCode?: string | null;
+  } | null;
 }
 
 export interface QueueSlot {

@@ -90,6 +90,17 @@ export interface OperationsDto {
   timestamp?: string;
   serverNow?: string;
   bigGameLiveElsewhere?: { sessionId: string; phase: "live" | "held" };
+  bigGameNextRegistration?: {
+    sessionId: string;
+    slotId: string;
+    roundIndex: number;
+    roundCount?: number | null;
+    scheduledStartAt?: string | null;
+    registrationOpensAt?: string | null;
+    registeredCartelasCount?: number;
+    playCode?: string | null;
+    staticCode?: string | null;
+  };
 }
 
 export interface SessionDto {

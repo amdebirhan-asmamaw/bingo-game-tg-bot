@@ -31,6 +31,7 @@ export function ChainRoundLadder({ session, lastFinishedRound }: ChainRoundLadde
   const currentRound = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
   const roundResults =
     fetchedRounds.length > 0 ? fetchedRounds : (session.roundResults ?? []);
+  const decidedResults = roundResults.filter((r) => r.isDecided !== false);
 
   return (
     <>
@@ -62,9 +63,11 @@ export function ChainRoundLadder({ session, lastFinishedRound }: ChainRoundLadde
         <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-6">
           {Array.from({ length: roundCount }, (_, idx) => {
             const roundNum = idx + 1;
-            const result = roundResults.find((r) => r.roundIndex === roundNum);
-            const isCurrent = roundNum === currentRound && !result;
-            const isDone = Boolean(result) || roundNum < currentRound;
+            const planEntry = roundResults.find((r) => r.roundIndex === roundNum);
+            const isEntryDecided = planEntry != null && planEntry.isDecided !== false;
+            const isCurrent = roundNum === currentRound && !isEntryDecided;
+            const isDone = isEntryDecided || roundNum < currentRound;
+            const stepPrize = planEntry?.prizeAmount ?? session.roundPrizes?.[idx];
 
             return (
               <div
@@ -81,9 +84,9 @@ export function ChainRoundLadder({ session, lastFinishedRound }: ChainRoundLadde
                   {isDone && <CheckCircle2 className="h-3 w-3" />}
                   <span>R{roundNum}</span>
                 </div>
-                {session.roundPrizes?.[idx] !== undefined && (
+                {stepPrize !== undefined && (
                   <p className="mt-0.5 truncate text-[9px] opacity-80">
-                    {Number(session.roundPrizes[idx]).toLocaleString()}
+                    {Number(stepPrize).toLocaleString()}
                   </p>
                 )}
               </div>
@@ -92,9 +95,9 @@ export function ChainRoundLadder({ session, lastFinishedRound }: ChainRoundLadde
         </div>
 
         {/* Finished Rounds or Latest Inter-Round Summary */}
-        {roundResults.length > 0 ? (
+        {decidedResults.length > 0 ? (
           <div className="space-y-1 border-t border-border pt-2">
-            {roundResults.slice(-2).map((res) => (
+            {decidedResults.slice(-2).map((res) => (
               <div
                 key={res.roundIndex}
                 className="flex items-center justify-between text-[11px]"

@@ -69,6 +69,7 @@ export function useActiveSession(
     session?.scheduledStartAt,
     session?.roundPausedUntil,
     session?.winnerWindowEndsAt,
+    session?.noWinnerGraceEndsAt,
   ]);
 
   // Follow the operations pick unless we're holding a finished round on screen.

@@ -13,6 +13,69 @@ export type MarksMap = Readonly<Record<string, readonly number[]>>;
 
 export const EMPTY_MARKS: readonly number[] = Object.freeze([]);
 
+const MARKS_STORAGE_PREFIX = "fb_marks:";
+const MARKS_INDEX_KEY = "fb_marks_index";
+const MAX_PERSISTED_SESSIONS = 8;
+
+export interface MarksStorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function defaultMarksStorage(): MarksStorageLike | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readPersistedMarks(
+  persistenceKey: string | null | undefined,
+  storage: MarksStorageLike | null = defaultMarksStorage(),
+): MarksMap {
+  if (!persistenceKey || !storage) return {};
+  try {
+    const raw = storage.getItem(`${MARKS_STORAGE_PREFIX}${persistenceKey}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, readonly number[]> = {};
+    for (const [cardId, arr] of Object.entries(parsed)) {
+      if (Array.isArray(arr)) {
+        const clean = arr.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 25);
+        if (clean.length > 0) out[cardId] = clean;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function writePersistedMarks(
+  persistenceKey: string | null | undefined,
+  marks: MarksMap,
+  storage: MarksStorageLike | null = defaultMarksStorage(),
+): void {
+  if (!persistenceKey || !storage) return;
+  try {
+    const fullKey = `${MARKS_STORAGE_PREFIX}${persistenceKey}`;
+    storage.setItem(fullKey, JSON.stringify(marks));
+    const rawIndex = storage.getItem(MARKS_INDEX_KEY);
+    const index: string[] = rawIndex ? (JSON.parse(rawIndex) as string[]).filter((k) => typeof k === "string") : [];
+    const nextIndex = [persistenceKey, ...index.filter((k) => k !== persistenceKey)];
+    while (nextIndex.length > MAX_PERSISTED_SESSIONS) {
+      const evicted = nextIndex.pop();
+      if (evicted) storage.removeItem(`${MARKS_STORAGE_PREFIX}${evicted}`);
+    }
+    storage.setItem(MARKS_INDEX_KEY, JSON.stringify(nextIndex));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 type MarksAction =
   | { type: "toggle"; cartelaId: string; cellIndex: number }
   | { type: "autoMark"; cells: ReadonlyMap<string, readonly (number | null)[]>; called: ReadonlySet<number> }
@@ -85,8 +148,15 @@ export function useArenaMarks<C extends MarkableCartela>(
   calledNumbers: ReadonlySet<number>,
   rule: GameRuleType,
   autoMarkEnabled: boolean,
+  persistenceKey?: string | null,
 ) {
-  const [marks, dispatch] = useReducer(marksReducer, {} as MarksMap);
+  const [marks, dispatch] = useReducer(marksReducer, persistenceKey, (key) =>
+    readPersistedMarks(key),
+  );
+
+  useEffect(() => {
+    if (persistenceKey) writePersistedMarks(persistenceKey, marks);
+  }, [persistenceKey, marks]);
 
   const cellsById = useMemo(() => {
     const map = new Map<string, readonly (number | null)[]>();

@@ -7,6 +7,7 @@ import {
   mapBigGameCurrent,
   mapBigGameSlotRoundWinners,
   mapCalledNumbers,
+  mapChainRoundPlan,
   mapChainSessionRoundWinners,
   mapDisplayConfig,
   mapOperations,
@@ -68,11 +69,14 @@ export const gamesApi = {
     sessionId: string,
     cartelaId: string,
     cartelaNumber?: number,
+    slotId?: string | null,
   ): Promise<CartelaReservationResult> {
-    const { data } = await apiClient.post<ReservationDto>(
-      `/games/sessions/${enc(sessionId)}/cartelas/${enc(cartelaId)}/reserve`,
-      { preserveOtherReservations: false },
-    );
+    const path = slotId
+      ? `/games/slots/${enc(slotId)}/cartelas/${enc(cartelaId)}/reserve`
+      : `/games/sessions/${enc(sessionId)}/cartelas/${enc(cartelaId)}/reserve`;
+    const { data } = await apiClient.post<ReservationDto>(path, {
+      preserveOtherReservations: false,
+    });
     return mapReservation(data, cartelaNumber);
   },
 
@@ -89,10 +93,10 @@ export const gamesApi = {
   },
 
   async getChainRounds(sessionId: string): Promise<ChainRoundResult[]> {
-    const { data } = await apiClient.get<ChainRoundResult[]>(
+    const { data } = await apiClient.get<unknown>(
       `/games/sessions/${enc(sessionId)}/chain-rounds`,
     );
-    return Array.isArray(data) ? data : [];
+    return mapChainRoundPlan(data);
   },
 
   async getChainRoundWinners(sessionId: string): Promise<ChainSessionRoundWinners | null> {

@@ -6,7 +6,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Link } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/auth-context";
-import { useCurrentOperations } from "@/features/games";
+import { useBigGameCurrentQuery, useCurrentOperations } from "@/features/games";
+import { evaluateCartelaRule } from "@/features/games/cartela-pattern-evaluator";
+import { readPersistedMarks } from "@/features/games/hooks/use-arena-marks";
 import {
   GAME_RULE_CATALOG,
   getLocalizedRuleName,
@@ -33,16 +35,23 @@ const CATEGORY_TABS: Array<{ id: RuleCategoryFilter; label: string }> = [
 export default function CartelasPage() {
   const t = useTranslations();
   const locale = useLocale();
-  const { isAuthenticated, isLoading: isAuthLoading, openAuthModal } = useAuth();
+  const { user, isAuthenticated, isLoading: isAuthLoading, openAuthModal } = useAuth();
   const { data: operations } = useCurrentOperations();
+  const { data: bigGame } = useBigGameCurrentQuery();
 
   const activeSession =
     operations?.liveGame ||
     operations?.checkingGame ||
     operations?.registrationOpenGame ||
+    bigGame?.session ||
     null;
 
   const { data: myCartelas = [], isLoading } = useMyCartelas(activeSession?.id);
+  const activeRuleKey = activeSession?.gameRule?.key ?? activeSession?.ruleType ?? "ONE_LINE";
+  const persistedMarks = useMemo(
+    () => readPersistedMarks(activeSession ? `${user?.id ?? "guest"}:${activeSession.id}` : null),
+    [activeSession, user?.id],
+  );
   const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(() =>
     getSelectedDabber(),
   );
@@ -183,15 +192,25 @@ export default function CartelasPage() {
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3">
-            {myCartelas.map((c) => (
-              <CartelaCard
-                key={c.id}
-                cartelaNumber={c.cartelaNumber}
-                matrix={c.matrix}
-                markedIndices={new Set([FREE_CELL_INDEX])}
-                calledNumbersSet={new Set()}
-              />
-            ))}
+            {myCartelas.map((c) => {
+              const saved = persistedMarks[c.id] ?? [];
+              const markedIndices = new Set<number>([FREE_CELL_INDEX, ...saved]);
+              const evalResult = evaluateCartelaRule(c.id, markedIndices, activeRuleKey);
+              return (
+                <CartelaCard
+                  key={c.id}
+                  cartelaNumber={c.cartelaNumber}
+                  matrix={c.matrix}
+                  markedIndices={markedIndices}
+                  patternCells={new Set(evalResult.isClaimReady ? evalResult.completedPatternCells : [])}
+                  oneAwayCells={new Set(evalResult.isOneAway ? evalResult.oneAwayCellIndices : [])}
+                  isReady={evalResult.isClaimReady}
+                  isOneAway={evalResult.isOneAway}
+                  status={c.status}
+                  isInteractive={false}
+                />
+              );
+            })}
           </div>
         )}
       </div>

@@ -150,7 +150,12 @@ export function ArenaRegistrationPanel({
   const hold = useCallback(
     async (item: PickerItem) => {
       try {
-        const res = await reserveMutation.mutateAsync({ sessionId, cartelaId: item.id, cartelaNumber: item.cartelaNumber });
+        const res = await reserveMutation.mutateAsync({
+          sessionId,
+          slotId: session.slotId,
+          cartelaId: item.id,
+          cartelaNumber: item.cartelaNumber,
+        });
         haptics.selection();
         setBulkReservations([]);
         setReservation(res);
@@ -158,7 +163,7 @@ export function ArenaRegistrationPanel({
         toast.error(errorMessage(err, t("holdFailed")));
       }
     },
-    [reserveMutation, sessionId, t],
+    [reserveMutation, sessionId, session.slotId, t],
   );
 
   const holdBulk = useCallback(

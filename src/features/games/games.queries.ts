@@ -48,6 +48,9 @@ export function GamesRealtimeSync(): null {
       socketService.on(SOCKET_EVENTS.SLOT_UPDATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_STATUS_CHANGED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_ENTRY_FEE_UPDATED, refreshOps),
+      socketService.on(SOCKET_EVENTS.CHAIN_ROUND_STARTED, refreshOps),
+      socketService.on(SOCKET_EVENTS.CHAIN_ROUND_FINISHED, refreshOps),
+      socketService.on(SOCKET_EVENTS.MY_CARTELA_REGISTERED, refreshOps),
       // Events may have been missed while offline: resync every game query.
       socketService.onReconnect(() => {
         void queryClient.invalidateQueries({ queryKey: gameKeys.all });
@@ -206,13 +209,15 @@ export function useReserveCartelaMutation() {
   return useMutation({
     mutationFn: ({
       sessionId,
+      slotId,
       cartelaId,
       cartelaNumber,
     }: {
       sessionId: string;
+      slotId?: string | null;
       cartelaId: string;
       cartelaNumber?: number;
-    }) => gamesApi.reserveCartela(sessionId, cartelaId, cartelaNumber),
+    }) => gamesApi.reserveCartela(sessionId, cartelaId, cartelaNumber, slotId),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({ queryKey: gameKeys.registrationState(vars.sessionId) });
     },

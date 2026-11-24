@@ -19,6 +19,7 @@ import { initialLiveState, liveGameReducer } from "../live-state-engine";
 import {
   isChainRoundPauseActive,
   resolveLivePresentationPhase,
+  secondsUntilIso,
   shouldShowMissedRoundSplit,
 } from "../live-presentation-phase";
 import { useActiveSession } from "../hooks/use-active-session";
@@ -110,7 +111,7 @@ function LiveArenaActiveSession({
   const locale = useLocale();
   const t = useTranslations("arena");
   const sessionId = session.id;
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { user, isAuthenticated, openAuthModal } = useAuth();
   const { data: wallet } = useWalletQuery();
   const { autoMark, autoBingo } = useArenaFeatureFlags();
 
@@ -123,11 +124,13 @@ function LiveArenaActiveSession({
 
   const [liveState, dispatch] = useReducer(liveGameReducer, initialLiveState);
   const rule = session.gameRule?.key ?? session.ruleType ?? "ONE_LINE";
+  const marksPersistenceKey = `${user?.id ?? "guest"}:${sessionId}`;
   const { evaluations, cellsById, calledOnCardKeys, toggleMark } = useArenaMarks(
     myCartelas,
     liveState.calledNumbersSet,
     rule,
     autoMark,
+    marksPersistenceKey,
   );
 
   const [lastFinishedChainRound, setLastFinishedChainRound] = useState<ChainRoundEvent | null>(null);
@@ -212,6 +215,7 @@ function LiveArenaActiveSession({
   const lastBall = liveState.calledBalls[liveState.calledBalls.length - 1] ?? null;
   const oneAwayCount = evaluations.filter((e) => e.evalResult.isOneAway).length;
   const isPlaying = session.status === "PLAYING" || session.status === "CHECKING";
+  const noWinnerGraceSeconds = secondsUntilIso(session.noWinnerGraceEndsAt, nowMs);
   const nextRegistration =
     operations?.registrationOpenGame && operations.registrationOpenGame.id !== session.id
       ? operations.registrationOpenGame
@@ -302,6 +306,15 @@ function LiveArenaActiveSession({
             <WinnerWindowBanner
               endsAt={phase === "interRoundPause" ? session.roundPausedUntil : winnerWindowEndsAt}
               isChainPause={phase === "interRoundPause"}
+            />
+          )}
+          {isPlaying && noWinnerGraceSeconds > 0 && phase !== "winnerWindow" && (
+            <PhaseBanner
+              tone="warn"
+              pulse
+              icon={<Hourglass className="h-5 w-5" />}
+              title={`Final claim window (${noWinnerGraceSeconds}s)`}
+              body="All 75 numbers have been drawn — claim any completed BINGO before the round closes."
             />
           )}
           {phase === "review" && (

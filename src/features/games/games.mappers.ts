@@ -27,6 +27,7 @@ import type {
   BigGameRoundSummary,
   BigGameSlotRoundWinners,
   CartelaReservationResult,
+  ChainRoundResult,
   ChainSessionRoundWinners,
   GameSession,
   GameStatus,
@@ -210,6 +211,7 @@ export function mapOperations(input: unknown): OperationsSnapshot {
     queue,
     serverNow: raw.serverNow ?? raw.timestamp,
     bigGameLiveElsewhere: raw.bigGameLiveElsewhere ?? null,
+    bigGameNextRegistration: raw.bigGameNextRegistration ?? null,
   };
 }
 
@@ -501,6 +503,58 @@ export function mapBigGameCurrent(input: unknown): BigGameCurrentState | null {
       .map((item) => mapBigGameRoundSummary(item))
       .filter((item): item is BigGameRoundSummary => item !== null),
   };
+}
+
+export function mapChainRoundPlan(input: unknown): ChainRoundResult[] {
+  const raw = asRecord(input);
+  const list = Array.isArray(input)
+    ? input
+    : Array.isArray(raw?.rounds)
+      ? (raw.rounds as unknown[])
+      : [];
+  return (list as Raw[])
+    .filter((item) => item && typeof item === "object")
+    .map((r, idx) => {
+      const ruleObj = asRecord(r.gameRule);
+      const state =
+        typeof r.state === "string" && r.state
+          ? r.state
+          : typeof r.outcome === "string" && r.outcome
+            ? r.outcome
+            : "UPCOMING";
+      const isDecided = state !== "CURRENT" && state !== "UPCOMING";
+      return {
+        roundIndex: toNumber(r.roundIndex, idx + 1),
+        gameRuleKey:
+          typeof r.gameRuleKey === "string"
+            ? r.gameRuleKey
+            : typeof ruleObj?.key === "string"
+              ? ruleObj.key
+              : null,
+        gameRuleName:
+          typeof r.gameRuleName === "string"
+            ? r.gameRuleName
+            : typeof ruleObj?.name === "string"
+              ? ruleObj.name
+              : null,
+        prizeAmount: toNumber(r.prizeAmount),
+        paidAmount: r.paidAmount == null ? undefined : toNumber(r.paidAmount),
+        state,
+        outcome: typeof r.outcome === "string" && r.outcome ? r.outcome : state,
+        isDecided,
+        winningBallLetter: typeof r.winningBallLetter === "string" ? r.winningBallLetter : null,
+        winningBallNumber: r.winningBallNumber == null ? null : toNumber(r.winningBallNumber),
+        finalizedAt: toIso(r.finalizedAt),
+        winners: Array.isArray(r.winners)
+          ? (r.winners as Raw[]).map((w) => ({
+              gameCartelaId: typeof w.gameCartelaId === "string" ? w.gameCartelaId : undefined,
+              cartelaNumber: toNumber(w.cartelaNumber),
+              amount: toNumber(w.amount),
+              owner: w.owner === "ME" || w.owner === "OTHER" ? w.owner : undefined,
+            }))
+          : [],
+      };
+    });
 }
 
 export function mapChainSessionRoundWinners(input: unknown): ChainSessionRoundWinners | null {
