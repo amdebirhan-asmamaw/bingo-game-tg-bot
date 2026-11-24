@@ -16,3 +16,6 @@ export * from "./components/arena/missed-live-game-preview";
 export * from "./components/winner-window-banner";
 export * from "./components/cartela-reservation-sheet";
 export * from "./components/live-arena-view";
+export * from "./components/big-game";
+export * from "./domain/big-game-phase";
+export * from "./hooks/use-big-game-socket-sync";
