@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/http/api-client";
+import { toPaginated } from "@/lib/http/pagination";
 import type { PaginatedResponse } from "@/types/pagination.types";
 import {
   isPaymentProvider,
@@ -176,30 +177,6 @@ function normalizeTelebirrConfig(
     receiverPhoneLast4,
     receiverName,
     accounts,
-  };
-}
-
-function toPaginated<T>(
-  data: PaginatedResponse<T> | T[] | null | undefined,
-  page: number,
-  pageSize: number,
-): PaginatedResponse<T> {
-  if (Array.isArray(data)) {
-    return { items: data, pagination: { page, pageSize, total: data.length, totalPages: 1 } };
-  }
-  const items = Array.isArray(data?.items) ? data.items : [];
-  // Backend pagination meta uses `totalItems`; normalize to the app's `total`.
-  const raw = (data?.pagination ?? {}) as Partial<PaginatedResponse<T>["pagination"]> & {
-    totalItems?: number;
-  };
-  return {
-    items,
-    pagination: {
-      page: toNumber(raw.page, page),
-      pageSize: toNumber(raw.pageSize, pageSize),
-      total: toNumber(raw.totalItems ?? raw.total, items.length),
-      totalPages: toNumber(raw.totalPages, items.length > 0 ? 1 : 0),
-    },
   };
 }
 

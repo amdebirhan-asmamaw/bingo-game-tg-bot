@@ -32,7 +32,13 @@ export const settingsApi = {
   },
 
   async getSupportConfig(): Promise<PublicSupportConfig> {
-    const { data } = await apiClient.get<PublicSupportConfig>("/games/support-config");
-    return data || {};
+    const { data } = await apiClient.get<Partial<PublicSupportConfig> | null>("/games/support-config");
+    const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+    return {
+      phoneNumber1: text(data?.phoneNumber1),
+      phoneNumber2: text(data?.phoneNumber2),
+      telegramUsername: text(data?.telegramUsername).replace(/^@/, ""),
+      termsBody: text(data?.termsBody),
+    };
   },
 };

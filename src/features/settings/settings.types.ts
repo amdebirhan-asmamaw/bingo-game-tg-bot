@@ -25,14 +25,11 @@ export interface LocalNotificationPreferences {
   supportReplyAlert: boolean;
 }
 
+/** `GET /games/support-config` (admin-managed contact details and terms). */
 export interface PublicSupportConfig {
-  supportUrl?: string;
-  telegramChannelUrl?: string;
-  telegramGroupUrl?: string;
-  termsUrl?: string;
-  termsText?: string;
-  minDepositAmount?: number;
-  maxDepositAmount?: number;
-  minWithdrawalAmount?: number;
-  maxWithdrawalAmount?: number;
+  phoneNumber1: string;
+  phoneNumber2: string;
+  /** Telegram username without the leading "@". */
+  telegramUsername: string;
+  termsBody: string;
 }

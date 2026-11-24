@@ -622,8 +622,8 @@ export function SettingsView() {
               </button>
             </div>
             <div className="flex-1 space-y-3 overflow-y-auto pr-1 text-xs text-muted-foreground">
-              {supportConfig?.termsText ? (
-                <p className="whitespace-pre-line">{supportConfig.termsText}</p>
+              {supportConfig?.termsBody ? (
+                <p className="whitespace-pre-line">{supportConfig.termsBody}</p>
               ) : (
                 <>
                   <p className="font-bold text-foreground">1. Fair Draw Guarantee</p>
