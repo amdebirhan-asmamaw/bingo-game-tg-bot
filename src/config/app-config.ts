@@ -7,4 +7,6 @@ export const appConfig = {
   apiUrl: process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000",
   socketUrl: process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:4000",
   tmaUrl: process.env.NEXT_PUBLIC_TMA_URL || "http://localhost:3000",
+  /** Bot that sends player alerts (without "@"); the settings page links to it when set. */
+  telegramBotUsername: (process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "").replace(/^@/, ""),
 } as const;

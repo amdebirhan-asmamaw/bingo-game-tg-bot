@@ -17,14 +17,6 @@ export interface UpdateNotificationPreferencesDto {
   gamePushMode: GamePushMode;
 }
 
-export interface LocalNotificationPreferences {
-  gamePushMode: GamePushMode;
-  newRoundAlert: boolean;
-  depositStatusAlert: boolean;
-  withdrawalStatusAlert: boolean;
-  supportReplyAlert: boolean;
-}
-
 /** `GET /games/support-config` (admin-managed contact details and terms). */
 export interface PublicSupportConfig {
   phoneNumber1: string;

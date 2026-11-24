@@ -95,6 +95,18 @@ export function useUpdateNotificationPreferencesMutation() {
   return useMutation({
     mutationFn: (gamePushMode: GamePushMode) =>
       settingsApi.updateNotificationPreferences(gamePushMode),
+    // Optimistic: reflect the choice immediately, roll back if the server rejects it.
+    onMutate: async (gamePushMode) => {
+      await queryClient.cancelQueries({ queryKey: authKeys.currentUser() });
+      const previous = queryClient.getQueryData<User | null>(authKeys.currentUser());
+      if (previous) {
+        queryClient.setQueryData<User>(authKeys.currentUser(), { ...previous, gamePushMode });
+      }
+      return { previous };
+    },
+    onError: (_err, _mode, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(authKeys.currentUser(), ctx.previous);
+    },
     onSuccess: (updatedUser) => {
       queryClient.setQueryData(authKeys.currentUser(), updatedUser);
     },

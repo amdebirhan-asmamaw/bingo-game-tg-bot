@@ -142,6 +142,7 @@ const NAMESPACES = [
       "src/app/[locale]/notifications",
       "src/app/[locale]/support",
       "src/app/[locale]/settings/notifications",
+      "src/features/settings/components/notification-settings-screen.tsx",
       "src/components/shared/header.tsx",
     ],
     extras: MESSAGES_EXTRAS,
