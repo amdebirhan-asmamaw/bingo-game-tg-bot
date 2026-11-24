@@ -32,7 +32,7 @@ export default function GameHistoryPage() {
       <SubpageHeader
         title={t("gameHistory")}
         subtitle="Verified rounds you joined & ball replays"
-        fallbackHref="/profile"
+        fallbackHref="/settings"
         rightSlot={
           isAuthenticated ? (
             <button

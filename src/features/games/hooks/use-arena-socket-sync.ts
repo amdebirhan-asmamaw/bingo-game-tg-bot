@@ -28,14 +28,24 @@ import { applySessionCartelaChanges, isTerminalStatus, mergeSessionViews } from 
 import type { GameSession, OperationsSnapshot, SessionRegistrationState } from "../games.types";
 import { LiveResumeSyncCoordinator, serverClock, type LiveGameAction } from "../live-state-engine";
 
-/** Poll called numbers this often while the socket is down (mobile parity). */
-const DISCONNECTED_POLL_MS = 10_000;
+/** Poll called numbers this often while the socket is down. */
+const DISCONNECTED_POLL_MS = 2_000;
+/** A ball is "missed" when none arrived over the socket this long after `nextAutoCallAt`. */
+const MISSED_BALL_GRACE_MS = 1_500;
+/** While balls are missing, re-check this often. */
+const MISSED_BALL_RECHECK_MS = 2_500;
+/** Consecutive misses on a "connected" socket before treating it as dead. */
+const MISSES_BEFORE_RECONNECT = 2;
+/** Stop re-checking a stale deadline after this many tries (game was likely paused). */
+const MAX_MISSED_BALL_CHECKS = 8;
 
 interface ArenaSocketSyncOptions {
   sessionId: string | undefined;
   /** GameCartela ids owned by the player in this session (read through a ref). */
   myCartelaIds: ReadonlySet<string>;
   dispatch: Dispatch<LiveGameAction>;
+  /** When the server will auto-call the next ball (null while paused / not playing). */
+  nextAutoCallAt?: string | null;
   /** Fired when a chain round ends (inter-round summary + pause). */
   onChainRoundFinished?: (event: ChainRoundEvent) => void;
 }
@@ -82,12 +92,19 @@ export function useArenaSocketSync({
   sessionId,
   myCartelaIds,
   dispatch,
+  nextAutoCallAt = null,
   onChainRoundFinished,
 }: ArenaSocketSyncOptions) {
   const queryClient = useQueryClient();
   const isConnected = useSocketConnected();
   const { isAuthenticated, user } = useAuth();
   const coordinatorRef = useRef(new LiveResumeSyncCoordinator(750));
+  /** Highest ball order already announced (socket or snapshot), 0 before the first snapshot. */
+  const lastAnnouncedOrderRef = useRef(0);
+  const hasSnapshotRef = useRef(false);
+  /** Highest ball order received over the socket: the watchdog's health signal. */
+  const socketBallOrderRef = useRef(0);
+  const missesRef = useRef(0);
 
   const latestRef = useRef({
     myCartelaIds,
@@ -111,6 +128,16 @@ export function useArenaSocketSync({
       try {
         const balls = await gamesApi.getCalledNumbers(sessionId);
         dispatch({ type: "RECONCILE_SNAPSHOT", sessionId, balls });
+        const newest = balls.reduce<(typeof balls)[number] | null>(
+          (top, b) => (!top || b.order > top.order ? b : top),
+          null,
+        );
+        if (newest && newest.order > lastAnnouncedOrderRef.current) {
+          // Don't replay a sound for balls that were already on the board when we arrived.
+          if (hasSnapshotRef.current) soundEffects.announceBall(newest.letter, newest.number);
+          lastAnnouncedOrderRef.current = newest.order;
+        }
+        hasSnapshotRef.current = true;
       } catch {
         // Backend may be transitioning rounds; the next trigger retries.
       } finally {
@@ -125,6 +152,10 @@ export function useArenaSocketSync({
   useEffect(() => {
     if (!sessionId) return;
     coordinatorRef.current.reset();
+    lastAnnouncedOrderRef.current = 0;
+    hasSnapshotRef.current = false;
+    socketBallOrderRef.current = 0;
+    missesRef.current = 0;
     void syncSnapshot(true);
     const unsubStatus = socketService.onStatusChange((connected) => {
       if (connected) void syncSnapshot();
@@ -146,6 +177,37 @@ export function useArenaSocketSync({
     return () => clearInterval(id);
   }, [sessionId, isConnected, syncSnapshot]);
 
+  // Missed-ball watchdog: a "connected" socket in a Telegram webview can be silently dead
+  // for up to the heartbeat timeout. If no ball arrives shortly after `nextAutoCallAt`,
+  // pull a snapshot (+ fresh session timing); after repeated misses, reconnect.
+  useEffect(() => {
+    if (!sessionId || !nextAutoCallAt) return;
+    const dueMs = Date.parse(nextAutoCallAt);
+    if (!Number.isFinite(dueMs)) return;
+    const orderAtArm = socketBallOrderRef.current;
+    let checks = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const check = () => {
+      timer = null;
+      if (socketBallOrderRef.current > orderAtArm) return;
+      checks += 1;
+      missesRef.current += 1;
+      void syncSnapshot(true);
+      void queryClient.invalidateQueries({ queryKey: gameKeys.session(sessionId) });
+      if (missesRef.current >= MISSES_BEFORE_RECONNECT && socketService.isConnected()) {
+        missesRef.current = 0;
+        socketService.forceReconnect();
+      }
+      if (checks < MAX_MISSED_BALL_CHECKS) timer = setTimeout(check, MISSED_BALL_RECHECK_MS);
+    };
+
+    timer = setTimeout(check, Math.max(0, dueMs - serverClock.getSyncedNow()) + MISSED_BALL_GRACE_MS);
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [sessionId, nextAutoCallAt, syncSnapshot, queryClient]);
+
   // Room membership + event handlers: one subscription per session.
   useEffect(() => {
     if (!sessionId) return;
@@ -158,7 +220,6 @@ export function useArenaSocketSync({
       gameCartelaId != null && latestRef.current.myCartelaIds.has(gameCartelaId);
     const invalidate = (...keys: ReadonlyArray<readonly unknown[]>) =>
       keys.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
-    let lastAnnouncedOrder = 0;
 
     const onRoundEnded = () => {
       // Restore `games:public` so the next READY game's events reach us.
@@ -171,6 +232,8 @@ export function useArenaSocketSync({
         const event = parseNumberCalled(payload);
         if (!event || event.sessionId !== sessionId) return;
         serverClock.syncWithServer(event.serverNow);
+        if (event.ball.order > socketBallOrderRef.current) socketBallOrderRef.current = event.ball.order;
+        missesRef.current = 0;
         dispatch({ type: "ADD_CALLED_BALL", sessionId, ball: event.ball });
         const applyCalledPatch = (prev: GameSession): GameSession => ({
           ...prev,
@@ -181,8 +244,8 @@ export function useArenaSocketSync({
         patchSession(queryClient, sessionId, applyCalledPatch);
         patchOperationsSession(queryClient, sessionId, applyCalledPatch);
 
-        if (event.ball.order > lastAnnouncedOrder) {
-          lastAnnouncedOrder = event.ball.order;
+        if (event.ball.order > lastAnnouncedOrderRef.current) {
+          lastAnnouncedOrderRef.current = event.ball.order;
           soundEffects.announceBall(event.ball.letter, event.ball.number);
         }
       }),

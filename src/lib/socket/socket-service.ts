@@ -1,6 +1,7 @@
 import { io, Socket } from "socket.io-client";
 import { appConfig } from "@/config/app-config";
 import { apiClient } from "@/lib/http/api-client";
+import { SocketTokenCache } from "./socket-token-cache";
 
 export type SocketEventListener = (data: unknown) => void;
 type StatusListener = (connected: boolean) => void;
@@ -10,6 +11,14 @@ const DEVICE_ID_STORAGE_KEY = "fb_tma_device_id";
 const JOIN_ACK_TIMEOUT_MS = 3_000;
 const JOIN_RETRY_DELAY_MS = 1_500;
 const MAX_JOIN_RETRIES = 4;
+/** Handshakes must not wait long on the cross-host BFF token route. */
+const TOKEN_FETCH_TIMEOUT_MS = 3_000;
+/** Rejected authenticated handshakes before falling back to a guest connection. */
+const MAX_AUTH_FAILURES = 2;
+/** While on the guest fallback, retry an authenticated handshake this often. */
+const AUTH_RETRY_AFTER_GUEST_MS = 30_000;
+const LIVENESS_ACK_TIMEOUT_MS = 2_000;
+const LIVENESS_MIN_INTERVAL_MS = 3_000;
 
 function getOrCreateDeviceId(): string {
   if (typeof window === "undefined") return "";
@@ -32,6 +41,7 @@ async function fetchScopedSocketToken(): Promise<string> {
     const { data } = await apiClient.get<{ token?: string }>("/api/auth/socket-token", {
       baseUrl: "",
       cache: "no-store",
+      timeoutMs: TOKEN_FETCH_TIMEOUT_MS,
     });
     return data?.token || "";
   } catch {
@@ -61,11 +71,25 @@ class SocketService {
   private joinRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private joinAttemptSeq = 0;
   private hasConnectedOnce = false;
+  private tokenCache = new SocketTokenCache(fetchScopedSocketToken);
+  private authFailures = 0;
+  private guestFallback = false;
+  private guestFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectedWithToken = false;
+  private pingSupported = false;
+  private lastLivenessCheckAt = 0;
 
   public setAuthContext(authenticated: boolean, deviceId?: string | null): void {
     const wasAuthenticated = this.authenticated;
     this.authenticated = authenticated;
     if (deviceId) this.deviceIdOverride = deviceId;
+
+    if (authenticated) {
+      // Warm the token so the next handshake doesn't wait on the BFF.
+      void this.tokenCache.get();
+    } else {
+      this.tokenCache.clear();
+    }
 
     if (!authenticated) {
       this.clearJoinRetry();
@@ -92,21 +116,45 @@ class SocketService {
       // Fresh server-minted access token from the HTTP-only session on every (re)connect.
       auth: (cb) => {
         const deviceId = this.deviceIdOverride || getOrCreateDeviceId();
-        void fetchScopedSocketToken().then((token) =>
+        const send = (token: string) => {
+          this.connectedWithToken = Boolean(token);
           cb({
             ...(token ? { token } : {}),
             ...(deviceId ? { deviceId } : {}),
-          }),
-        );
+          });
+        };
+        if (this.guestFallback) return send("");
+        const cached = this.tokenCache.peek();
+        if (cached) return send(cached);
+        // Never let a slow token route hold the handshake: fall back to guest (public balls still flow).
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          send("");
+        }, TOKEN_FETCH_TIMEOUT_MS);
+        void this.tokenCache.get().then((token) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          send(token);
+        });
       },
       transports: ["websocket", "polling"],
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
+      reconnectionDelay: 500,
+      reconnectionDelayMax: 3000,
     });
 
     socket.on("connect", () => {
+      if (this.connectedWithToken) this.authFailures = 0;
+      // Connected as guest only because the token was slow: upgrade once it's cached.
+      if (!this.connectedWithToken && this.authenticated && !this.guestFallback) {
+        void this.tokenCache.get().then((token) => {
+          if (token && this.socket?.connected && !this.connectedWithToken) this.forceReconnect();
+        });
+      }
       this.setJoinedSessionId(null);
       if (this.desiredSessionId && this.authenticated) {
         void this.performJoin(this.desiredSessionId, 0);
@@ -114,6 +162,14 @@ class SocketService {
       this.emitStatus(true);
       if (this.hasConnectedOnce) this.reconnectListeners.forEach((cb) => cb());
       this.hasConnectedOnce = true;
+    });
+    socket.on("connect_error", (error: Error) => {
+      console.warn("[socket] connect_error:", error.message);
+      if (!/unauthori[sz]ed/i.test(error.message) || !this.connectedWithToken) return;
+      // Token rejected (expired/revoked): drop it so the next attempt fetches a fresh one.
+      this.tokenCache.clear();
+      this.authFailures += 1;
+      if (this.authFailures >= MAX_AUTH_FAILURES) this.enterGuestFallback();
     });
     socket.on("disconnect", () => {
       this.clearJoinRetry();
@@ -133,6 +189,9 @@ class SocketService {
   /** Re-handshake with the current session (login / logout). */
   public reconnectWithCurrentAuth(): void {
     if (typeof window === "undefined") return;
+    this.tokenCache.clear();
+    this.guestFallback = false;
+    this.authFailures = 0;
     this.clearJoinRetry();
     this.setJoinedSessionId(null);
     if (!this.socket) {
@@ -142,6 +201,58 @@ class SocketService {
     // Reuses the same instance; the `auth` callback fetches the new token.
     this.socket.disconnect();
     this.socket.connect();
+  }
+
+  /** Drop the current transport and handshake again right away (zombie socket / auth upgrade). */
+  public forceReconnect(): void {
+    if (!this.socket) {
+      this.connect();
+      return;
+    }
+    this.socket.disconnect();
+    this.socket.connect();
+  }
+
+  /**
+   * Call when the webview becomes visible / goes online again: reconnect at once instead
+   * of waiting for socket.io's backoff, and probe a "connected" socket that may be dead.
+   */
+  public ensureAlive(): void {
+    if (typeof window === "undefined") return;
+    const socket = this.socket;
+    if (!socket) {
+      this.connect();
+      return;
+    }
+    if (!socket.connected) {
+      this.forceReconnect();
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastLivenessCheckAt < LIVENESS_MIN_INTERVAL_MS) return;
+    this.lastLivenessCheckAt = now;
+    socket
+      .timeout(LIVENESS_ACK_TIMEOUT_MS)
+      .emitWithAck("realtime:ping", {})
+      .then(() => {
+        this.pingSupported = true;
+      })
+      .catch(() => {
+        // Only trust a missing ack once the backend has proven it answers pings.
+        if (this.pingSupported && this.socket === socket && socket.connected) this.forceReconnect();
+      });
+  }
+
+  private enterGuestFallback(): void {
+    if (this.guestFallback) return;
+    this.guestFallback = true;
+    if (this.guestFallbackTimer) clearTimeout(this.guestFallbackTimer);
+    this.guestFallbackTimer = setTimeout(() => {
+      this.guestFallbackTimer = null;
+      this.guestFallback = false;
+      this.authFailures = 0;
+      if (this.authenticated && this.socket?.connected && !this.connectedWithToken) this.forceReconnect();
+    }, AUTH_RETRY_AFTER_GUEST_MS);
   }
 
   public disconnect(): void {

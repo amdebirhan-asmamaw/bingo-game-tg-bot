@@ -46,7 +46,7 @@ export default function ActiveSessionsPage() {
       <SubpageHeader
         title={t("activeSessions")}
         subtitle="Manage signed-in devices & refresh tokens"
-        fallbackHref="/profile"
+        fallbackHref="/settings"
       />
 
       {!isAuthenticated ? (

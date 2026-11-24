@@ -87,7 +87,7 @@ export default function CartelasPage() {
       <SubpageHeader
         title={`${t("cartelas")} Studio`}
         subtitle={`Active boards, dabber styles & ${GAME_RULE_CATALOG.length} winning rule guides`}
-        fallbackHref="/profile"
+        fallbackHref="/settings"
         rightSlot={
           <Link
             href="/play"

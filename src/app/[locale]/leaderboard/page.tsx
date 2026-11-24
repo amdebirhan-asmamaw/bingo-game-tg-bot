@@ -33,7 +33,7 @@ export default function LeaderboardPage() {
       <SubpageHeader
         title="House Champions"
         subtitle="Top Bingo players ranked by winning cartelas"
-        fallbackHref="/profile"
+        fallbackHref="/settings"
       />
 
       {/* Period Chips */}

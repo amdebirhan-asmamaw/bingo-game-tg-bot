@@ -51,10 +51,15 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     socketService.connect();
     // Telegram suspends the webview in the background; reconnect promptly on return.
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") socketService.connect();
+      if (document.visibilityState === "visible") socketService.ensureAlive();
     };
+    const handleOnline = () => socketService.ensureAlive();
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("online", handleOnline);
+    };
   }, []);
 
   // Re-authenticate the socket handshake when the login state changes.

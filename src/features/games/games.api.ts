@@ -1,3 +1,4 @@
+import { appConfig } from "@/config/app-config";
 import { apiClient } from "@/lib/http/api-client";
 import { mapGameCartela } from "@/features/cartelas/cartelas.mappers";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
@@ -34,6 +35,8 @@ import type {
 const enc = encodeURIComponent;
 
 /** Thin transport layer: every response is normalised by `games.mappers.ts`. */
+const DIRECT_CALLED_NUMBERS_TIMEOUT_MS = 3_000;
+
 export const gamesApi = {
   async getCurrentOperations(): Promise<OperationsSnapshot> {
     const { data } = await apiClient.get<unknown>("/games/operations/current");
@@ -53,6 +56,21 @@ export const gamesApi = {
   },
 
   async getCalledNumbers(sessionId: string): Promise<CalledBall[]> {
+    // Public endpoint: hit the backend directly (one hop instead of BFF -> backend).
+    // A "simple" CORS GET (no custom headers / credentials) skips the preflight.
+    try {
+      const res = await fetch(`${appConfig.apiUrl}/games/sessions/${enc(sessionId)}/called-numbers`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(DIRECT_CALLED_NUMBERS_TIMEOUT_MS),
+      });
+      if (res.ok) {
+        const raw = (await res.json()) as unknown;
+        const envelope = raw as { success?: unknown; data?: unknown } | null;
+        return mapCalledNumbers(envelope && envelope.success === true && "data" in envelope ? envelope.data : raw);
+      }
+    } catch {
+      // CORS / network / timeout: fall through to the BFF.
+    }
     const { data } = await apiClient.get<unknown>(`/games/sessions/${enc(sessionId)}/called-numbers`);
     return mapCalledNumbers(data);
   },

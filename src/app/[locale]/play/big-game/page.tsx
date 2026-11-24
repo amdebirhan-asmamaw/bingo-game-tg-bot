@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Award, ChevronDown, ChevronUp, Clock, Hourglass, Layers, Sparkles, Ticket } from "lucide-react";
+import { Award, ChevronDown, ChevronUp, Clock, Hourglass, Layers, Sparkles, Ticket, Trophy } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { useBigGameCurrentQuery, useBigGameSlotRoundWinnersQuery } from "@/features/games";
 import { ArenaRegistrationPanel } from "@/features/games/components/arena/arena-registration-panel";
 import { LiveArenaView } from "@/features/games/components/live-arena-view";
@@ -62,18 +61,26 @@ export default function BigGameHubPage() {
       session.status === "CANCELLED");
 
   return (
-    <div className="space-y-4 pb-24">
-      <SubpageHeader
-        title={bigGame?.bigGameName || t("bigGame")}
-        subtitle="Multi-round scheduled jackpot event"
-        fallbackHref="/play"
-        rightSlot={
-          <div className="flex items-center gap-1 rounded-xl border border-amber-500/35 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-black text-amber-600 dark:text-amber-300 tabular-nums">
-            <Ticket className="h-3.5 w-3.5" />
-            <span>{tickets}</span>
+    <div className="space-y-3 pb-6">
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-live-cluster-border bg-live-cluster px-3 py-2 shadow-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-[#F5C542]">
+            <Trophy className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-black text-foreground">
+              {bigGame?.bigGameName || t("bigGame")}
+            </h1>
+            <p className="truncate text-[10px] font-medium text-muted-foreground">
+              Multi-round scheduled jackpot event
+            </p>
           </div>
-        }
-      />
+        </div>
+        <div className="flex shrink-0 items-center gap-1 rounded-xl border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-black tabular-nums text-amber-700 dark:text-[#F5C542]">
+          <Ticket className="h-3.5 w-3.5" />
+          <span>{tickets}</span>
+        </div>
+      </div>
 
       {isLoading ? (
         <div className="space-y-3">

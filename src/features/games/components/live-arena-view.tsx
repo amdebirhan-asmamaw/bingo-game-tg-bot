@@ -158,10 +158,14 @@ function LiveArenaActiveSession({
     persistArenaSortMode(mode);
   }, []);
 
+  const isAutoCalling =
+    (session.status === "PLAYING" || session.status === "CHECKING") && liveState.checking == null;
+
   useArenaSocketSync({
     sessionId,
     myCartelaIds,
     dispatch,
+    nextAutoCallAt: isAutoCalling ? (session.nextAutoCallAt ?? null) : null,
     onChainRoundFinished: setLastFinishedChainRound,
   });
 
