@@ -43,17 +43,6 @@ export const SOCKET_EVENTS = {
   USER_UNBLOCKED: "user:unblocked",
 } as const;
 
-export interface CalledNumberPayload {
-  sessionId?: string;
-  number: number;
-  letter?: "B" | "I" | "N" | "G" | "O";
-  callOrder?: number;
-  order?: number;
-  autoCallEnabled?: boolean;
-  nextAutoCallAt?: string | null;
-  noWinnerGraceEndsAt?: string | null;
-}
-
 export interface GameStatusChangedPayload {
   sessionId: string;
   previousStatus?: string;
@@ -105,13 +94,3 @@ export interface UserFeatureSettingsPayload {
   featureSettingsVersion?: number;
 }
 
-export interface BroadcastSocketPayload {
-  id: string;
-  title?: string;
-  body?: string;
-  message?: string;
-  requiresAck?: boolean;
-  isForced?: boolean;
-  createdAt?: string;
-  expiresAt?: string | null;
-}

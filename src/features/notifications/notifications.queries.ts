@@ -6,113 +6,80 @@ import { useAuth } from "@/features/auth/auth-context";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { useSocketConnected } from "@/lib/socket/socket-provider";
+import { broadcastBannerStore } from "./broadcast-banner-store";
+import {
+  applyIncomingBroadcast,
+  applyRemindedBroadcast,
+  applyRemovedBroadcast,
+  EMPTY_INBOX,
+  normalizeBroadcast,
+  readRemovedId,
+} from "./notifications.cache";
 import { notificationsApi } from "./notifications.api";
-import type { AdminBroadcast, BroadcastsInboxResponse } from "./notifications.types";
+import type { BroadcastsInboxResponse } from "./notifications.types";
 
 export const notificationKeys = {
   all: ["notifications"] as const,
   broadcasts: () => [...notificationKeys.all, "broadcasts"] as const,
 };
 
-/** Mount once in the app shell: applies broadcast socket events to the cache. */
+/**
+ * Mount once in the app shell: applies broadcast socket events to the inbox cache,
+ * surfaces live notices in the top banner, and resyncs on reconnect / resume
+ * (deleting a non-forced notice emits no event, so resume is the only signal).
+ */
 export function NotificationsRealtimeSync(): null {
   const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      broadcastBannerStore.clear();
+      return;
+    }
+    const key = notificationKeys.broadcasts();
+    const refetch = () => void queryClient.invalidateQueries({ queryKey: key });
+    const update = (fn: (inbox: BroadcastsInboxResponse) => BroadcastsInboxResponse) =>
+      queryClient.setQueryData<BroadcastsInboxResponse>(key, (prev) => fn(prev ?? EMPTY_INBOX));
 
-    const handleBroadcastIncoming = (raw: unknown) => {
-      const incoming = raw as Partial<AdminBroadcast> | null;
-      if (!incoming?.id) {
-        void queryClient.invalidateQueries({ queryKey: notificationKeys.broadcasts() });
+    const onIncoming = (reminded: boolean) => (raw: unknown) => {
+      const broadcast = normalizeBroadcast(Array.isArray(raw) ? raw[0] : raw);
+      if (!broadcast) {
+        refetch();
         return;
       }
-
-      queryClient.setQueryData<BroadcastsInboxResponse>(
-        notificationKeys.broadcasts(),
-        (prev) => {
-          const base: BroadcastsInboxResponse = prev || {
-            broadcasts: [],
-            forcedBroadcast: null,
-            unreadCount: 0,
-          };
-
-          if (incoming.category === "FORCED" && incoming.forcedLive) {
-            return {
-              ...base,
-              forcedBroadcast: incoming as AdminBroadcast,
-            };
-          }
-
-          if (incoming.category === "FORCED" && incoming.forcedLive === false) {
-            return {
-              ...base,
-              forcedBroadcast:
-                base.forcedBroadcast?.id === incoming.id ? null : base.forcedBroadcast,
-            };
-          }
-
-          const exists = base.broadcasts.some((item) => item.id === incoming.id);
-          const nextBroadcasts = exists
-            ? base.broadcasts.map((item) =>
-                item.id === incoming.id ? (incoming as AdminBroadcast) : item,
-              )
-            : [incoming as AdminBroadcast, ...base.broadcasts];
-
-          return {
-            ...base,
-            broadcasts: nextBroadcasts,
-            unreadCount: nextBroadcasts.filter((item) => item.category === "DISMISSIBLE").length,
-          };
-        },
+      update((inbox) =>
+        reminded ? applyRemindedBroadcast(inbox, broadcast) : applyIncomingBroadcast(inbox, broadcast),
       );
+      if (broadcast.category !== "FORCED") broadcastBannerStore.show(broadcast.id);
     };
 
-    const handleBroadcastRemoved = (raw: unknown) => {
-      const payload = raw as { id?: string } | null;
-      if (!payload?.id) {
-        void queryClient.invalidateQueries({ queryKey: notificationKeys.broadcasts() });
+    const onRemoved = (raw: unknown) => {
+      const id = readRemovedId(raw);
+      if (!id) {
+        refetch();
         return;
       }
-
-      queryClient.setQueryData<BroadcastsInboxResponse>(
-        notificationKeys.broadcasts(),
-        (prev) => {
-          if (!prev) return prev;
-          const nextBroadcasts = prev.broadcasts.filter((item) => item.id !== payload.id);
-          return {
-            broadcasts: nextBroadcasts,
-            forcedBroadcast:
-              prev.forcedBroadcast?.id === payload.id ? null : prev.forcedBroadcast,
-            unreadCount: nextBroadcasts.filter((item) => item.category === "DISMISSIBLE").length,
-          };
-        },
-      );
+      const wasForced = queryClient.getQueryData<BroadcastsInboxResponse>(key)?.forcedBroadcast?.id === id;
+      update((inbox) => applyRemovedBroadcast(inbox, id));
+      broadcastBannerStore.clear(id);
+      if (wasForced) refetch();
     };
 
-    const unsubNew = socketService.on(SOCKET_EVENTS.ADMIN_BROADCAST, handleBroadcastIncoming);
-    const unsubRemind = socketService.on(
-      SOCKET_EVENTS.ADMIN_BROADCAST_REMIND,
-      handleBroadcastIncoming,
-    );
-    const unsubRemoved = socketService.on(
-      SOCKET_EVENTS.ADMIN_BROADCAST_REMOVED,
-      handleBroadcastRemoved,
-    );
-
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refetch();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const unsubs = [
+      socketService.on(SOCKET_EVENTS.ADMIN_BROADCAST, onIncoming(false)),
+      socketService.on(SOCKET_EVENTS.ADMIN_BROADCAST_REMIND, onIncoming(true)),
+      socketService.on(SOCKET_EVENTS.ADMIN_BROADCAST_REMOVED, onRemoved),
+      socketService.onReconnect(refetch),
+    ];
     return () => {
-      unsubNew();
-      unsubRemind();
-      unsubRemoved();
+      document.removeEventListener("visibilitychange", onVisible);
+      unsubs.forEach((unsub) => unsub());
     };
-  }, [isAuthenticated, queryClient]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    return socketService.onReconnect(() => {
-      void queryClient.invalidateQueries({ queryKey: notificationKeys.broadcasts() });
-    });
   }, [isAuthenticated, queryClient]);
 
   return null;
@@ -131,39 +98,24 @@ export function useBroadcastsQuery() {
   });
 }
 
+/** Optimistic dismiss with rollback; tracks the pending id per call via `variables`. */
 export function useDismissBroadcastMutation() {
   const queryClient = useQueryClient();
-
+  const key = notificationKeys.broadcasts();
   return useMutation({
     mutationFn: (id: string) => notificationsApi.dismissBroadcast(id),
     onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: notificationKeys.broadcasts() });
-      const previous = queryClient.getQueryData<BroadcastsInboxResponse>(
-        notificationKeys.broadcasts(),
-      );
-
-      queryClient.setQueryData<BroadcastsInboxResponse>(
-        notificationKeys.broadcasts(),
-        (prev) => {
-          if (!prev) return prev;
-          const nextBroadcasts = prev.broadcasts.filter((item) => item.id !== id);
-          return {
-            ...prev,
-            broadcasts: nextBroadcasts,
-            unreadCount: nextBroadcasts.filter((item) => item.category === "DISMISSIBLE").length,
-          };
-        },
-      );
-
+      broadcastBannerStore.clear(id);
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<BroadcastsInboxResponse>(key);
+      if (previous) queryClient.setQueryData(key, applyRemovedBroadcast(previous, id));
       return { previous };
     },
     onError: (_err, _id, ctx) => {
-      if (ctx?.previous) {
-        queryClient.setQueryData(notificationKeys.broadcasts(), ctx.previous);
-      }
+      if (ctx?.previous) queryClient.setQueryData(key, ctx.previous);
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: notificationKeys.broadcasts() });
+      void queryClient.invalidateQueries({ queryKey: key });
     },
   });
 }
