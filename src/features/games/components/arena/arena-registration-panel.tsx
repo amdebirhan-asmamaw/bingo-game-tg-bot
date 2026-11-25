@@ -220,6 +220,26 @@ export function ArenaRegistrationPanel({
   );
 
   const handleConfirmSingle = (reservationId: string) => {
+    if (session.isBigGame && reservation && reservation.id === reservationId) {
+      singleMutation.mutate(
+        {
+          sessionId,
+          slotId: session.slotId,
+          cartelaId: reservation.cartelaId,
+          paymentSource,
+        },
+        {
+          onSuccess: () => {
+            setReservation(null);
+            haptics.notification("success");
+            toast.success(t("registeredCount", { count: 1 }));
+          },
+          onError: (err) => toast.error(errorMessage(err, t("registerFailed"))),
+        },
+      );
+      return;
+    }
+
     confirmMutation.mutate(
       { reservationId, sessionId },
       {
@@ -258,9 +278,62 @@ export function ArenaRegistrationPanel({
   const handleConfirmAllBulk = useCallback(async () => {
     if (bulkReservations.length === 0) return;
     setIsConfirmingBulk(true);
-    let confirmed = 0;
-    const failedIds = new Set<string>();
     try {
+      if (session.isBigGame) {
+        if (session.slotId) {
+          const result = await bulkMutation.mutateAsync({
+            sessionId,
+            slotId: session.slotId,
+            cartelas: bulkReservations.map((r) => ({
+              cartelaId: r.cartelaId,
+              cartelaNumber: r.cartelaNumber ?? 0,
+            })),
+            paymentSource,
+          });
+          const confirmedIds = new Set(result.registered.map((c) => c.cartelaId));
+          if (result.registered.length > 0) {
+            haptics.notification("success");
+            toast.success(t("registeredCount", { count: result.registered.length }));
+            setSelectMode(false);
+          }
+          if (result.failures.length > 0) {
+            toast.error(
+              result.failures[0].reason ||
+                t("someCartelasFailed", { count: result.failures.length }),
+            );
+          }
+          setBulkReservations((curr) => curr.filter((r) => !confirmedIds.has(r.cartelaId)));
+          clear();
+          return;
+        }
+
+        let confirmed = 0;
+        const failedIds = new Set<string>();
+        for (const r of bulkReservations) {
+          try {
+            await singleMutation.mutateAsync({
+              sessionId,
+              cartelaId: r.cartelaId,
+              paymentSource,
+            });
+            confirmed += 1;
+          } catch (err) {
+            failedIds.add(r.id);
+            toast.error(errorMessage(err, t("registerFailed")));
+          }
+        }
+        if (confirmed > 0) {
+          haptics.notification("success");
+          toast.success(t("registeredCount", { count: confirmed }));
+          setSelectMode(false);
+        }
+        setBulkReservations((curr) => curr.filter((r) => failedIds.has(r.id)));
+        clear();
+        return;
+      }
+
+      let confirmed = 0;
+      const failedIds = new Set<string>();
       for (const r of bulkReservations) {
         try {
           await confirmMutation.mutateAsync({ reservationId: r.id, sessionId });
@@ -277,10 +350,23 @@ export function ArenaRegistrationPanel({
       }
       setBulkReservations((curr) => curr.filter((r) => failedIds.has(r.id)));
       clear();
+    } catch (err) {
+      toast.error(errorMessage(err, t("registerFailed")));
     } finally {
       setIsConfirmingBulk(false);
     }
-  }, [bulkReservations, confirmMutation, sessionId, clear, t]);
+  }, [
+    bulkReservations,
+    session.isBigGame,
+    session.slotId,
+    sessionId,
+    paymentSource,
+    bulkMutation,
+    singleMutation,
+    confirmMutation,
+    clear,
+    t,
+  ]);
 
   const singlePrice = registrationCost({
     count: 1,
@@ -289,7 +375,7 @@ export function ArenaRegistrationPanel({
     isFreeGame: Boolean(session.isBonus),
     bonusCartelas: bonusBalance,
     isBigGame: Boolean(session.isBigGame),
-    payWithTickets: canUseTickets && payWithTickets,
+    payWithTickets: false,
     tickets: wallet?.bigGameTicketBalance ?? 0,
   }).cashCost;
 
@@ -373,7 +459,11 @@ export function ArenaRegistrationPanel({
           reservation={reservation}
           ownedCard={previewOwnedCard}
           priceLabel={singlePrice > 0 ? singlePrice.toLocaleString() : null}
-          isConfirming={confirmMutation.isPending}
+          canUseTickets={canUseTickets}
+          ticketBalance={wallet?.bigGameTicketBalance ?? 0}
+          payWithTickets={payWithTickets}
+          onPayWithTicketsChange={setPayWithTickets}
+          isConfirming={confirmMutation.isPending || singleMutation.isPending}
           isCancelling={cancelMutation.isPending}
           onConfirm={handleConfirmSingle}
           onCancel={handleCancelSingle}
@@ -390,6 +480,11 @@ export function ArenaRegistrationPanel({
               ? `${bulkCost.ticketsUsed} ${t("tickets")}`
               : `${bulkCost.cashCost.toLocaleString()} ${CURRENCY}`
           }
+          canUseTickets={canUseTickets}
+          ticketBalance={wallet?.bigGameTicketBalance ?? 0}
+          payWithTickets={payWithTickets}
+          ticketShortfall={bulkCost.ticketShortfall}
+          onPayWithTicketsChange={setPayWithTickets}
           isConfirming={isConfirmingBulk}
           onRemoveOne={handleRemoveOneBulk}
           onCancelAll={handleCancelAllBulk}

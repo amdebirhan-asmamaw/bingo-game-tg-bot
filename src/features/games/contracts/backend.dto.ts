@@ -296,6 +296,7 @@ export interface TimeConfigDto {
 }
 
 export interface DisplayConfigDto {
+  bigGamePromotionCardEnabled?: boolean;
   bigGameAnnouncementEnabled?: boolean;
   winnerPhoneDisplayMode?: string;
 }

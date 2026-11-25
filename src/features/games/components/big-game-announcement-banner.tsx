@@ -6,34 +6,52 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
-import { useBigGameCurrentQuery, useDisplayConfig } from "../games.queries";
+import { useBigGameCurrentQuery, useCurrentOperations, useDisplayConfig } from "../games.queries";
 import { useSecondsUntil } from "../hooks/use-server-now";
 
 /**
  * Promo/entry banner for an active or scheduled Big Game, gated by backend
- * `GET /games/display-config` (`bigGameAnnouncementEnabled`) just like mobile.
+ * `GET /games/display-config` (`bigGamePromotionCardEnabled`) just like mobile.
  */
 export function BigGameAnnouncementBanner() {
   const t = useTranslations("arena");
   const { data: displayConfig } = useDisplayConfig();
   const { data: bigGame } = useBigGameCurrentQuery();
+  const { data: operations } = useCurrentOperations();
+
+  const publicBigGameSession =
+    operations?.liveGame?.isBigGame
+      ? operations.liveGame
+      : operations?.registrationOpenGame?.isBigGame
+        ? operations.registrationOpenGame
+        : null;
+  const publicBigGameQueue = operations?.queue.find((q) => q.category === "BIG_GAME") ?? null;
 
   const targetTime =
     bigGame?.session.status === "READY"
       ? (bigGame.session.scheduledStartAt ?? bigGame.session.nextRoundStartsAt)
-      : bigGame?.nextRoundRegistration?.scheduledStartAt;
+      : bigGame?.nextRoundRegistration?.scheduledStartAt ??
+        publicBigGameSession?.scheduledStartAt ??
+        publicBigGameQueue?.scheduledStartAt;
   const countdownSec = useSecondsUntil(targetTime);
 
-  if (!displayConfig?.bigGameAnnouncementEnabled || !bigGame) {
+  if (!displayConfig?.bigGameAnnouncementEnabled) {
     return null;
   }
 
-  const { session, bigGameName, bigGameTicketBalance } = bigGame;
+  if (!bigGame && !publicBigGameSession && !publicBigGameQueue) {
+    return null;
+  }
+
+  const session = bigGame?.session ?? publicBigGameSession;
+  const title = bigGame?.bigGameName || publicBigGameQueue?.name || t("category.BIG_GAME");
+  const bigGameTicketBalance = bigGame?.bigGameTicketBalance ?? 0;
   const isLive =
-    session.status === "PLAYING" ||
-    session.status === "CHECKING" ||
-    session.status === "WINNER_WINDOW";
-  const prize = session.fixedPrizeAmount ?? session.prizePool ?? 0;
+    session != null &&
+    (session.status === "PLAYING" ||
+      session.status === "CHECKING" ||
+      session.status === "WINNER_WINDOW");
+  const prize = session?.fixedPrizeAmount ?? session?.prizePool ?? publicBigGameQueue?.entryFee ?? 0;
 
   return (
     <Link
@@ -48,7 +66,7 @@ export function BigGameAnnouncementBanner() {
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-xs font-black text-foreground">
-              {bigGameName || t("category.BIG_GAME")}
+              {title}
             </span>
             {isLive && (
               <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">

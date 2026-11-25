@@ -3,6 +3,9 @@
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { getLocalNotificationPreferences } from "@/features/notifications/notification-preferences";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { normalizeWallet, walletApi } from "./wallet.api";
@@ -25,7 +28,11 @@ export const walletKeys = {
 
 function useIsWalletEnabled(): boolean {
   const { data: session, status } = useSession();
-  return status === "authenticated" && Boolean(session?.authenticated);
+  return (
+    status === "authenticated" &&
+    Boolean(session?.authenticated) &&
+    !session?.error
+  );
 }
 
 export function invalidateWalletBalance(queryClient: QueryClient): void {
@@ -38,6 +45,7 @@ export function invalidateWalletBalance(queryClient: QueryClient): void {
  * realtime events so individual screens don't each register socket listeners.
  */
 export function WalletRealtimeSync(): null {
+  const t = useTranslations();
   const isEnabled = useIsWalletEnabled();
   const queryClient = useQueryClient();
 
@@ -55,13 +63,41 @@ export function WalletRealtimeSync(): null {
       }
       invalidateWalletBalance(queryClient);
     };
-    const onDepositUpdated = () => {
+    const onDepositUpdated = (raw: unknown) => {
       invalidateWalletBalance(queryClient);
       void queryClient.invalidateQueries({ queryKey: walletKeys.depositsAll() });
+      const payload = (Array.isArray(raw) ? raw[0] : raw) as {
+        status?: string;
+        message?: string;
+      } | null;
+      const status = typeof payload?.status === "string" ? payload.status.toUpperCase() : "";
+      if (getLocalNotificationPreferences().depositStatusAlert) {
+        if (status === "APPROVED" || status === "COMPLETED") {
+          const msg = payload?.message || t("toastDepositApproved");
+          toast.success(msg);
+        } else if (status === "REJECTED") {
+          const msg = payload?.message || t("toastDepositRejected");
+          toast.error(msg);
+        }
+      }
     };
-    const onWithdrawalUpdated = () => {
+    const onWithdrawalUpdated = (raw: unknown) => {
       invalidateWalletBalance(queryClient);
       void queryClient.invalidateQueries({ queryKey: walletKeys.withdrawalsAll() });
+      const payload = (Array.isArray(raw) ? raw[0] : raw) as {
+        status?: string;
+        message?: string;
+      } | null;
+      const status = typeof payload?.status === "string" ? payload.status.toUpperCase() : "";
+      if (getLocalNotificationPreferences().withdrawalStatusAlert) {
+        if (status === "APPROVED" || status === "COMPLETED") {
+          const msg = payload?.message || t("toastWithdrawalApproved");
+          toast.success(msg);
+        } else if (status === "REJECTED") {
+          const msg = payload?.message || t("toastWithdrawalRejected");
+          toast.error(msg);
+        }
+      }
     };
 
     const unsubs = [
@@ -77,7 +113,7 @@ export function WalletRealtimeSync(): null {
       }),
     ];
     return () => unsubs.forEach((unsub) => unsub());
-  }, [isEnabled, queryClient]);
+  }, [isEnabled, queryClient, t]);
 
   return null;
 }

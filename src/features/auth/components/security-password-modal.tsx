@@ -16,6 +16,23 @@ export function SecurityPasswordModal({
   onClose,
   hasPassword = true,
 }: SecurityPasswordModalProps) {
+  if (!isOpen) return null;
+  return (
+    <SecurityPasswordModalForm
+      key={hasPassword ? "has-password" : "no-password"}
+      onClose={onClose}
+      hasPassword={hasPassword}
+    />
+  );
+}
+
+function SecurityPasswordModalForm({
+  onClose,
+  hasPassword,
+}: {
+  onClose: () => void;
+  hasPassword: boolean;
+}) {
   const [mode, setMode] = useState<"change" | "set">(hasPassword ? "change" : "set");
 
   // Change password fields
@@ -31,12 +48,10 @@ export function SecurityPasswordModal({
   const requestOtpMutation = useRequestSetPasswordOtpMutation();
   const setPasswordMutation = useSetPasswordMutation();
 
-  if (!isOpen) return null;
-
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      const errLen = "New password must be at least 8 characters";
+    if (newPassword.length < 6) {
+      const errLen = "New password must be at least 6 characters";
       toast.error(errLen);
       return;
     }
@@ -87,8 +102,8 @@ export function SecurityPasswordModal({
       toast.error(errOtp);
       return;
     }
-    if (newPassword.length < 8) {
-      const errLen = "New password must be at least 8 characters";
+    if (newPassword.length < 6) {
+      const errLen = "New password must be at least 6 characters";
       toast.error(errLen);
       return;
     }
@@ -136,37 +151,39 @@ export function SecurityPasswordModal({
           </button>
         </div>
 
-        {/* Mode Switcher if user wants to switch between change and set */}
-        <div className="flex rounded-xl border border-border bg-surface-raised p-0.5 text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => {
-              haptics.selection();
-              setMode("change");
-            }}
-            className={`flex-1 rounded-lg py-1.5 transition ${
-              mode === "change"
-                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Change Existing
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              haptics.selection();
-              setMode("set");
-            }}
-            className={`flex-1 rounded-lg py-1.5 transition ${
-              mode === "set"
-                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Set via OTP
-          </button>
-        </div>
+        {/* Mode Switcher when user already has a password and wants Change vs OTP reset */}
+        {hasPassword && (
+          <div className="flex rounded-xl border border-border bg-surface-raised p-0.5 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setMode("change");
+              }}
+              className={`flex-1 rounded-lg py-1.5 transition ${
+                mode === "change"
+                  ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Change Existing
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setMode("set");
+              }}
+              className={`flex-1 rounded-lg py-1.5 transition ${
+                mode === "set"
+                  ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Set via OTP
+            </button>
+          </div>
+        )}
 
         {mode === "change" ? (
           <form onSubmit={handleChangePassword} className="space-y-3">

@@ -47,6 +47,7 @@ export const authApi = {
       status: "authenticated",
       user,
       welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
     };
   },
 
@@ -88,6 +89,7 @@ export const authApi = {
     return {
       user,
       welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
     };
   },
 
@@ -150,6 +152,7 @@ export const authApi = {
     return {
       user,
       welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
     };
   },
 

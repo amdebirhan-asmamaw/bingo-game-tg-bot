@@ -65,7 +65,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   // Re-authenticate the socket handshake when the login state changes.
   useEffect(() => {
     if (status === "loading") return;
-    const authenticated = status === "authenticated" && Boolean(session?.authenticated);
+    const authenticated =
+      status === "authenticated" &&
+      Boolean(session?.authenticated) &&
+      !session?.error;
     socketService.setAuthContext(authenticated);
     const authKey =
       authenticated && session?.user?.id ? `auth:${session.user.id}` : "guest";
@@ -73,7 +76,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       socketService.reconnectWithCurrentAuth();
     }
     prevAuthKeyRef.current = authKey;
-  }, [status, session?.authenticated, session?.user?.id]);
+  }, [status, session?.authenticated, session?.error, session?.user?.id]);
 
   const value = React.useMemo(
     () => ({ isConnected, joinSession, leaveSession, on }),

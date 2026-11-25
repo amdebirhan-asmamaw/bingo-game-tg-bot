@@ -27,7 +27,7 @@ export function useArenaFeatureFlags(): { autoMark: boolean; autoBingo: boolean 
   };
 }
 
-/** Lifecycle sounds, each played once per session; closing confirmation while live. */
+/** Lifecycle sounds, each played once per session; closing confirmation + wake lock while live. */
 export function useArenaLifecycleEffects(sessionId: string | undefined, status: GameStatus | undefined): void {
   useEffect(() => {
     if (!sessionId || !status) return;
@@ -39,7 +39,44 @@ export function useArenaLifecycleEffects(sessionId: string | undefined, status: 
   useEffect(() => {
     if (!isLive) return;
     enableClosingConfirmation();
-    return () => disableClosingConfirmation();
+
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    let disposed = false;
+
+    const acquireWakeLock = async () => {
+      if (disposed || typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
+      try {
+        const wl = await (
+          navigator as Navigator & {
+            wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+          }
+        ).wakeLock?.request("screen");
+        if (disposed && wl) {
+          void wl.release().catch(() => {});
+          return;
+        }
+        wakeLock = wl ?? null;
+      } catch {
+        // Ignore unsupported WebView wake lock errors
+      }
+    };
+
+    void acquireWakeLock();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void acquireWakeLock();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      disableClosingConfirmation();
+      if (wakeLock) {
+        void wakeLock.release().catch(() => {});
+      }
+    };
   }, [isLive]);
 }
 

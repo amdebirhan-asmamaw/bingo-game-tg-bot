@@ -17,7 +17,10 @@ import { CURRENCY } from "@/lib/utils/money.util";
 export function CashbackCelebrationBanner() {
   const t = useTranslations();
   const { data: session, status } = useSession();
-  const isAuthenticated = status === "authenticated" && Boolean(session?.authenticated);
+  const isAuthenticated =
+    status === "authenticated" &&
+    Boolean(session?.authenticated) &&
+    !session?.error;
   const [reward, setReward] = useState<RegistrationCashbackPayload | null>(null);
 
   useEffect(() => {

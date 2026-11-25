@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { CheckCircle2, Clock, X } from "lucide-react";
+import { CheckCircle2, Clock, Ticket, Wallet, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
@@ -17,6 +17,10 @@ interface CartelaReservationSheetProps {
   /** Read-only preview mode when tapping an already-registered `#chip` in the toolbar. */
   ownedCard?: Cartela | null;
   priceLabel?: string | null;
+  canUseTickets?: boolean;
+  ticketBalance?: number;
+  payWithTickets?: boolean;
+  onPayWithTicketsChange?: (useTickets: boolean) => void;
   isConfirming?: boolean;
   isCancelling?: boolean;
   onConfirm?: (reservationId: string) => void;
@@ -32,6 +36,10 @@ export function CartelaReservationSheet({
   reservation = null,
   ownedCard = null,
   priceLabel = null,
+  canUseTickets = false,
+  ticketBalance = 0,
+  payWithTickets = false,
+  onPayWithTicketsChange,
   isConfirming = false,
   isCancelling = false,
   onConfirm,
@@ -88,6 +96,12 @@ export function CartelaReservationSheet({
 
   if (!reservation) return null;
   const busy = isConfirming || isCancelling;
+  const usingTickets = Boolean(canUseTickets && payWithTickets);
+  const subtitle = usingTickets
+    ? t("ticketsUsed", { count: 1 })
+    : priceLabel
+      ? `${priceLabel} ${CURRENCY}`
+      : t("freeEntry");
 
   return (
     <BottomSheet
@@ -95,7 +109,7 @@ export function CartelaReservationSheet({
       dismissible={!isConfirming}
       onClose={() => onCancel?.(reservation.id)}
       title={t("holdTitle", { number: reservation.cartelaNumber ?? "?" })}
-      subtitle={priceLabel ? `${priceLabel} ${CURRENCY}` : t("freeEntry")}
+      subtitle={subtitle}
       headerRight={
         <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-black tabular-nums text-amber-700 dark:text-amber-300">
           <Clock className="h-3 w-3" />
@@ -112,6 +126,39 @@ export function CartelaReservationSheet({
               markedIndices={NO_MARKS}
               isInteractive={false}
             />
+          </div>
+        )}
+
+        {canUseTickets && onPayWithTicketsChange && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface-raised p-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onPayWithTicketsChange(true)}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-black transition-colors ${
+                payWithTickets
+                  ? "bg-amber-500 text-slate-950 shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Ticket className="h-3.5 w-3.5" />
+              <span>
+                {t("payWithTickets")} ({ticketBalance})
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onPayWithTicketsChange(false)}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-black transition-colors ${
+                !payWithTickets
+                  ? "bg-purple-700 text-white shadow-xs dark:bg-emerald-600"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>{t("payWithBalance")}</span>
+            </button>
           </div>
         )}
 

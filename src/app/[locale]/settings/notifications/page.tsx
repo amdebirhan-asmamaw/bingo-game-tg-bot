@@ -1,10 +1,14 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Bell, CheckCircle2, Radio, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
+import {
+  getLocalNotificationPreferences,
+  saveLocalNotificationPreferences,
+} from "@/features/notifications";
 import {
   type GamePushMode,
   type LocalNotificationPreferences,
@@ -12,48 +16,6 @@ import {
 } from "@/features/settings";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
-
-const LOCAL_PREF_KEY = "fb_notification_preferences";
-
-function getInitialPrefs(): LocalNotificationPreferences {
-  if (typeof window === "undefined") {
-    return {
-      gamePushMode: "REGISTERED_ONLY",
-      newRoundAlert: true,
-      depositStatusAlert: true,
-      withdrawalStatusAlert: true,
-      supportReplyAlert: true,
-    };
-  }
-  try {
-    const raw = localStorage.getItem(LOCAL_PREF_KEY);
-    if (!raw) {
-      return {
-        gamePushMode: "REGISTERED_ONLY",
-        newRoundAlert: true,
-        depositStatusAlert: true,
-        withdrawalStatusAlert: true,
-        supportReplyAlert: true,
-      };
-    }
-    return {
-      gamePushMode: "REGISTERED_ONLY",
-      newRoundAlert: true,
-      depositStatusAlert: true,
-      withdrawalStatusAlert: true,
-      supportReplyAlert: true,
-      ...(JSON.parse(raw) as Partial<LocalNotificationPreferences>),
-    };
-  } catch {
-    return {
-      gamePushMode: "REGISTERED_ONLY",
-      newRoundAlert: true,
-      depositStatusAlert: true,
-      withdrawalStatusAlert: true,
-      supportReplyAlert: true,
-    };
-  }
-}
 
 const PUSH_MODE_OPTIONS: Array<{
   mode: GamePushMode;
@@ -82,29 +44,13 @@ export default function NotificationPreferencesPage() {
   const { user, isAuthenticated, openAuthModal } = useAuth();
   const mutation = useUpdateNotificationPreferencesMutation();
 
-  const [prefs, setPrefs] = useState<LocalNotificationPreferences>(() => {
-    const initial = getInitialPrefs();
-    if (user?.gamePushMode) {
-      initial.gamePushMode = user.gamePushMode;
-    }
-    return initial;
-  });
-
-  useEffect(() => {
-    if (user?.gamePushMode && user.gamePushMode !== prefs.gamePushMode) {
-      setPrefs((prev) => ({ ...prev, gamePushMode: user.gamePushMode! }));
-    }
-  }, [user?.gamePushMode]);
+  const [prefs, setPrefs] = useState<LocalNotificationPreferences>(() =>
+    getLocalNotificationPreferences(),
+  );
+  const activePushMode = user?.gamePushMode ?? prefs.gamePushMode;
 
   const persistLocal = (next: LocalNotificationPreferences) => {
-    setPrefs(next);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(LOCAL_PREF_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore quota errors
-      }
-    }
+    setPrefs(saveLocalNotificationPreferences(next));
   };
 
   const handleModeSelect = async (mode: GamePushMode) => {
@@ -155,7 +101,7 @@ export default function NotificationPreferencesPage() {
 
         <div className="space-y-2">
           {PUSH_MODE_OPTIONS.map((opt) => {
-            const active = prefs.gamePushMode === opt.mode;
+            const active = activePushMode === opt.mode;
             return (
               <button
                 key={opt.mode}

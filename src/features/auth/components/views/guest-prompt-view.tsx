@@ -4,6 +4,8 @@ import React from "react";
 import { AuthModalMode } from "../../auth.types";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { useTelegramAuthMutation } from "../../auth.queries";
+import { getAuthErrorMessage } from "../../auth-errors";
+import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Send, LogIn, UserPlus, Sparkles } from "lucide-react";
@@ -18,23 +20,30 @@ export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps)
   const telegramAuthMutation = useTelegramAuthMutation();
 
   const handleTelegramAuth = async () => {
+    if (!initData) {
+      const infoMsg = "Open Friends Bingo inside Telegram to connect your Telegram account.";
+      toast.info(infoMsg);
+      return;
+    }
+
     try {
       haptics.impact("medium");
       const res = await telegramAuthMutation.mutateAsync(initData);
       if (res.status === "authenticated") {
         haptics.notification("success");
-        const successMsg = "Connected with Telegram!";
-        toast.success(successMsg);
+        showInteractiveBonusToast({
+          userId: res.user.id,
+          baseSuccessMessage: "Connected with Telegram!",
+          awarded: res.welcomeBonusCartelasAwarded,
+          deniedReason: res.welcomeBonusDeniedReason,
+        });
         onSuccess();
       } else if (res.status === "needs_phone") {
         onNavigate("link_phone", res.ticket);
       }
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Failed to connect Telegram";
+      const msg = getAuthErrorMessage(err, "Failed to connect Telegram");
       toast.error(msg);
     }
   };
@@ -58,7 +67,7 @@ export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps)
       </div>
 
       <div className="space-y-2.5 pt-1">
-        {isTma && (
+        {isTma && Boolean(initData) && (
           <button
             type="button"
             disabled={telegramAuthMutation.isPending}

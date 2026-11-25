@@ -89,6 +89,7 @@ export interface BackendAuthPayload {
   refreshToken: string;
   user: User;
   welcomeBonusCartelasAwarded?: number;
+  welcomeBonusDeniedReason?: string | null;
 }
 
 // In-flight deduplication map so concurrent server requests using the same refreshToken

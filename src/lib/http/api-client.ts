@@ -161,11 +161,11 @@ async function request<T = unknown>(
     ...(options?.headers ?? {}),
   };
 
-  // Provide fresh Telegram initData (<= 2h) so the BFF can perform bounded fallback
+  // Provide fresh Telegram initData (within backend's 24h window) so the BFF can perform bounded fallback
   // if the backend refresh token has been rotated/expired mid-session.
   if (typeof window !== "undefined") {
     const initData = getTelegramInitData();
-    if (initData && isInitDataWithinFreshnessWindow(initData, 7200)) {
+    if (initData && isInitDataWithinFreshnessWindow(initData, 86400)) {
       headers["x-telegram-init-data"] = initData;
     }
   }

@@ -12,7 +12,11 @@ export const cartelaKeys = {
 
 export function useMyCartelas(sessionId?: string) {
   const { data: session, status } = useSession();
-  const isEnabled = status === "authenticated" && Boolean(session?.authenticated) && Boolean(sessionId);
+  const isEnabled =
+    status === "authenticated" &&
+    Boolean(session?.authenticated) &&
+    !session?.error &&
+    Boolean(sessionId);
 
   return useQuery({
     queryKey: cartelaKeys.myCartelas(sessionId || ""),
@@ -55,6 +59,7 @@ export async function commitRegisteredCartelas(
   void queryClient.invalidateQueries({ queryKey: key });
   void queryClient.invalidateQueries({ queryKey: ["wallet"] });
   void queryClient.invalidateQueries({ queryKey: ["games", "registration-state", sessionId] });
+  void queryClient.invalidateQueries({ queryKey: ["games", "big-game", "current"] });
 }
 
 export function useRegisterCartelaMutation() {
@@ -62,13 +67,15 @@ export function useRegisterCartelaMutation() {
   return useMutation({
     mutationFn: ({
       sessionId,
+      slotId,
       cartelaId,
       paymentSource,
     }: {
       sessionId: string;
+      slotId?: string | null;
       cartelaId: string;
       paymentSource?: RegistrationPaymentSource;
-    }) => cartelasApi.registerCartela(sessionId, cartelaId, paymentSource),
+    }) => cartelasApi.registerCartela(sessionId, cartelaId, paymentSource, slotId),
     onSuccess: (cartela, vars) => commitRegisteredCartelas(queryClient, vars.sessionId, { add: [cartela] }),
   });
 }

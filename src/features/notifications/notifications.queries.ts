@@ -53,12 +53,10 @@ export function NotificationsRealtimeSync(): null {
             };
           }
 
-          const exists = base.broadcasts.some((item) => item.id === incoming.id);
-          const nextBroadcasts = exists
-            ? base.broadcasts.map((item) =>
-                item.id === incoming.id ? (incoming as AdminBroadcast) : item,
-              )
-            : [incoming as AdminBroadcast, ...base.broadcasts];
+          const nextBroadcasts = [
+            incoming as AdminBroadcast,
+            ...base.broadcasts.filter((item) => item.id !== incoming.id),
+          ];
 
           return {
             ...base,

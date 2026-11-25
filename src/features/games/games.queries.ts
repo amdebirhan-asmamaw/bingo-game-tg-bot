@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { useAuth } from "@/features/auth/use-auth";
+import { getLocalNotificationPreferences } from "@/features/notifications/notification-preferences";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { useInSessionRoom, useSocketConnected } from "@/lib/socket/socket-provider";
@@ -31,15 +35,41 @@ export const gameKeys = {
  * events. Session-level events are handled by the arena (`useArenaSocketSync`).
  */
 export function GamesRealtimeSync(): null {
+  const t = useTranslations();
   const queryClient = useQueryClient();
+  const notifiedRoundRef = useRef<string | null>(null);
 
   useEffect(() => {
     const refreshOps = () => {
       void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
       void queryClient.invalidateQueries({ queryKey: gameKeys.bigGame() });
     };
+    const onStatusChanged = (raw: unknown) => {
+      refreshOps();
+      const payload = (raw && typeof raw === "object" ? raw : null) as {
+        sessionId?: string;
+        id?: string;
+        status?: string;
+        message?: string;
+      } | null;
+      const status = typeof payload?.status === "string" ? payload.status.toUpperCase() : "";
+      const sid = payload?.sessionId ?? payload?.id ?? null;
+      if (
+        status === "READY" &&
+        sid &&
+        notifiedRoundRef.current !== sid &&
+        getLocalNotificationPreferences().newRoundAlert &&
+        typeof window !== "undefined" &&
+        !window.location.pathname.includes("/play")
+      ) {
+        notifiedRoundRef.current = sid;
+        const msg = payload?.message || t("toastNewRoundOpen");
+        toast.info(msg);
+      }
+    };
     const unsubs = [
-      socketService.on(SOCKET_EVENTS.GAME_STATUS_CHANGED, refreshOps),
+      socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, refreshOps),
+      socketService.on(SOCKET_EVENTS.GAME_STATUS_CHANGED, onStatusChanged),
       socketService.on(SOCKET_EVENTS.GAME_CANCELLED, refreshOps),
       socketService.on(SOCKET_EVENTS.GAME_FINISHED, refreshOps),
       socketService.on(SOCKET_EVENTS.SESSION_UPDATED, refreshOps),
@@ -58,7 +88,7 @@ export function GamesRealtimeSync(): null {
       }),
     ];
     return () => unsubs.forEach((unsub) => unsub());
-  }, [queryClient]);
+  }, [queryClient, t]);
 
   return null;
 }
@@ -178,9 +208,11 @@ export function useChainRoundWinnersQuery(sessionId?: string, enabled = true) {
   });
 }
 
-export function useBigGameCurrentQuery() {
+export function useBigGameCurrentQuery(enabled = true) {
+  const { isAuthenticated } = useAuth();
   const isSocketConnected = useSocketConnected();
   const inSessionRoom = useInSessionRoom();
+  const isQueryEnabled = isAuthenticated && enabled;
   const refetchInterval = !isSocketConnected
     ? POLL.bigGame.disconnected
     : inSessionRoom
@@ -190,7 +222,8 @@ export function useBigGameCurrentQuery() {
   return useQuery({
     queryKey: gameKeys.bigGame(),
     queryFn: () => gamesApi.getBigGameCurrent(),
-    refetchInterval,
+    enabled: isQueryEnabled,
+    refetchInterval: isQueryEnabled ? refetchInterval : false,
     staleTime: 2500,
   });
 }

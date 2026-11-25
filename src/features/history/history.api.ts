@@ -34,8 +34,44 @@ export interface SessionCalledBall {
   id?: string;
   letter: string;
   number: number;
+  order?: number;
   callOrder: number;
   calledAt?: string;
+}
+
+export function normalizeReplayCalledBalls(rawBalls: unknown): SessionCalledBall[] {
+  const list = Array.isArray(rawBalls)
+    ? rawBalls
+    : rawBalls && typeof rawBalls === "object"
+      ? Array.isArray((rawBalls as { calledNumbers?: unknown[] }).calledNumbers)
+        ? (rawBalls as { calledNumbers: unknown[] }).calledNumbers
+        : Array.isArray((rawBalls as { items?: unknown[] }).items)
+          ? (rawBalls as { items: unknown[] }).items
+          : []
+      : [];
+
+  return list
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+    .map((item, idx) => {
+      const orderNum = Number(item.order ?? item.callOrder ?? idx + 1);
+      const safeOrder = Number.isFinite(orderNum) && orderNum > 0 ? orderNum : idx + 1;
+      const num = Number(item.number ?? 0);
+      return {
+        id: typeof item.id === "string" ? item.id : undefined,
+        letter: typeof item.letter === "string" ? item.letter : "",
+        number: Number.isFinite(num) ? num : 0,
+        order: safeOrder,
+        callOrder: safeOrder,
+        calledAt:
+          typeof item.calledAt === "string"
+            ? item.calledAt
+            : typeof item.createdAt === "string"
+              ? item.createdAt
+              : undefined,
+      };
+    })
+    .filter((ball) => ball.number > 0)
+    .sort((a, b) => a.callOrder - b.callOrder);
 }
 
 export interface SessionWinnerResultItem {
@@ -217,14 +253,7 @@ export const historyApi = {
         .catch(() => ({ data: [] as RawWinnerResultItem[] })),
     ]);
 
-    const rawBalls = ballsRes.data;
-    const calledNumbers = Array.isArray(rawBalls)
-      ? rawBalls
-      : Array.isArray(rawBalls?.calledNumbers)
-        ? rawBalls.calledNumbers
-        : Array.isArray(rawBalls?.items)
-          ? rawBalls.items
-          : [];
+    const calledNumbers = normalizeReplayCalledBalls(ballsRes.data);
 
     const rawWinners = winnersRes.data;
     const rawWinnerList = Array.isArray(rawWinners)

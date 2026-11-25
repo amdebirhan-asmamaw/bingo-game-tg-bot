@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Header } from "@/components/shared/header";
 import { BottomNav } from "@/components/shared/bottom-nav";
@@ -18,6 +18,7 @@ import { WalletRealtimeSync } from "@/features/wallet/wallet.queries";
 import { CashbackCelebrationBanner } from "@/features/wallet/components/cashback-celebration-banner";
 import { GamesRealtimeSync } from "@/features/games/games.queries";
 import { NotificationsRealtimeSync } from "@/features/notifications/notifications.queries";
+import { FeatureSettingsRealtimeSync } from "@/features/settings/settings.queries";
 import { SupportRealtimeSync } from "@/features/support/support.queries";
 
 // Login / register / phone-link views (and the phone-number input) load only when opened.
@@ -74,14 +75,26 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
     };
   }, [currentUserId]);
 
-  // Deep linking: Handle start_param room joins (e.g. join_<sessionId>)
+  const handledStartParamRef = useRef<string | null>(null);
+
+  // Deep linking: Handle start_param targets (join_<sessionId>, big_game, wallet, support)
   useEffect(() => {
-    if (!isReady || !startParam) return;
+    if (!isReady || !startParam || handledStartParamRef.current === startParam) return;
+    handledStartParamRef.current = startParam;
+
     if (startParam.startsWith("join_")) {
       const targetSessionId = startParam.replace("join_", "");
       if (targetSessionId && !pathname.includes(`/play/${targetSessionId}`)) {
         router.push(`/play/${targetSessionId}`);
       }
+    } else if (startParam === "big_game" || startParam === "biggame") {
+      if (!pathname.includes("/play/big-game")) {
+        router.push("/play/big-game");
+      }
+    } else if (startParam === "wallet" && !pathname.startsWith("/wallet")) {
+      router.push("/wallet");
+    } else if (startParam === "support" && !pathname.startsWith("/support")) {
+      router.push("/support");
     }
   }, [isReady, startParam, pathname, router]);
 
@@ -135,6 +148,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       <WalletRealtimeSync />
       <GamesRealtimeSync />
       <NotificationsRealtimeSync />
+      <FeatureSettingsRealtimeSync />
       <SupportRealtimeSync />
       <Header />
       <CashbackCelebrationBanner />

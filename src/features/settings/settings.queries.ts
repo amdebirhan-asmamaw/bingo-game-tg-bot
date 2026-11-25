@@ -20,14 +20,14 @@ export const settingsKeys = {
   supportConfig: () => [...settingsKeys.all, "support-config"] as const,
 };
 
-export function useFeatureSettingsQuery() {
+export function FeatureSettingsRealtimeSync(): null {
   const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    const unsub = socketService.on(SOCKET_EVENTS.USER_FEATURE_SETTINGS, (raw: unknown) => {
+    const unsubFeature = socketService.on(SOCKET_EVENTS.USER_FEATURE_SETTINGS, (raw: unknown) => {
       const payload = raw as UserFeatureSettingsPayload | null;
       if (!payload) return;
       queryClient.setQueryData<FeatureSettings>(settingsKeys.featureSettings(), (prev) => ({
@@ -54,8 +54,21 @@ export function useFeatureSettingsQuery() {
       );
     });
 
-    return () => unsub();
+    const unsubReconnect = socketService.onReconnect(() => {
+      void queryClient.invalidateQueries({ queryKey: settingsKeys.featureSettings() });
+    });
+
+    return () => {
+      unsubFeature();
+      unsubReconnect();
+    };
   }, [isAuthenticated, queryClient]);
+
+  return null;
+}
+
+export function useFeatureSettingsQuery() {
+  const { isAuthenticated } = useAuth();
 
   return useQuery({
     queryKey: settingsKeys.featureSettings(),

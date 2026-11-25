@@ -3,26 +3,77 @@
 import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { OtpCodeInput } from "../otp-code-input";
-import { useRequestTelegramOtpMutation, useCompleteTelegramAuthMutation } from "../../auth.queries";
+import {
+  useRequestTelegramOtpMutation,
+  useCompleteTelegramAuthMutation,
+  useTelegramAuthMutation,
+} from "../../auth.queries";
+import { getAuthErrorMessage } from "../../auth-errors";
+import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
+import { useTma } from "@/lib/telegram/tma-provider";
 import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
-import { Phone, ArrowRight, ArrowLeft, ShieldCheck } from "lucide-react";
+import { Phone, ArrowRight, ArrowLeft, ShieldCheck, RefreshCw } from "lucide-react";
 
 interface PhoneLinkViewProps {
   ticket: string;
   onSuccess: () => void;
+  onBackToSignIn?: () => void;
+  onTicketRefreshed?: (ticket: string) => void;
 }
 
-export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
+export function PhoneLinkView({
+  ticket,
+  onSuccess,
+  onBackToSignIn,
+  onTicketRefreshed,
+}: PhoneLinkViewProps) {
+  const { initData } = useTma();
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otp, setOtp] = useState("");
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
+  const [ticketExpired, setTicketExpired] = useState(false);
 
   const requestOtpMutation = useRequestTelegramOtpMutation();
   const completeAuthMutation = useCompleteTelegramAuthMutation();
+  const telegramAuthMutation = useTelegramAuthMutation();
+
+  const handleRestartTelegramLink = async () => {
+    if (!initData) {
+      onBackToSignIn?.();
+      return;
+    }
+
+    try {
+      haptics.impact("medium");
+      const res = await telegramAuthMutation.mutateAsync(initData);
+      if (res.status === "authenticated") {
+        haptics.notification("success");
+        showInteractiveBonusToast({
+          userId: res.user.id,
+          baseSuccessMessage: "Connected with Telegram!",
+          awarded: res.welcomeBonusCartelasAwarded,
+          deniedReason: res.welcomeBonusDeniedReason,
+        });
+        onSuccess();
+        return;
+      }
+      setTicketExpired(false);
+      setOtp("");
+      setOtpError(null);
+      setPhoneError(null);
+      onTicketRefreshed?.(res.ticket);
+      const refreshedMsg = "Verification session refreshed. Send a new SMS code.";
+      toast.info(refreshedMsg);
+    } catch (err: unknown) {
+      haptics.notification("error");
+      const msg = getAuthErrorMessage(err, "Failed to restart Telegram verification");
+      toast.error(msg);
+    }
+  };
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,9 +95,10 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
       setStep("otp");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send SMS code";
+      const msg = getAuthErrorMessage(err, "Failed to send SMS code");
+      if (/ticket|expired/i.test(msg)) {
+        setTicketExpired(true);
+      }
       toast.error(msg);
     }
   };
@@ -57,9 +109,10 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
       const resendMsg = "New code sent via SMS!";
       toast.success(resendMsg);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to resend code";
+      const msg = getAuthErrorMessage(err, "Failed to resend code");
+      if (/ticket|expired/i.test(msg)) {
+        setTicketExpired(true);
+      }
       toast.error(msg);
     }
   };
@@ -82,24 +135,28 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
       });
 
       haptics.notification("success");
-      const bonusText = res.welcomeBonusCartelasAwarded
-        ? ` 🎉 Awarded ${res.welcomeBonusCartelasAwarded} Free Cartelas!`
-        : "";
-      const successMsg = `Account linked successfully!${bonusText}`;
-      toast.success(successMsg);
+      showInteractiveBonusToast({
+        userId: res.user.id,
+        baseSuccessMessage: "Account linked successfully!",
+        awarded: res.welcomeBonusCartelasAwarded,
+        deniedReason: res.welcomeBonusDeniedReason,
+      });
       onSuccess();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Invalid OTP code";
+      const msg = getAuthErrorMessage(err, "Invalid OTP code");
+      if (/ticket|expired/i.test(msg)) {
+        setTicketExpired(true);
+      }
       setOtpError(msg);
       toast.error(msg);
     }
   };
 
-  const isSubmitting = requestOtpMutation.isPending || completeAuthMutation.isPending;
+  const isSubmitting =
+    requestOtpMutation.isPending ||
+    completeAuthMutation.isPending ||
+    telegramAuthMutation.isPending;
 
   return (
     <div className="space-y-4">
@@ -116,6 +173,23 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
             : `Enter the SMS code sent to ${toLocalEthiopianPhone(phoneNumber)}`}
         </p>
       </div>
+
+      {ticketExpired && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-center space-y-2">
+          <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+            This phone-linking session expired. Refresh to continue linking your Telegram account.
+          </p>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={handleRestartTelegramLink}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 active:scale-95 transition disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            {initData ? "Restart Telegram Link" : "Back to Sign In Options"}
+          </button>
+        </div>
+      )}
 
       {step === "phone" ? (
         <form onSubmit={handleSendOtp} className="space-y-3.5">
@@ -172,13 +246,25 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
 
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={() => setStep("phone")}
-            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Change Phone Number
           </button>
         </form>
+      )}
+
+      {onBackToSignIn && (
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={onBackToSignIn}
+          className="w-full flex items-center justify-center gap-1.5 pt-1 text-xs font-semibold text-muted-foreground hover:text-foreground disabled:opacity-50"
+        >
+          Back to Sign In Options
+        </button>
       )}
     </div>
   );

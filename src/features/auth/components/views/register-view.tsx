@@ -9,6 +9,8 @@ import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { User as UserIcon, Phone, Lock, ArrowRight, ArrowLeft } from "lucide-react";
 import { AuthModalMode } from "../../auth.types";
+import { getAuthErrorMessage } from "../../auth-errors";
+import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
 
 interface RegisterViewProps {
   onSuccess: () => void;
@@ -64,8 +66,8 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
     if (!password) {
       setPasswordError("Password is required");
       isValid = false;
-    } else if (password.length < 8) {
-      setPasswordError("Password must be at least 8 characters");
+    } else if (password.length < 6) {
+      setPasswordError("Password must be at least 6 characters");
       isValid = false;
     } else {
       setPasswordError(null);
@@ -96,9 +98,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
       setStep("otp");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send SMS verification code";
+      const msg = getAuthErrorMessage(err, "Failed to send SMS verification code");
       toast.error(msg);
     }
   };
@@ -109,9 +109,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
       const resendMsg = "New code sent via SMS!";
       toast.success(resendMsg);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to resend code";
+      const msg = getAuthErrorMessage(err, "Failed to resend code");
       toast.error(msg);
     }
   };
@@ -135,18 +133,19 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
       });
 
       haptics.notification("success");
-      const bonusText = res.welcomeBonusCartelasAwarded
-        ? ` 🎉 Awarded ${res.welcomeBonusCartelasAwarded} Free Cartelas!`
-        : "";
-      const successMsg = `Account registered!${bonusText}`;
-      toast.success(successMsg);
+      showInteractiveBonusToast({
+        userId: res.user.id,
+        baseSuccessMessage: "Account registered!",
+        awarded: res.welcomeBonusCartelasAwarded,
+        deniedReason: res.welcomeBonusDeniedReason,
+      });
       onSuccess();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Registration failed. Invalid code or phone already registered.";
+      const msg = getAuthErrorMessage(
+        err,
+        "Registration failed. Invalid code or phone already registered.",
+      );
       setOtpError(msg);
       toast.error(msg);
     }

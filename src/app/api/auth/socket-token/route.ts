@@ -5,7 +5,7 @@ import {
 } from "@/lib/auth/bff-session";
 
 export async function GET(req: NextRequest) {
-  const { accessToken, updatedJwt, clearCookie } = await resolveServerAccessToken(req, {
+  const { accessToken, updatedJwt, clearCookie, isHttps } = await resolveServerAccessToken(req, {
     allowTelegramFallback: true,
   });
 
@@ -19,6 +19,6 @@ export async function GET(req: NextRequest) {
     },
   );
 
-  await applySessionCookieUpdates(res, updatedJwt, clearCookie);
+  await applySessionCookieUpdates(res, updatedJwt, clearCookie, isHttps);
   return res;
 }

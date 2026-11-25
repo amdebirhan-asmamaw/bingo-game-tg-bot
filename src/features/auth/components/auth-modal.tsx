@@ -21,9 +21,36 @@ export function AuthModal() {
     refetchUser,
   } = useAuth();
 
-  const [localMode, setLocalMode] = useState<AuthModalMode | null>(null);
-
   if (!authModalOpen) return null;
+
+  return (
+    <AuthModalContent
+      key={`${authModalMode}:${pendingPhoneTicket ?? ""}`}
+      authModalMode={authModalMode}
+      pendingPhoneTicket={pendingPhoneTicket}
+      openAuthModal={openAuthModal}
+      closeAuthModal={closeAuthModal}
+      refetchUser={refetchUser}
+    />
+  );
+}
+
+interface AuthModalContentProps {
+  authModalMode: AuthModalMode;
+  pendingPhoneTicket: string | null;
+  openAuthModal: (mode?: AuthModalMode, ticket?: string | null) => void;
+  closeAuthModal: () => void;
+  refetchUser: () => Promise<unknown>;
+}
+
+function AuthModalContent({
+  authModalMode,
+  pendingPhoneTicket,
+  openAuthModal,
+  closeAuthModal,
+  refetchUser,
+}: AuthModalContentProps) {
+  const [localMode, setLocalMode] = useState<AuthModalMode | null>(null);
 
   const currentMode = localMode ?? authModalMode;
 
@@ -50,7 +77,11 @@ export function AuthModal() {
   const showBackButton =
     currentMode === "login" ||
     currentMode === "register" ||
-    currentMode === "forgot_password";
+    currentMode === "forgot_password" ||
+    currentMode === "link_phone";
+
+  const backTarget: AuthModalMode =
+    currentMode === "forgot_password" ? "login" : "guest_prompt";
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-md animate-in fade-in duration-200">
@@ -74,7 +105,7 @@ export function AuthModal() {
               type="button"
               onClick={() => {
                 haptics.selection();
-                setLocalMode("guest_prompt");
+                setLocalMode(backTarget);
               }}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-raised border border-border text-muted-foreground hover:text-foreground active:scale-95 transition"
               aria-label="Back"
@@ -134,6 +165,8 @@ export function AuthModal() {
           <PhoneLinkView
             ticket={pendingPhoneTicket}
             onSuccess={handleSuccess}
+            onBackToSignIn={() => handleNavigate("guest_prompt")}
+            onTicketRefreshed={(newTicket) => openAuthModal("link_phone", newTicket)}
           />
         )}
       </div>

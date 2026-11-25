@@ -16,7 +16,9 @@ export const authKeys = {
 export function useCurrentUser() {
   const { data: session, status } = useSession();
   const isSessionAuthenticated =
-    status === "authenticated" && Boolean(session?.authenticated);
+    status === "authenticated" &&
+    Boolean(session?.authenticated) &&
+    !session?.error;
 
   return useQuery({
     queryKey: authKeys.currentUser(),

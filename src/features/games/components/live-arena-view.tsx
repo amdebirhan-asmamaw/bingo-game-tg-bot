@@ -36,6 +36,7 @@ import { ArenaRegistrationPanel } from "./arena/arena-registration-panel";
 import { MissedLiveGamePreview } from "./arena/missed-live-game-preview";
 import { RoundFinishedBanner } from "./arena/round-finished-banner";
 import { BigGameAnnouncementBanner } from "./big-game-announcement-banner";
+import { BigGameLivePromptBanner } from "./big-game-live-prompt-banner";
 import { CalledBallStrip, type ArenaSortMode, type StripClaimSummary } from "./called-ball-strip";
 import { CollapsibleLiveTopSection } from "./top-bar/collapsible-live-top-section";
 import { RegistrationOpenCluster } from "./top-bar/registration-open-cluster";
@@ -161,7 +162,7 @@ function LiveArenaActiveSession({
   const isAutoCalling =
     (session.status === "PLAYING" || session.status === "CHECKING") && liveState.checking == null;
 
-  useArenaSocketSync({
+  const { resync } = useArenaSocketSync({
     sessionId,
     myCartelaIds,
     dispatch,
@@ -240,6 +241,21 @@ function LiveArenaActiveSession({
     };
   }, [myCartelas, claims, liveState.checking]);
 
+  const nextRegistration =
+    operations?.registrationOpenGame && operations.registrationOpenGame.id !== session.id
+      ? operations.registrationOpenGame
+      : null;
+  const { data: myNextRegCartelas = [] } = useMyCartelas(nextRegistration?.id);
+  const myNextRegCount = useMemo(
+    () =>
+      nextRegistration
+        ? myNextRegCartelas.filter(
+            (c) => c.sessionId === nextRegistration.id && c.status !== "CANCELLED",
+          ).length
+        : 0,
+    [myNextRegCartelas, nextRegistration],
+  );
+
   if (phase === "noActiveGame") {
     return (
       <div className="space-y-2.5">
@@ -252,10 +268,6 @@ function LiveArenaActiveSession({
   const lastBall = liveState.calledBalls[liveState.calledBalls.length - 1] ?? null;
   const isPlaying = session.status === "PLAYING" || session.status === "CHECKING";
   const noWinnerGraceSeconds = secondsUntilIso(session.noWinnerGraceEndsAt, nowMs);
-  const nextRegistration =
-    operations?.registrationOpenGame && operations.registrationOpenGame.id !== session.id
-      ? operations.registrationOpenGame
-      : null;
 
   const missedRoundEligible = shouldShowMissedRoundSplit({
     isDeepLinkedSession,
@@ -271,20 +283,10 @@ function LiveArenaActiveSession({
 
   return (
     <div className="space-y-2 pb-2">
-      {!isDeepLinkedSession && <BigGameAnnouncementBanner />}
-
-      {operations?.bigGameLiveElsewhere &&
-        operations.bigGameLiveElsewhere.sessionId !== session.id &&
-        !isOverrideHost && (
-          <Link
-            href="/play/big-game"
-            onClick={() => haptics.selection()}
-            className="flex items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-black text-amber-700 dark:text-[#F5C542]"
-          >
-            <span>🏆 {t("bigGameLive")}</span>
-            <span aria-hidden>→</span>
-          </Link>
-        )}
+      {!isDeepLinkedSession && phase === "registrationOpen" && <BigGameAnnouncementBanner />}
+      {!isOverrideHost && phase !== "registrationOpen" && (
+        <BigGameLivePromptBanner currentSession={session} operations={operations} />
+      )}
 
       {showMissedRoundSplit && nextRegistration ? (
         <>
@@ -303,7 +305,7 @@ function LiveArenaActiveSession({
               locale,
               nextRegistration.gameRule?.name,
             )}
-            myRegisteredCount={0}
+            myRegisteredCount={myNextRegCount}
           />
           <ArenaRegistrationPanel session={nextRegistration} wallet={wallet} />
         </>
@@ -382,6 +384,8 @@ function LiveArenaActiveSession({
               calledNumbersSet={liveState.calledNumbersSet}
               nextAutoCallAt={isPlaying ? session.nextAutoCallAt : null}
               isPaused={isPlaying && (liveState.checking != null || !session.nextAutoCallAt) && calledCount > 0}
+              isSyncing={liveState.isSyncing}
+              onResync={() => void resync(true)}
               gameInfoExpanded={gameInfoExpanded}
               onToggleGameInfo={() => setGameInfoExpanded((v) => !v)}
               sortMode={sortMode}

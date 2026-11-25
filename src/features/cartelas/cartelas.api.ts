@@ -50,9 +50,13 @@ export const cartelasApi = {
     sessionId: string,
     cartelaId: string,
     paymentSource: RegistrationPaymentSource = "MONEY_WALLET",
+    slotId?: string | null,
   ): Promise<Cartela> {
+    const path = slotId
+      ? `/games/slots/${enc(slotId)}/register-cartela`
+      : `/games/sessions/${enc(sessionId)}/register-cartela`;
     const { data } = await apiClient.post<GameCartelaDto>(
-      `/games/sessions/${enc(sessionId)}/register-cartela`,
+      path,
       { cartelaId, paymentSource },
       { headers: { "Idempotency-Key": idempotencyKey() } },
     );

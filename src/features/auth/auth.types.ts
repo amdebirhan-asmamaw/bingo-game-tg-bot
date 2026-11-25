@@ -58,10 +58,16 @@ export interface AuthSession {
 
 export type TelegramAuthStatus = "authenticated" | "needs_phone";
 
+export type WelcomeBonusDeniedReason =
+  | "USER_ALREADY_CLAIMED"
+  | "DEVICE_ALREADY_CLAIMED"
+  | string;
+
 export interface TelegramAuthStartSuccess {
   status: "authenticated";
   user: User;
   welcomeBonusCartelasAwarded?: number;
+  welcomeBonusDeniedReason?: WelcomeBonusDeniedReason | null;
 }
 
 export interface TelegramAuthStartNeedsPhone {
@@ -108,6 +114,7 @@ export interface ResetPasswordCredentials {
 export interface AuthSuccessResponse {
   user: User;
   welcomeBonusCartelasAwarded?: number;
+  welcomeBonusDeniedReason?: WelcomeBonusDeniedReason | null;
 }
 
 export interface AuthContextValue {

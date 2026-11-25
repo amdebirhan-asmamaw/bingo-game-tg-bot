@@ -432,8 +432,10 @@ export function mapTimeConfig(input: unknown): GameTimeConfig {
 
 export function mapDisplayConfig(input: unknown): AppDisplayConfig {
   const raw = (asRecord(input) ?? {}) as DisplayConfigDto;
+  const announcementEnabled =
+    raw.bigGamePromotionCardEnabled ?? raw.bigGameAnnouncementEnabled;
   return {
-    bigGameAnnouncementEnabled: raw.bigGameAnnouncementEnabled !== false,
+    bigGameAnnouncementEnabled: announcementEnabled !== false,
     winnerPhoneDisplayMode:
       typeof raw.winnerPhoneDisplayMode === "string" && raw.winnerPhoneDisplayMode
         ? raw.winnerPhoneDisplayMode

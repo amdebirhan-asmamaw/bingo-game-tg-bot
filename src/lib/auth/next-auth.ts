@@ -10,17 +10,14 @@ import {
   unwrapBackendData,
   type BackendAuthPayload,
 } from "./backend-fetch";
+import {
+  IS_HTTPS_SESSION,
+  SESSION_COOKIE_NAME,
+  resolveSessionCookieName,
+  resolveSessionCookieOptions,
+} from "./session-cookie";
 
-const PUBLIC_URL =
-  process.env.NEXTAUTH_URL ||
-  process.env.NEXT_PUBLIC_TMA_URL ||
-  "http://localhost:3000";
-
-export const IS_HTTPS_SESSION = PUBLIC_URL.startsWith("https://");
-
-export const SESSION_COOKIE_NAME = IS_HTTPS_SESSION
-  ? "__Secure-fb.session-token"
-  : "fb.session-token";
+export { IS_HTTPS_SESSION, SESSION_COOKIE_NAME };
 
 export function getNextAuthSecret(): string {
   const configured = process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET;
@@ -57,27 +54,24 @@ function toSafeUser(user: User): User {
   };
 }
 
-export const authOptions: NextAuthOptions = {
-  secret: getNextAuthSecret(),
-  session: {
-    strategy: "jwt",
-    maxAge: 30 * 24 * 60 * 60, // 30 days (backed by NestJS refresh token)
-  },
-  cookies: {
-    sessionToken: {
-      name: SESSION_COOKIE_NAME,
-      options: {
-        httpOnly: true,
-        sameSite: IS_HTTPS_SESSION ? "none" : "lax",
-        path: "/",
-        secure: IS_HTTPS_SESSION,
+export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
+  return {
+    secret: getNextAuthSecret(),
+    useSecureCookies: isHttps,
+    session: {
+      strategy: "jwt",
+      maxAge: 30 * 24 * 60 * 60, // 30 days (backed by NestJS refresh token)
+    },
+    cookies: {
+      sessionToken: {
+        name: resolveSessionCookieName(isHttps),
+        options: resolveSessionCookieOptions(isHttps),
       },
     },
-  },
-  pages: {
-    signIn: "/",
-  },
-  providers: [
+    pages: {
+      signIn: "/",
+    },
+    providers: [
     CredentialsProvider({
       id: "credentials",
       name: "Phone & Password",
@@ -120,6 +114,7 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
         };
       },
     }),
@@ -175,6 +170,7 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
         };
       },
     }),
@@ -207,20 +203,8 @@ export const authOptions: NextAuthOptions = {
           requestBody.telegram = telegramPayload;
         }
 
-        if (!rawInitData && process.env.NODE_ENV !== "production") {
-          requestBody.telegram = {
-            id: 999999999,
-            first_name: "Dev",
-            last_name: "Player",
-            username: "dev_player",
-            photo_url: undefined,
-            auth_date: Math.floor(Date.now() / 1000),
-            hash: "dev_mock_hash",
-          };
-        }
-
         if (!requestBody.initData && !requestBody.telegram) {
-          throw new Error("Telegram authentication data is missing");
+          throw new Error("Open Friends Bingo inside Telegram to use Telegram sign-in.");
         }
 
         const response = await fetch(`${getBackendApiUrl()}/auth/telegram/start`, {
@@ -243,6 +227,7 @@ export const authOptions: NextAuthOptions = {
           refreshToken?: string;
           user?: User;
           welcomeBonusCartelasAwarded?: number;
+          welcomeBonusDeniedReason?: string | null;
         }>(raw);
 
         if (data?.status === "needs_phone" && data.ticket) {
@@ -266,6 +251,7 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
         };
       },
     }),
@@ -314,6 +300,7 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
         };
       },
     }),
@@ -328,6 +315,7 @@ export const authOptions: NextAuthOptions = {
           refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason,
           ...safeProfile
         } = user;
 
@@ -339,6 +327,7 @@ export const authOptions: NextAuthOptions = {
           accessTokenExpires: accessToken ? parseJwtExpiryMs(accessToken) : Date.now(),
           user: toSafeUser(safeProfile as User),
           welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: welcomeBonusDeniedReason ?? null,
           error: undefined,
         };
       }
@@ -398,6 +387,7 @@ export const authOptions: NextAuthOptions = {
         user: isValid ? token.user : undefined,
         authenticated: isValid,
         welcomeBonusCartelasAwarded: token.welcomeBonusCartelasAwarded,
+        welcomeBonusDeniedReason: token.welcomeBonusDeniedReason ?? null,
         error: token.error,
       };
     },
@@ -421,4 +411,7 @@ export const authOptions: NextAuthOptions = {
       }
     },
   },
-};
+  };
+}
+
+export const authOptions: NextAuthOptions = buildAuthOptions(IS_HTTPS_SESSION);

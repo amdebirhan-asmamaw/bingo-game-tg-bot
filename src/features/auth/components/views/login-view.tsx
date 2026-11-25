@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { Phone, Lock, Send, ArrowRight } from "lucide-react";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { AuthModalMode } from "../../auth.types";
-import { appConfig } from "@/config/app-config";
+import { getAuthErrorMessage } from "../../auth-errors";
+import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
 
 interface LoginViewProps {
   onSuccess: () => void;
@@ -70,20 +71,17 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
       onSuccess();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Invalid phone number or password";
+      const msg = getAuthErrorMessage(err, "Invalid phone number or password");
       toast.error(msg);
     }
   };
 
   const handleTelegramAuth = async () => {
-    // If accessing from a standalone web browser without Telegram initData, open Widget
-    if (!initData && !isTma) {
+    if (!initData) {
       haptics.selection();
-      const widgetUrl = `${appConfig.apiUrl}/auth/telegram/widget`;
-      window.open(widgetUrl, "telegram_auth_widget", "width=550,height=470,menubar=no,toolbar=no");
+      const infoMsg =
+        "Open Friends Bingo inside Telegram for one-tap Telegram sign-in, or sign in with your phone number.";
+      toast.info(infoMsg);
       return;
     }
 
@@ -92,18 +90,19 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
       const res = await telegramAuthMutation.mutateAsync(initData);
       if (res.status === "authenticated") {
         haptics.notification("success");
-        const tgSuccessMsg = "Signed in with Telegram!";
-        toast.success(tgSuccessMsg);
+        showInteractiveBonusToast({
+          userId: res.user.id,
+          baseSuccessMessage: "Signed in with Telegram!",
+          awarded: res.welcomeBonusCartelasAwarded,
+          deniedReason: res.welcomeBonusDeniedReason,
+        });
         onSuccess();
       } else if (res.status === "needs_phone") {
         onNavigate("link_phone", res.ticket);
       }
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Failed to authenticate with Telegram";
+      const msg = getAuthErrorMessage(err, "Failed to authenticate with Telegram");
       toast.error(msg);
     }
   };
@@ -176,7 +175,7 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
       </form>
 
       {/* Telegram 1-tap fast connect option */}
-      {isTma && (
+      {isTma && Boolean(initData) && (
         <>
           <div className="relative my-2 flex items-center justify-center">
             <div className="w-full border-t border-border" />

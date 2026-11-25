@@ -25,23 +25,51 @@ import {
 } from "./auth.queries";
 import { authPreferences } from "@/lib/auth/auth-preferences";
 import { registerSessionExpiredHandler } from "@/lib/http/api-client";
+import { socketService } from "@/lib/socket/socket-service";
 import { useTma } from "@/lib/telegram/tma-provider";
+import { getWelcomeBonusDeniedMessage } from "./auth-errors";
+import { SessionExpiryCoordinator } from "./session-expiry-guard";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function notifyWelcomeBonus(
+  userId: string,
+  awarded?: number,
+  deniedReason?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  const noticeKey = `fb_welcome_notice:${userId}`;
+  if (window.sessionStorage.getItem(noticeKey)) return;
+
+  if (awarded && awarded > 0) {
+    window.sessionStorage.setItem(noticeKey, "1");
+    const welcomeMsg = `Welcome! Awarded ${awarded} Free Cartelas!`;
+    toast.success(welcomeMsg);
+  } else {
+    const deniedMsg = getWelcomeBonusDeniedMessage(deniedReason);
+    if (deniedMsg) {
+      window.sessionStorage.setItem(noticeKey, "1");
+      toast.info(deniedMsg);
+    }
+  }
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const { initData, isReady, isMock, isTma } = useTma();
+  const { initData, isReady, isTma } = useTma();
   const { data: session, status, update: updateSession } = useSession();
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("guest_prompt");
   const [pendingPhoneTicket, setPendingPhoneTicket] = useState<string | null>(null);
+  const [expiryCoordinator] = useState(() => new SessionExpiryCoordinator());
 
   const pendingActionRef = useRef<(() => void) | null>(null);
   const authAttemptedRef = useRef(false);
-  const isHandlingExpiryRef = useRef(false);
+  const hasActiveSessionRef = useRef(false);
+  const sessionErrorRef = useRef<string | undefined>(undefined);
+  const initDataRef = useRef(initData);
 
   const {
     data: fetchedUser,
@@ -51,50 +79,111 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const telegramAuthMutation = useTelegramAuthMutation();
   const logoutMutation = useLogoutMutation();
+  const telegramAuthMutationRef = useRef(telegramAuthMutation);
+
+  useEffect(() => {
+    const isValidSession = Boolean(
+      status === "authenticated" && session?.authenticated && !session?.error,
+    );
+    const hadValidSession = hasActiveSessionRef.current;
+    hasActiveSessionRef.current = isValidSession;
+    sessionErrorRef.current = session?.error;
+    if (isValidSession && !hadValidSession) {
+      expiryCoordinator.reset();
+    }
+  }, [status, session, expiryCoordinator]);
+
+  useEffect(() => {
+    initDataRef.current = initData;
+  }, [initData]);
+
+  useEffect(() => {
+    telegramAuthMutationRef.current = telegramAuthMutation;
+  }, [telegramAuthMutation]);
 
   // Remove any legacy localStorage tokens from older client builds
   useEffect(() => {
     authPreferences.clearLegacyLocalStorageTokens();
   }, []);
 
+  const handleSessionInvalidation = useCallback(
+    async (promptOnGuestFallback: boolean) => {
+      const hasSessionToClear =
+        hasActiveSessionRef.current ||
+        sessionErrorRef.current === "RefreshAccessTokenError";
+      if (!expiryCoordinator.tryBegin(hasSessionToClear)) {
+        return;
+      }
+
+      hasActiveSessionRef.current = false;
+      socketService.setAuthContext(false);
+
+      try {
+        await queryClient.cancelQueries();
+        await signOut({ redirect: false });
+        queryClient.setQueryData(authKeys.currentUser(), null);
+        queryClient.clear();
+
+        // Inside Telegram WebApp, seamlessly re-authenticate instead of popping guest UI
+        const currentInitData = initDataRef.current;
+        if (currentInitData && !authPreferences.isSignedOut()) {
+          try {
+            const recovery = await telegramAuthMutationRef.current.mutateAsync(
+              currentInitData,
+            );
+            authAttemptedRef.current = true;
+            if (recovery.status === "needs_phone") {
+              setPendingPhoneTicket(recovery.ticket);
+              setAuthModalMode("link_phone");
+              setAuthModalOpen(true);
+              return;
+            }
+            if (recovery.status === "authenticated") {
+              expiryCoordinator.reset();
+              await updateSession();
+              await refetchUser();
+              notifyWelcomeBonus(
+                recovery.user.id,
+                recovery.welcomeBonusCartelasAwarded,
+                recovery.welcomeBonusDeniedReason,
+              );
+              return;
+            }
+          } catch {
+            // Fall back to guest prompt below if Telegram recovery cannot establish a session
+          }
+        }
+
+        if (promptOnGuestFallback) {
+          const sessionExpiredMsg = "Session expired. Please sign in again.";
+          toast.info(sessionExpiredMsg, { id: "auth-session-expired" });
+          setAuthModalMode("guest_prompt");
+          setAuthModalOpen(true);
+        }
+      } finally {
+        expiryCoordinator.finish();
+      }
+    },
+    [expiryCoordinator, queryClient, updateSession, refetchUser],
+  );
+
   // Register BFF 401 session expiration handler
   useEffect(() => {
     registerSessionExpiredHandler(() => {
-      if (isHandlingExpiryRef.current) return;
-      isHandlingExpiryRef.current = true;
-      signOut({ redirect: false })
-        .then(() => {
-          queryClient.setQueryData(authKeys.currentUser(), null);
-          queryClient.clear();
-          const sessionExpiredMsg = "Session expired. Please sign in again.";
-          toast.info(sessionExpiredMsg);
-          setAuthModalMode("guest_prompt");
-          setAuthModalOpen(true);
-        })
-        .finally(() => {
-          isHandlingExpiryRef.current = false;
-        });
+      void handleSessionInvalidation(true);
     });
 
     return () => {
       registerSessionExpiredHandler(null);
     };
-  }, [queryClient]);
+  }, [handleSessionInvalidation]);
 
   // If NextAuth JWT refresh failed on the server, reset client session cleanly
   useEffect(() => {
-    if (session?.error === "RefreshAccessTokenError" && !isHandlingExpiryRef.current) {
-      isHandlingExpiryRef.current = true;
-      signOut({ redirect: false })
-        .then(() => {
-          queryClient.setQueryData(authKeys.currentUser(), null);
-          queryClient.clear();
-        })
-        .finally(() => {
-          isHandlingExpiryRef.current = false;
-        });
+    if (session?.error === "RefreshAccessTokenError") {
+      void handleSessionInvalidation(false);
     }
-  }, [session?.error, queryClient]);
+  }, [session?.error, handleSessionInvalidation]);
 
   // Silent Telegram authentication when NextAuth session is unauthenticated
   useEffect(() => {
@@ -108,7 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (initData || isMock) {
+    if (initData) {
       authAttemptedRef.current = true;
       telegramAuthMutation.mutate(initData, {
         onSuccess: async (data) => {
@@ -117,8 +206,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setAuthModalMode("link_phone");
             setAuthModalOpen(true);
           } else if (data.status === "authenticated") {
+            expiryCoordinator.reset();
             await updateSession();
             await refetchUser();
+            notifyWelcomeBonus(
+              data.user.id,
+              data.welcomeBonusCartelasAwarded,
+              data.welcomeBonusDeniedReason,
+            );
             if (pendingActionRef.current) {
               const action = pendingActionRef.current;
               pendingActionRef.current = null;
@@ -135,7 +230,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isReady,
     status,
     initData,
-    isMock,
+    expiryCoordinator,
     telegramAuthMutation,
     updateSession,
     refetchUser,
@@ -159,6 +254,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (telegramAuthMutation.isPending && status === "unauthenticated") ||
     (status === "authenticated" &&
       Boolean(session?.authenticated) &&
+      !session?.error &&
       isUserLoading &&
       !activeUser);
 
@@ -205,6 +301,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    hasActiveSessionRef.current = false;
+    socketService.setAuthContext(false);
+    await queryClient.cancelQueries();
     try {
       await logoutMutation.mutateAsync();
       const logoutMsg = t("loggedOut") || "Logged out successfully";
@@ -218,9 +317,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [logoutMutation, t, queryClient]);
 
   const handleRefetchUser = useCallback(async () => {
+    expiryCoordinator.reset();
     await updateSession();
     return refetchUser();
-  }, [updateSession, refetchUser]);
+  }, [expiryCoordinator, updateSession, refetchUser]);
 
   const value: AuthContextValue = useMemo(
     () => ({

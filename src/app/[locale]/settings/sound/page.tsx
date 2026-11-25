@@ -16,6 +16,7 @@ interface SoundToggleItem {
   title: string;
   description: string;
   previewSound?: BingoSoundName;
+  previewVoiceText?: string;
 }
 
 const SOUND_EVENT_ITEMS: SoundToggleItem[] = [
@@ -35,6 +36,7 @@ const SOUND_EVENT_ITEMS: SoundToggleItem[] = [
     key: "voiceAnnouncerEnabled",
     title: "Voice Number Caller",
     description: "Speak the letter & number aloud via device speech synthesis",
+    previewVoiceText: "B 12",
   },
   {
     key: "cardDab",
@@ -186,10 +188,16 @@ export default function SoundSettingsPage() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {item.previewSound && (
+                {(item.previewSound || item.previewVoiceText) && (
                   <button
                     type="button"
-                    onClick={() => void soundEffects.playSound(item.previewSound!, true)}
+                    onClick={() => {
+                      if (item.previewSound) {
+                        void soundEffects.playSound(item.previewSound, true);
+                      } else if (item.previewVoiceText) {
+                        soundEffects.speakPhrase(item.previewVoiceText, true);
+                      }
+                    }}
                     className="flex h-8 w-8 items-center justify-center rounded-xl border border-border bg-surface-raised text-primary dark:text-gold hover:border-primary/40 transition-colors"
                     aria-label={`Preview ${item.title}`}
                   >

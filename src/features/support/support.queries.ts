@@ -2,7 +2,10 @@
 
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
+import { getLocalNotificationPreferences } from "@/features/notifications/notification-preferences";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { useSocketConnected } from "@/lib/socket/socket-provider";
@@ -17,6 +20,7 @@ export const supportKeys = {
 
 /** Mount once in the app shell: refreshes support data on realtime events and reconnects. */
 export function SupportRealtimeSync(): null {
+  const t = useTranslations();
   const { isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
 
@@ -25,13 +29,25 @@ export function SupportRealtimeSync(): null {
     const refreshSupport = () => {
       void queryClient.invalidateQueries({ queryKey: supportKeys.all });
     };
+    const onSupportReply = (raw: unknown) => {
+      refreshSupport();
+      if (
+        getLocalNotificationPreferences().supportReplyAlert &&
+        typeof window !== "undefined" &&
+        !window.location.pathname.includes("/support")
+      ) {
+        const payload = (raw && typeof raw === "object" ? raw : null) as { message?: string } | null;
+        const msg = payload?.message || t("toastSupportReply");
+        toast.info(msg);
+      }
+    };
     const unsubs = [
-      socketService.on(SOCKET_EVENTS.SUPPORT_REPLY, refreshSupport),
+      socketService.on(SOCKET_EVENTS.SUPPORT_REPLY, onSupportReply),
       socketService.on(SOCKET_EVENTS.SUPPORT_UPDATED, refreshSupport),
       socketService.onReconnect(refreshSupport),
     ];
     return () => unsubs.forEach((unsub) => unsub());
-  }, [isAuthenticated, queryClient]);
+  }, [isAuthenticated, queryClient, t]);
 
   return null;
 }

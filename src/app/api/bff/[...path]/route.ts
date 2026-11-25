@@ -7,6 +7,7 @@ import {
   applySessionCookieUpdates,
   resolveServerAccessToken,
 } from "@/lib/auth/bff-session";
+import { isPublicOptionalAuthGetPath } from "@/lib/auth/bff-public-paths";
 
 const ALLOWED_PATH_PATTERN = /^[a-zA-Z0-9/_-]+$/;
 
@@ -46,7 +47,7 @@ async function handleProxyRequest(
     allowTelegramFallback: true,
   });
 
-  const { jwt } = resolved;
+  const { jwt, isHttps } = resolved;
   let { accessToken, updatedJwt, clearCookie } = resolved;
 
   const targetUrl = new URL(`${getBackendApiUrl()}/${joinedPath}`);
@@ -146,9 +147,32 @@ async function handleProxyRequest(
         body: bodyText,
         cache: "no-store",
       });
+
+      if (
+        backendResponse.status === 401 &&
+        req.method === "GET" &&
+        isPublicOptionalAuthGetPath(joinedPath)
+      ) {
+        updatedJwt = null;
+        clearCookie = true;
+        backendResponse = await fetch(targetUrl.toString(), {
+          method: req.method,
+          headers: buildForwardHeaders(null),
+          cache: "no-store",
+        });
+      }
     } else {
       updatedJwt = null;
       clearCookie = true;
+      // OptionalJwtAuthGuard rejects invalid Bearer tokens with 401 even for public routes.
+      // Retry anonymously so unauthenticated/expired sessions don't loop 401s on public GETs.
+      if (req.method === "GET" && isPublicOptionalAuthGetPath(joinedPath)) {
+        backendResponse = await fetch(targetUrl.toString(), {
+          method: req.method,
+          headers: buildForwardHeaders(null),
+          cache: "no-store",
+        });
+      }
     }
   }
 
@@ -190,7 +214,7 @@ async function handleProxyRequest(
     status: backendResponse.status,
   });
 
-  await applySessionCookieUpdates(res, updatedJwt, clearCookie);
+  await applySessionCookieUpdates(res, updatedJwt, clearCookie, isHttps);
   return res;
 }
 

@@ -9,11 +9,14 @@ import {
   refreshBackendSession,
   unwrapBackendData,
 } from "./backend-fetch";
+import { getNextAuthSecret } from "./next-auth";
 import {
-  getNextAuthSecret,
-  IS_HTTPS_SESSION,
-  SESSION_COOKIE_NAME,
-} from "./next-auth";
+  isHttpsSessionRequest,
+  PLAIN_SESSION_COOKIE_NAME,
+  resolveSessionCookieName,
+  resolveSessionCookieOptions,
+  SECURE_SESSION_COOKIE_NAME,
+} from "./session-cookie";
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
@@ -22,23 +25,28 @@ export interface ResolvedSessionResult {
   jwt: JWT | null;
   updatedJwt: JWT | null;
   clearCookie: boolean;
+  isHttps: boolean;
 }
 
 export async function getServerSessionJwt(
   req: NextRequest,
 ): Promise<JWT | null> {
-  return getToken({
-    req,
-    secret: getNextAuthSecret(),
-    cookieName: SESSION_COOKIE_NAME,
-  });
+  const isHttps = isHttpsSessionRequest(req);
+  const primaryName = resolveSessionCookieName(isHttps);
+  const fallbackName = isHttps ? PLAIN_SESSION_COOKIE_NAME : SECURE_SESSION_COOKIE_NAME;
+  const secret = getNextAuthSecret();
+
+  return (
+    (await getToken({ req, secret, cookieName: primaryName })) ??
+    (await getToken({ req, secret, cookieName: fallbackName }))
+  );
 }
 
 async function tryBoundedTelegramReauth(
   initData: string,
   deviceId?: string,
 ): Promise<{ accessToken: string; refreshToken: string; user: User } | null> {
-  if (!initData || !isTelegramInitDataFresh(initData, 7200)) {
+  if (!initData || !isTelegramInitDataFresh(initData, 86400)) {
     return null;
   }
 
@@ -86,6 +94,7 @@ export async function resolveServerAccessToken(
   req: NextRequest,
   options?: { forceRefresh?: boolean; allowTelegramFallback?: boolean },
 ): Promise<ResolvedSessionResult> {
+  const isHttps = isHttpsSessionRequest(req);
   const jwt = await getServerSessionJwt(req);
 
   if (!jwt) {
@@ -94,6 +103,7 @@ export async function resolveServerAccessToken(
       jwt: null,
       updatedJwt: null,
       clearCookie: false,
+      isHttps,
     };
   }
 
@@ -103,6 +113,7 @@ export async function resolveServerAccessToken(
       jwt: null,
       updatedJwt: null,
       clearCookie: true,
+      isHttps,
     };
   }
 
@@ -117,6 +128,7 @@ export async function resolveServerAccessToken(
       jwt,
       updatedJwt: null,
       clearCookie: false,
+      isHttps,
     };
   }
 
@@ -140,11 +152,12 @@ export async function resolveServerAccessToken(
         jwt: updatedJwt,
         updatedJwt,
         clearCookie: false,
+        isHttps,
       };
     }
   }
 
-  // Strategy 2: Bounded Telegram initData re-authentication fallback (only if fresh <= 2h)
+  // Strategy 2: Bounded Telegram initData re-authentication fallback (within backend 24h window)
   if (options?.allowTelegramFallback) {
     const freshInitData = req.headers.get("x-telegram-init-data")?.trim();
     if (freshInitData) {
@@ -166,27 +179,33 @@ export async function resolveServerAccessToken(
           jwt: updatedJwt,
           updatedJwt,
           clearCookie: false,
+          isHttps,
         };
       }
     }
   }
 
-  return { accessToken: null, jwt: null, updatedJwt: null, clearCookie: true };
+  return { accessToken: null, jwt: null, updatedJwt: null, clearCookie: true, isHttps };
 }
 
 export async function applySessionCookieUpdates(
   res: NextResponse,
   updatedJwt: JWT | null,
   clearCookie: boolean,
+  isHttps = false,
 ): Promise<void> {
+  const cookieOpts = resolveSessionCookieOptions(isHttps);
+
   if (clearCookie) {
-    res.cookies.set(SESSION_COOKIE_NAME, "", {
-      httpOnly: true,
-      sameSite: IS_HTTPS_SESSION ? "none" : "lax",
-      path: "/",
-      secure: IS_HTTPS_SESSION,
-      maxAge: 0,
-    });
+    for (const cookieName of [SECURE_SESSION_COOKIE_NAME, PLAIN_SESSION_COOKIE_NAME]) {
+      const isSecureName = cookieName === SECURE_SESSION_COOKIE_NAME;
+      res.cookies.set(cookieName, "", {
+        ...cookieOpts,
+        secure: isSecureName ? true : cookieOpts.secure,
+        sameSite: isSecureName ? "none" : cookieOpts.sameSite,
+        maxAge: 0,
+      });
+    }
     return;
   }
 
@@ -196,11 +215,8 @@ export async function applySessionCookieUpdates(
       secret: getNextAuthSecret(),
       maxAge: SESSION_MAX_AGE_SECONDS,
     });
-    res.cookies.set(SESSION_COOKIE_NAME, encoded, {
-      httpOnly: true,
-      sameSite: IS_HTTPS_SESSION ? "none" : "lax",
-      path: "/",
-      secure: IS_HTTPS_SESSION,
+    res.cookies.set(resolveSessionCookieName(isHttps), encoded, {
+      ...cookieOpts,
       maxAge: SESSION_MAX_AGE_SECONDS,
     });
   }

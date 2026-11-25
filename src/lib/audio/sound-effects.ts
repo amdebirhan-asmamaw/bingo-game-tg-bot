@@ -196,25 +196,25 @@ class SoundEffectsManager {
     void this.playSound(soundName);
   }
 
+  public speakPhrase(text: string, forcePreview = false) {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const prefs = this.getPreferences();
+    if (!forcePreview && (!prefs.masterEnabled || !prefs.voiceAnnouncerEnabled)) return;
+    try {
+      this.unlockAudio();
+      window.speechSynthesis.cancel?.();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.05;
+      utterance.volume = 0.85;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // Ignore speech synthesis errors
+    }
+  }
+
   public announceBall(letter: string, number: number) {
     void this.playSound("ball_called");
-    const prefs = this.getPreferences();
-
-    if (
-      prefs.masterEnabled &&
-      prefs.voiceAnnouncerEnabled &&
-      typeof window !== "undefined" &&
-      "speechSynthesis" in window
-    ) {
-      try {
-        const utterance = new SpeechSynthesisUtterance(`${letter} ${number}`);
-        utterance.rate = 1.1;
-        utterance.volume = 0.8;
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        // Ignore speech synthesis errors
-      }
-    }
+    this.speakPhrase(`${letter} ${number}`);
   }
 }
 

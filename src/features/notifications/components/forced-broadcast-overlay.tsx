@@ -1,9 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertTriangle, MessageCircle } from "lucide-react";
-import { Link } from "@/i18n/navigation";
-import { haptics } from "@/lib/telegram/haptics";
+import { AlertTriangle } from "lucide-react";
 import { useBroadcastsQuery } from "../notifications.queries";
 
 export function ForcedBroadcastOverlay() {
@@ -25,17 +23,6 @@ export function ForcedBroadcastOverlay() {
         <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
           {forced.body}
         </p>
-
-        <div className="mt-5 flex flex-col gap-2">
-          <Link
-            href="/support"
-            onClick={() => haptics.selection()}
-            className="flex items-center justify-center gap-2 rounded-xl border border-border bg-surface-raised py-3 text-xs font-bold text-foreground hover:border-primary/40 transition-colors"
-          >
-            <MessageCircle className="h-4 w-4 text-primary dark:text-gold" />
-            <span>Need Help? Contact Support</span>
-          </Link>
-        </div>
       </div>
     </div>
   );

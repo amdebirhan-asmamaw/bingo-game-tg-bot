@@ -9,6 +9,7 @@ import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Phone, Lock, ArrowRight, ArrowLeft } from "lucide-react";
 import { AuthModalMode } from "../../auth.types";
+import { getAuthErrorMessage } from "../../auth-errors";
 
 interface ForgotPasswordViewProps {
   onNavigate: (mode: AuthModalMode) => void;
@@ -46,9 +47,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       setStep("reset");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send password reset code";
+      const msg = getAuthErrorMessage(err, "Failed to send password reset code");
       toast.error(msg);
     }
   };
@@ -59,9 +58,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       const resendMsg = "New reset code sent via SMS!";
       toast.success(resendMsg);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to resend reset code";
+      const msg = getAuthErrorMessage(err, "Failed to resend reset code");
       toast.error(msg);
     }
   };
@@ -77,8 +74,8 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       setOtpError(null);
     }
 
-    if (!newPassword || newPassword.length < 8) {
-      setPasswordError("Password must be at least 8 characters");
+    if (!newPassword || newPassword.length < 6) {
+      setPasswordError("Password must be at least 6 characters");
       isValid = false;
     } else {
       setPasswordError(null);
@@ -109,9 +106,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       onNavigate("login");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to reset password. Check your OTP code.";
+      const msg = getAuthErrorMessage(err, "Failed to reset password. Check your OTP code.");
       setOtpError(msg);
       toast.error(msg);
     }
@@ -199,7 +194,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           <AuthInput
             label="New Password"
             isPassword
-            placeholder="At least 8 characters"
+            placeholder="At least 6 characters"
             value={newPassword}
             onChange={(e) => {
               setNewPassword(e.target.value);
@@ -228,7 +223,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || otp.length < 6}
+            disabled={isSubmitting || otp.length < 4}
             className="w-full flex items-center justify-center gap-2 rounded-2xl bg-purple-700 py-3.5 text-sm font-black text-white shadow-lg shadow-purple-900/25 transition-all hover:bg-purple-600 active:scale-95 disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
           >
             {resetPasswordMutation.isPending ? "Resetting..." : "Set New Password"}

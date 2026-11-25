@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useState } from "react";
-import { ChevronUp, Info, LayoutGrid } from "lucide-react";
+import { ChevronUp, Info, LayoutGrid, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSocket } from "@/lib/socket/socket-provider";
 import { haptics } from "@/lib/telegram/haptics";
@@ -26,6 +26,8 @@ interface CalledBallStripProps {
   calledNumbersSet: ReadonlySet<number>;
   nextAutoCallAt?: string | null;
   isPaused?: boolean;
+  isSyncing?: boolean;
+  onResync?: () => void;
   gameInfoExpanded?: boolean;
   onToggleGameInfo?: () => void;
   sortMode?: ArenaSortMode;
@@ -55,6 +57,8 @@ export const CalledBallStrip = memo(function CalledBallStrip({
   calledNumbersSet,
   nextAutoCallAt,
   isPaused = false,
+  isSyncing = false,
+  onResync,
   gameInfoExpanded = false,
   onToggleGameInfo,
   sortMode = "smart",
@@ -118,6 +122,19 @@ export const CalledBallStrip = memo(function CalledBallStrip({
           ) : nextAutoCallAt ? (
             <NextBallCountdown at={nextAutoCallAt} />
           ) : null}
+          {!isConnected && onResync && (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                onResync();
+              }}
+              aria-label="Sync round"
+              className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-black text-amber-700 dark:text-amber-300"
+            >
+              <RefreshCw className={cn("h-2.5 w-2.5", isSyncing && "animate-spin")} />
+            </button>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
