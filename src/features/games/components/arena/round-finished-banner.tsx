@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Award, LayoutGrid, Trophy } from "lucide-react";
+import { ArrowRight, Award, LayoutGrid, Timer, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { fireConfetti } from "@/lib/effects/confetti";
 import { haptics } from "@/lib/telegram/haptics";
@@ -13,6 +13,10 @@ interface RoundFinishedBannerProps {
   results: readonly SessionWinnerResult[];
   noWinner?: boolean;
   onOpenBoards?: () => void;
+  /** "Next game in 12s" / "Waiting for the next game…" (replaces the static hint). */
+  nextGameLabel?: string;
+  /** Skip the remaining review hold and move to the next game now. */
+  onContinue?: () => void;
 }
 
 /**
@@ -23,6 +27,8 @@ export function RoundFinishedBanner({
   results,
   noWinner = false,
   onOpenBoards,
+  nextGameLabel,
+  onContinue,
 }: RoundFinishedBannerProps) {
   const t = useTranslations("arena");
   const iWon = results.some((r) => r.isMine);
@@ -61,8 +67,14 @@ export function RoundFinishedBanner({
                   ? `${t("youWon")} +${myTotal.toLocaleString()} ${CURRENCY}`
                   : t("roundFinishedTitle")}
             </p>
-            <p className={cn("truncate text-[10px]", iWon ? "text-white/80" : "text-muted-foreground")}>
-              {t("nextGameSoon")}
+            <p
+              className={cn(
+                "flex items-center gap-1 truncate text-[10px] tabular-nums",
+                iWon ? "text-white/80" : "text-muted-foreground",
+              )}
+            >
+              <Timer className="h-3 w-3 shrink-0" />
+              {nextGameLabel ?? t("nextGameSoon")}
             </p>
           </div>
         </div>
@@ -86,6 +98,23 @@ export function RoundFinishedBanner({
           </button>
         )}
       </div>
+
+      {onContinue && (
+        <button
+          type="button"
+          onClick={() => {
+            haptics.selection();
+            onContinue();
+          }}
+          className={cn(
+            "flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-[11px] font-black transition active:scale-[0.98]",
+            iWon ? "bg-white/15 text-white" : "bg-emerald-600 text-white",
+          )}
+        >
+          {t("continue")}
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      )}
 
       {results.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-0.5">

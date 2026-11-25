@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import dynamic from "next/dynamic";
-import { ChevronDown, ChevronUp, Hourglass, LogIn, PlusCircle, Radio, XCircle } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, Hourglass, LogIn, PlusCircle, Radio, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/use-auth";
@@ -12,12 +12,14 @@ import { useWalletQuery } from "@/features/wallet/wallet.queries";
 import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
 import { haptics } from "@/lib/telegram/haptics";
 import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
-import { useWinnerResultsQuery } from "../games.queries";
+import { isChainRoundArmed } from "../chain-round-armed";
+import { useChainRoundsQuery, useWinnerResultsQuery } from "../games.queries";
 import type { GameSession } from "../games.types";
-import { useActiveSession } from "../hooks/use-active-session";
+import { dismissFinishedSession, useActiveSession } from "../hooks/use-active-session";
 import { useArenaFeatureFlags, useArenaLifecycleEffects, useClaimFeedback } from "../hooks/use-arena-effects";
 import { useArenaMarks } from "../hooks/use-arena-marks";
 import { useArenaSocketSync } from "../hooks/use-arena-socket-sync";
+import { useNextGameCountdown } from "../hooks/use-next-game-countdown";
 import {
   isChainRoundPauseActive,
   resolveLivePresentationPhase,
@@ -65,7 +67,23 @@ export function LiveArenaView({
   sessionOverride,
   showBackButton = false,
 }: LiveArenaViewProps) {
-  const { session, operations, nowMs, isLoading } = useActiveSession(sessionIdProp, sessionOverride);
+  const router = useRouter();
+  const { session, operations, nowMs, isLoading, advance } = useActiveSession(sessionIdProp, sessionOverride);
+
+  // After the post-game hold: follow mode switches in place; a pinned /play/:id
+  // returns to /play, which then skips the finished game. Big Game hosts
+  // (sessionOverride) run their own round flow.
+  const handleAdvance = useCallback(
+    (finishedSessionId: string) => {
+      if (sessionIdProp) {
+        dismissFinishedSession(finishedSessionId);
+        router.replace("/play");
+      } else {
+        advance(finishedSessionId);
+      }
+    },
+    [sessionIdProp, router, advance],
+  );
 
   if (isLoading && !session) {
     return (
@@ -98,6 +116,7 @@ export function LiveArenaView({
       isDeepLinkedSession={Boolean(sessionIdProp || sessionOverride)}
       isOverrideHost={Boolean(sessionOverride)}
       showBackButton={showBackButton}
+      onAdvance={sessionOverride ? undefined : handleAdvance}
     />
   );
 }
@@ -109,6 +128,8 @@ interface LiveArenaActiveSessionProps {
   isDeepLinkedSession: boolean;
   isOverrideHost: boolean;
   showBackButton: boolean;
+  /** Move past this (finished) session to the next game. */
+  onAdvance?: (finishedSessionId: string) => void;
 }
 
 function LiveArenaActiveSession({
@@ -118,6 +139,7 @@ function LiveArenaActiveSession({
   isDeepLinkedSession,
   isOverrideHost,
   showBackButton,
+  onAdvance,
 }: LiveArenaActiveSessionProps) {
   const router = useRouter();
   const locale = useLocale();
@@ -135,8 +157,25 @@ function LiveArenaActiveSession({
   const myCartelaIds = useMemo(() => new Set(myCartelas.map((c) => c.id)), [myCartelas]);
 
   const [liveState, dispatch] = useReducer(liveGameReducer, initialLiveState);
-  const rule = session.gameRule?.key ?? session.ruleType ?? "ONE_LINE";
-  const ruleName = getLocalizedRuleName(rule, locale, session.gameRule?.name);
+  const isChainGame = Boolean(session.isChainGame);
+  const currentRound = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
+  // The chain plan is refetched on every round event, so it names the current round's
+  // pattern before the session detail catches up.
+  const { data: chainPlan } = useChainRoundsQuery(sessionId, isChainGame);
+  const currentRoundPlan = isChainGame
+    ? chainPlan?.find((r) => r.roundIndex === currentRound && !r.isDecided)
+    : undefined;
+  const rule =
+    currentRoundPlan?.gameRule?.key ??
+    currentRoundPlan?.gameRuleKey ??
+    session.gameRule?.key ??
+    session.ruleType ??
+    "ONE_LINE";
+  const ruleName = getLocalizedRuleName(
+    rule,
+    locale,
+    currentRoundPlan?.gameRule?.name ?? currentRoundPlan?.gameRuleName ?? session.gameRule?.name,
+  );
   const marksPersistenceKey = `${user?.id ?? "guest"}:${sessionId}`;
 
   const { evaluations, cellsById, calledOnCardKeys, toggleMark } = useArenaMarks(
@@ -153,6 +192,11 @@ function LiveArenaActiveSession({
   const [gameInfoExpanded, setGameInfoExpanded] = useState(false);
   const [sortMode, setSortMode] = useState<ArenaSortMode>(readArenaSortMode);
   const [boardsSheetOpen, setBoardsSheetOpen] = useState(false);
+  const [boardsRound, setBoardsRound] = useState<number | null>(null);
+  const openBoards = useCallback((roundIndex: number | null = null) => {
+    setBoardsRound(roundIndex);
+    setBoardsSheetOpen(true);
+  }, []);
 
   const handleSortModeChange = useCallback((mode: ArenaSortMode) => {
     setSortMode(mode);
@@ -169,6 +213,11 @@ function LiveArenaActiveSession({
     nextAutoCallAt: isAutoCalling ? (session.nextAutoCallAt ?? null) : null,
     onChainRoundFinished: setLastFinishedChainRound,
   });
+
+  // A gap in ball orders means a missed socket event: re-fetch the authoritative list.
+  useEffect(() => {
+    if (liveState.syncGapDetected) void resync(true);
+  }, [liveState.syncGapDetected, resync]);
 
   useEffect(() => {
     releaseClaimStores(sessionId);
@@ -188,6 +237,15 @@ function LiveArenaActiveSession({
   const isChainPause = isChainRoundPauseActive(session, nowMs);
   const winnerWindowEndsAt = liveState.winnerWindowEndsAt ?? session.winnerWindowEndsAt ?? null;
 
+  // Chain rounds share one ball draw: BINGO arms only after this round's first new ball.
+  const roundArmed = isChainRoundArmed({
+    isChainGame,
+    roundIndex: currentRound,
+    roundResults: chainPlan?.length ? chainPlan : session.roundResults,
+    calledBalls: liveState.calledBalls,
+    roundStartOrder: liveState.roundStartOrder,
+  });
+
   const claimsOpen =
     getClaimBlocker({
       gameStatus: session.status,
@@ -197,7 +255,14 @@ function LiveArenaActiveSession({
       nowMs,
       winnerWindowEndsAt,
       isChainPause,
+      roundArmed,
     }) === null;
+
+  const { secondsLeft: advanceSeconds, nextSession } = useNextGameCountdown(session, operations, onAdvance);
+  const nextGameLabel = nextSession
+    ? t("nextGameIn", { seconds: advanceSeconds })
+    : t("waitingNextGame");
+  const handleContinue = nextSession && onAdvance ? () => onAdvance(session.id) : undefined;
 
   const handleClaim = useCallback(
     (gameCartelaId: string) => {
@@ -218,8 +283,8 @@ function LiveArenaActiveSession({
     claimsOpen,
   });
 
-  const isFinished = session.status === "FINISHED";
-  const { data: fetchedResults } = useWinnerResultsQuery(sessionId, isFinished && !session.winnerResults?.length);
+  const resultsReady = session.status === "FINISHED" || session.status === "WINNER_WINDOW";
+  const { data: fetchedResults } = useWinnerResultsQuery(sessionId, resultsReady && !session.winnerResults?.length);
   const winnerResults = session.winnerResults?.length ? session.winnerResults : (fetchedResults ?? []);
 
   const claimSummary = useMemo<StripClaimSummary>(() => {
@@ -339,6 +404,7 @@ function LiveArenaActiveSession({
             myRegisteredCount={myCartelas.length}
             expanded={gameInfoExpanded}
             lastFinishedChainRound={lastFinishedChainRound}
+            onViewRound={openBoards}
           />
 
           {phase === "preparingGame" && (
@@ -351,6 +417,11 @@ function LiveArenaActiveSession({
             <WinnerWindowBanner
               endsAt={phase === "interRoundPause" ? session.roundPausedUntil : winnerWindowEndsAt}
               isChainPause={phase === "interRoundPause"}
+              onView={
+                phase === "interRoundPause"
+                  ? () => openBoards(lastFinishedChainRound?.finishedRoundIndex ?? Math.max(1, currentRound - 1))
+                  : undefined
+              }
             />
           )}
           {isPlaying && noWinnerGraceSeconds > 0 && phase !== "winnerWindow" && (
@@ -358,15 +429,17 @@ function LiveArenaActiveSession({
               tone="warn"
               pulse
               icon={<Hourglass className="h-4 w-4" />}
-              title={`Final claim window (${noWinnerGraceSeconds}s)`}
-              body="All 75 numbers drawn — claim completed BINGO now."
+              title={t("finalClaimTitle", { seconds: noWinnerGraceSeconds })}
+              body={t("finalClaimBody")}
             />
           )}
           {phase === "review" && (
             <RoundFinishedBanner
               results={winnerResults}
               noWinner={session.status === "NO_WINNER"}
-              onOpenBoards={winnerResults.length > 0 ? () => setBoardsSheetOpen(true) : undefined}
+              onOpenBoards={winnerResults.length > 0 || isChainGame ? () => openBoards() : undefined}
+              nextGameLabel={nextGameLabel}
+              onContinue={handleContinue}
             />
           )}
           {(phase === "cancelled" || phase === "noPlayersJoined") && (
@@ -374,7 +447,22 @@ function LiveArenaActiveSession({
               tone="danger"
               icon={<XCircle className="h-4 w-4" />}
               title={phase === "noPlayersJoined" ? t("noPlayersTitle") : t("cancelledTitle")}
-              body={t("refundedBody")}
+              body={`${t("refundedBody")} · ${nextGameLabel}`}
+              action={
+                handleContinue ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptics.selection();
+                      handleContinue();
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-[11px] font-black text-white active:scale-95"
+                  >
+                    {t("continue")}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                ) : undefined
+              }
             />
           )}
 
@@ -442,7 +530,7 @@ function LiveArenaActiveSession({
                   className="flex shrink-0 items-center gap-1 rounded-xl bg-[#F5C542] px-2.5 py-1.5 text-[10px] font-black text-[#2B0A57]"
                 >
                   <LogIn className="h-3 w-3" />
-                  Sign In
+                  {t("signIn")}
                 </button>
               )}
             </div>
@@ -455,19 +543,21 @@ function LiveArenaActiveSession({
             claims={claims}
             claimsOpen={claimsOpen}
             sortMode={sortMode}
+            reviewMode={phase === "review"}
             onToggleMark={toggleMark}
             onClaim={handleClaim}
           />
         </>
       )}
 
-      {boardsSheetOpen && winnerResults.length > 0 && (
+      {boardsSheetOpen && (
         <WinnerDialog
-          results={winnerResults}
+          results={phase === "review" ? winnerResults : []}
           sessionId={sessionId}
           slotId={session.slotId}
-          isChainGame={session.isChainGame}
+          isChainGame={isChainGame}
           isBigGame={session.isBigGame}
+          initialRound={boardsRound}
           onClose={() => setBoardsSheetOpen(false)}
         />
       )}

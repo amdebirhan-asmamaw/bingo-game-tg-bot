@@ -420,7 +420,18 @@
     "addMoreCartelas": "ተወሰኽቲ ካርቴላታት ወስኽ",
     "joinThisRound": "ነዚ ዙር ተጸንበር",
     "allRoundsCount": "ኩሎም ዙራት ({count})",
-    "roundNumber": "ዙር {round}"
+    "roundNumber": "ዙር {round}",
+    "view": "ርአ",
+    "maxPerPlayer": "ዝለዓለ {count}/ተጻዋታይ",
+    "nextGameIn": "ዝቕጽል ጸወታ ኣብ {seconds} ካልኢት",
+    "waitingNextGame": "ንዝቕጽል ጸወታ ይጽበ ኣሎ…",
+    "signIn": "እቶ",
+    "syncRound": "ዙር ኣሰማምዕ",
+    "finalClaimTitle": "ናይ መወዳእታ ናይ ቢንጎ ግዜ ({seconds} ካ)",
+    "finalClaimBody": "ኩሎም 75 ቁጽርታት ወጺኦም — ዝተማልአ ቢንጎ ሕጂ ሕተት።",
+    "awaitingRoundBall": "ቢንጎ ድሕሪ ናይዚ ዙር ቀዳማይ ኳዕሶ ይኽፈት።",
+    "viewWinningCard": "ዝተዓወተ ካርቴላ ርአ",
+    "roundRule": "ትእዛዝ"
   },
   "bigGameFlow": {
     "title": "ዓቢ ጸወታ",

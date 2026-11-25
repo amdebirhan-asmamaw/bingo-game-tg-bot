@@ -17,7 +17,6 @@ export interface ResolvePhaseParams {
   game: GameSession | null | undefined;
   calledNumbersCount: number;
   nowMs?: number;
-  postGameReviewActive?: boolean;
 }
 
 export function isChainRoundPauseActive(
@@ -33,17 +32,9 @@ export function resolveLivePresentationPhase({
   game,
   calledNumbersCount,
   nowMs = Date.now(),
-  postGameReviewActive = false,
 }: ResolvePhaseParams): LivePresentationPhase {
   if (!game) {
     return "noActiveGame";
-  }
-
-  if (
-    postGameReviewActive &&
-    (game.status === "WINNER_WINDOW" || game.status === "CHECKING")
-  ) {
-    return "review";
   }
 
   if (game.status === "WINNER_WINDOW") {

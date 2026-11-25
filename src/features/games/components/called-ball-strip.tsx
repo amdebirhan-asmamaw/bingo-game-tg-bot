@@ -11,7 +11,8 @@ import type { CalledBall } from "../live-state-engine";
 import { InlineCallerBoard } from "./inline-caller-board";
 import { BingoBall } from "./ui/bingo-ball";
 
-export type ArenaSortMode = "smart" | "lines" | "manual";
+import type { ArenaSortMode } from "../arena-sort";
+export type { ArenaSortMode };
 const SORT_MODES: readonly ArenaSortMode[] = ["smart", "lines", "manual"];
 
 export interface StripClaimSummary {
@@ -129,7 +130,7 @@ export const CalledBallStrip = memo(function CalledBallStrip({
                 haptics.selection();
                 onResync();
               }}
-              aria-label="Sync round"
+              aria-label={t("syncRound")}
               className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-black text-amber-700 dark:text-amber-300"
             >
               <RefreshCw className={cn("h-2.5 w-2.5", isSyncing && "animate-spin")} />

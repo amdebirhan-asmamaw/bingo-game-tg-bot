@@ -420,7 +420,18 @@
     "addMoreCartelas": "Kaarteelaa Dabali",
     "joinThisRound": "Marsaa Kanaatti Makami",
     "allRoundsCount": "Marsaawwan Hunda ({count})",
-    "roundNumber": "Marsaa {round}"
+    "roundNumber": "Marsaa {round}",
+    "view": "Ilaali",
+    "maxPerPlayer": "Olaanaa {count}/taphataa",
+    "nextGameIn": "Taphni itti aanu sekondii {seconds} keessatti",
+    "waitingNextGame": "Tapha itti aanu eegaa jira…",
+    "signIn": "Seeni",
+    "syncRound": "Marsaa walsimsiisi",
+    "finalClaimTitle": "Yeroo gaaffii dhumaa ({seconds}s)",
+    "finalClaimBody": "Lakkoofsonni 75n hundi bahaniiru — BINGO guutuu amma gaafadhu.",
+    "awaitingRoundBall": "BINGO kubbaa jalqabaa marsaa kanaa booda bana.",
+    "viewWinningCard": "Kaartellaa mo’ate ilaali",
+    "roundRule": "Akkaataa"
   },
   "bigGameFlow": {
     "title": "Tapha Guddaa",

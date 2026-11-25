@@ -362,13 +362,23 @@ export function useArenaSocketSync({
       socketService.on(SOCKET_EVENTS.CHAIN_ROUND_FINISHED, (payload) => {
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
-        patchSession(queryClient, sessionId, (prev) => ({
+        dispatch({ type: "CHAIN_ROUND_BOUNDARY" });
+        const patchChainFinish = (prev: GameSession): GameSession => ({
           ...prev,
+          roundIndex: event.roundIndex ?? prev.roundIndex,
+          roundPrizeAmount: event.roundPrizeAmount ?? prev.roundPrizeAmount,
           roundPausedUntil: event.pausedUntil,
           winnerWindowEndsAt: null,
-        }));
+        });
+        patchSession(queryClient, sessionId, patchChainFinish);
+        patchOperationsSession(queryClient, sessionId, patchChainFinish);
         latestRef.current.onChainRoundFinished?.(event);
-        invalidate(gameKeys.session(sessionId), gameKeys.chainRounds(sessionId), gameKeys.winnerResults(sessionId));
+        invalidate(
+          gameKeys.session(sessionId),
+          gameKeys.chainRounds(sessionId),
+          gameKeys.chainRoundWinners(sessionId),
+          gameKeys.winnerResults(sessionId),
+        );
       }),
 
       socketService.on(SOCKET_EVENTS.CHAIN_ROUND_STARTED, (payload) => {
@@ -377,6 +387,7 @@ export function useArenaSocketSync({
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
         claims.resetRound();
+        dispatch({ type: "CHAIN_ROUND_BOUNDARY" });
         dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: null });
         dispatch({ type: "WINNER_WINDOW", endsAt: null });
         const patchChainStart = (prev: GameSession): GameSession => ({

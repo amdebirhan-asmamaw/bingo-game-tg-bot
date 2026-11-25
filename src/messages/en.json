@@ -420,7 +420,18 @@
     "addMoreCartelas": "Add More Cartelas",
     "joinThisRound": "Join This Round",
     "allRoundsCount": "All Rounds ({count})",
-    "roundNumber": "Round {round}"
+    "roundNumber": "Round {round}",
+    "view": "View",
+    "maxPerPlayer": "Max {count}/player",
+    "nextGameIn": "Next game in {seconds}s",
+    "waitingNextGame": "Waiting for the next game…",
+    "signIn": "Sign In",
+    "syncRound": "Sync round",
+    "finalClaimTitle": "Final claim window ({seconds}s)",
+    "finalClaimBody": "All 75 numbers drawn — claim a completed BINGO now.",
+    "awaitingRoundBall": "BINGO opens after the first ball of this round.",
+    "viewWinningCard": "View winning card",
+    "roundRule": "Pattern"
   },
   "bigGameFlow": {
     "title": "Big Game",

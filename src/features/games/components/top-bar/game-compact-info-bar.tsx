@@ -35,9 +35,16 @@ export function GameCompactInfoBar({
   const isBigGame = Boolean(session.isBigGame || session.category === "BIG_GAME");
   const isChain = Boolean(session.isChainGame || session.category === "CHAIN_GAME");
 
+  const roundIdx = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
+  const chainRoundPrize = isChain || isBigGame ? session.roundPrizes?.[roundIdx - 1] : undefined;
   const prizeDisplay = Number(
-    session.roundPrizeAmount ?? session.fixedPrizeAmount ?? session.prizePool ?? 0,
+    session.roundPrizeAmount ?? chainRoundPrize ?? session.fixedPrizeAmount ?? session.prizePool ?? 0,
   );
+  // Mobile `registrationRegDisplayCount`: chain/big/bonus show the player's own cards.
+  const liveRegCount =
+    isChain || isBigGame || isBonus
+      ? myRegisteredCount
+      : (session.registeredCartelasCount ?? session.registeredCount ?? myRegisteredCount);
   const code = String(session.playCode ?? session.gameNumber ?? "");
 
   return (
@@ -107,7 +114,7 @@ export function GameCompactInfoBar({
               {t("myRegShort")}
             </p>
             <p className="text-xs font-black tabular-nums text-foreground">
-              {myRegisteredCount > 0 ? myRegisteredCount : (session.registeredCartelasCount ?? 0)}
+              {liveRegCount}
             </p>
           </div>
         </div>
@@ -140,7 +147,7 @@ export function GameCompactInfoBar({
             </span>
           )}
           {session.maxCartelasPerPlayer != null && session.maxCartelasPerPlayer > 0 && (
-            <span className="tabular-nums">Max {session.maxCartelasPerPlayer}/player</span>
+            <span className="tabular-nums">{t("maxPerPlayer", { count: session.maxCartelasPerPlayer })}</span>
           )}
         </div>
       )}

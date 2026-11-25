@@ -9,8 +9,9 @@ import { IDLE_CLAIM, type ClaimSnapshot } from "@/features/claims/claim-store";
 import type { CardClaimState } from "@/features/claims/claims.types";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
+import { sortArenaEntries, type ArenaSortMode } from "../../arena-sort";
 import type { CartelaPatternEvaluation } from "../../cartela-pattern-evaluator";
-import type { ArenaSortMode } from "../called-ball-strip";
+import type { CalledProgress } from "../../hooks/use-arena-marks";
 
 export const LIVE_CARTELA_GRID_CLASS = "grid grid-cols-2 gap-1.5 items-start";
 
@@ -38,12 +39,16 @@ export interface ArenaCartelaEntry {
   cartela: Cartela;
   marks: readonly number[];
   evalResult: CartelaPatternEvaluation;
+  /** Progress against called numbers: drives SMART sort and the BINGO pill. */
+  progress: CalledProgress;
 }
 
 interface ArenaCartelaItemProps {
   cartela: Cartela;
   marks: readonly number[];
   evalResult: CartelaPatternEvaluation;
+  /** Pattern complete on called numbers (manual dabs on uncalled numbers don't count). */
+  claimReady: boolean;
   calledOnCardKey: string;
   lastCalledOnCard: number | null;
   claim: CardClaimState;
@@ -56,6 +61,7 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
   cartela,
   marks,
   evalResult,
+  claimReady,
   calledOnCardKey,
   lastCalledOnCard,
   claim,
@@ -120,7 +126,7 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
         cardClaimable ? (
           <BingoClaimPill
             phase={claim.phase}
-            isReady={evalResult.isClaimReady}
+            isReady={claimReady}
             canClaim={claimsOpen}
             onClaim={handleClaim}
           />
@@ -137,6 +143,8 @@ interface ArenaCartelaListProps {
   claims: ClaimSnapshot;
   claimsOpen: boolean;
   sortMode?: ArenaSortMode;
+  /** Post-game review: SMART puts winning cards first. */
+  reviewMode?: boolean;
   onToggleMark: (cartelaId: string, cellIndex: number) => void;
   onClaim: (gameCartelaId: string) => void;
 }
@@ -152,19 +160,24 @@ export function ArenaCartelaList({
   claims,
   claimsOpen,
   sortMode = "smart",
+  reviewMode = false,
   onToggleMark,
   onClaim,
 }: ArenaCartelaListProps) {
   const t = useTranslations("arena");
 
   const sorted = useMemo(() => {
-    const list = [...entries];
-    if (sortMode === "smart") list.sort((a, b) => b.evalResult.sortScore - a.evalResult.sortScore);
-    else if (sortMode === "lines") {
-      list.sort((a, b) => b.evalResult.completedClassicLineCount - a.evalResult.completedClassicLineCount);
-    } else list.sort((a, b) => a.cartela.cartelaNumber - b.cartela.cartelaNumber);
-    return list;
-  }, [entries, sortMode]);
+    // Settled status comes from the claim store when it is ahead of the cartela query.
+    const withStatus = entries.map((entry) => {
+      const phase = claims.get(entry.cartela.id)?.phase;
+      const status: Cartela["status"] =
+        phase === "valid" ? "WINNER" : phase === "invalid" ? "BLOCKED" : entry.cartela.status;
+      return status === entry.cartela.status ? entry : { ...entry, cartela: { ...entry.cartela, status } };
+    });
+    const order = sortArenaEntries(withStatus, sortMode, reviewMode).map((e) => e.cartela.id);
+    const byId = new Map(entries.map((e) => [e.cartela.id, e]));
+    return order.map((id) => byId.get(id)!);
+  }, [entries, sortMode, reviewMode, claims]);
 
   const handleToggleMark = useCallback(
     (cartelaId: string, cellIndex: number) => {
@@ -180,7 +193,7 @@ export function ArenaCartelaList({
   return (
     <section aria-label={t("myCartelas", { count: entries.length })}>
       <div data-testid="live-cartela-grid" className={LIVE_CARTELA_GRID_CLASS}>
-        {sorted.map(({ cartela, marks, evalResult }) => {
+        {sorted.map(({ cartela, marks, evalResult, progress }) => {
           const calledOnCardKey = calledOnCardKeys.get(cartela.id) ?? "";
           const lastOnCard =
             lastCalledNumber != null && calledOnCardKey.split(",").includes(String(lastCalledNumber))
@@ -192,6 +205,7 @@ export function ArenaCartelaList({
               cartela={cartela}
               marks={marks}
               evalResult={evalResult}
+              claimReady={progress.hasLocalPatternComplete}
               calledOnCardKey={calledOnCardKey}
               lastCalledOnCard={lastOnCard}
               claim={claims.get(cartela.id) ?? IDLE_CLAIM}

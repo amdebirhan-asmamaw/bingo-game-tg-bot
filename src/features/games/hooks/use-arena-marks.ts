@@ -138,6 +138,35 @@ function evaluateCached(
   return result;
 }
 
+/** Progress against called numbers only, keyed by the card's called-number signature. */
+const progressCache = new Map<string, CartelaPatternEvaluation>();
+const PROGRESS_CACHE_LIMIT = 600;
+
+function evaluateCalledProgress(
+  cartelaId: string,
+  cells: readonly (number | null)[],
+  calledKey: string,
+  calledNumbers: ReadonlySet<number>,
+  rule: GameRuleType,
+): CartelaPatternEvaluation {
+  const key = `${rule}:${cartelaId}:${calledKey}`;
+  const hit = progressCache.get(key);
+  if (hit) return hit;
+  const indices = new Set<number>([FREE_CELL_INDEX]);
+  cells.forEach((n, idx) => {
+    if (n !== null && calledNumbers.has(n)) indices.add(idx);
+  });
+  const result = evaluateCartelaRule(cartelaId, indices, rule);
+  if (progressCache.size >= PROGRESS_CACHE_LIMIT) progressCache.clear();
+  progressCache.set(key, result);
+  return result;
+}
+
+export interface CalledProgress extends CartelaPatternEvaluation {
+  /** Called cells on the card, including FREE. */
+  markedCount: number;
+}
+
 interface MarkableCartela {
   id: string;
   matrix: number[][];
@@ -168,16 +197,6 @@ export function useArenaMarks<C extends MarkableCartela>(
     if (autoMarkEnabled) dispatch({ type: "autoMark", cells: cellsById, called: calledNumbers });
   }, [autoMarkEnabled, cellsById, calledNumbers]);
 
-  const evaluations = useMemo(
-    () =>
-      cartelas.map((cartela) => ({
-        cartela,
-        marks: marks[cartela.id] ?? EMPTY_MARKS,
-        evalResult: evaluateCached(cartela.id, marks[cartela.id] ?? EMPTY_MARKS, rule),
-      })),
-    [cartelas, marks, rule],
-  );
-
   // Comma-joined called numbers present on each card: memoised cards re-render only
   // when one of their own numbers is called.
   const calledOnCardKeys = useMemo(() => {
@@ -190,11 +209,33 @@ export function useArenaMarks<C extends MarkableCartela>(
     return map;
   }, [cellsById, calledNumbers]);
 
+  const evaluations = useMemo(
+    () =>
+      cartelas.map((cartela) => {
+        const calledKey = calledOnCardKeys.get(cartela.id) ?? "";
+        const progress = evaluateCalledProgress(
+          cartela.id,
+          cellsById.get(cartela.id) ?? [],
+          calledKey,
+          calledNumbers,
+          rule,
+        );
+        return {
+          cartela,
+          marks: marks[cartela.id] ?? EMPTY_MARKS,
+          evalResult: evaluateCached(cartela.id, marks[cartela.id] ?? EMPTY_MARKS, rule),
+          progress: {
+            ...progress,
+            markedCount: (calledKey ? calledKey.split(",").length : 0) + 1,
+          } satisfies CalledProgress,
+        };
+      }),
+    [cartelas, marks, rule, calledOnCardKeys, cellsById, calledNumbers],
+  );
+
   const toggleMark = useCallback(
     (cartelaId: string, cellIndex: number) => dispatch({ type: "toggle", cartelaId, cellIndex }),
     [],
   );
-  const resetMarks = useCallback(() => dispatch({ type: "reset" }), []);
-
-  return { evaluations, cellsById, calledOnCardKeys, toggleMark, resetMarks };
+  return { evaluations, cellsById, calledOnCardKeys, toggleMark };
 }

@@ -32,6 +32,8 @@ export interface LiveGameState {
   checking: CheckingClaim | null;
   /** Latest winner-window end announced over the socket (session query may lag). */
   winnerWindowEndsAt: string | null;
+  /** Chain games: highest ball order when the last round ended (claims arm after it). */
+  roundStartOrder: number | null;
 }
 
 export type LiveGameAction =
@@ -41,6 +43,7 @@ export type LiveGameAction =
   | { type: "CLAIM_CHECKING"; claim: CheckingClaim }
   | { type: "CLAIM_RESOLVED"; gameCartelaId: string | null }
   | { type: "WINNER_WINDOW"; endsAt: string | null }
+  | { type: "CHAIN_ROUND_BOUNDARY" }
   | { type: "RESET_ROUND" }
   | { type: "RESET_SESSION" };
 
@@ -56,6 +59,7 @@ export const initialLiveState: LiveGameState = {
   syncGapDetected: false,
   checking: null,
   winnerWindowEndsAt: null,
+  roundStartOrder: null,
 };
 
 function withBalls(state: LiveGameState, balls: CalledBall[]): LiveGameState {
@@ -130,6 +134,11 @@ export function liveGameReducer(state: LiveGameState, action: LiveGameAction): L
 
     case "WINNER_WINDOW":
       return { ...state, winnerWindowEndsAt: action.endsAt, checking: null };
+
+    case "CHAIN_ROUND_BOUNDARY":
+      return state.roundStartOrder === state.highestOrder
+        ? state
+        : { ...state, roundStartOrder: state.highestOrder };
 
     case "RESET_ROUND":
       return {

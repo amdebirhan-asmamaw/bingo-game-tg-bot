@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useAuth } from "@/features/auth/use-auth";
 import { useCurrentOperations, useGameSession, useTimeConfig } from "../games.queries";
 import {
@@ -18,6 +18,26 @@ export interface ActiveSessionResult {
   /** Server-clock time at the last deadline re-render; pass to pure phase resolvers. */
   nowMs: number;
   isLoading: boolean;
+  /** Leave a finished/cancelled session now (follow mode only): moves to the next game. */
+  advance: (finishedSessionId: string) => void;
+}
+
+/**
+ * Finished sessions the player has moved past. Module-level so it survives the
+ * `/play/:id` → `/play` navigation: operations keeps reporting a finished game as
+ * `liveGame` during the server's review hold, and it must not be shown again.
+ */
+const dismissedSessionIds = new Set<string>();
+
+export function dismissFinishedSession(sessionId: string): void {
+  dismissedSessionIds.add(sessionId);
+}
+
+function pickFollowCandidate(operations: OperationsSnapshot | undefined): GameSession | null {
+  const pick = pickActiveSession(operations);
+  if (pick && !dismissedSessionIds.has(pick.id)) return pick;
+  const reg = operations?.registrationOpenGame ?? null;
+  return reg && !dismissedSessionIds.has(reg.id) ? reg : null;
 }
 
 function reviewHoldUntil(session: GameSession | null, displaySeconds: number): string | null {
@@ -46,7 +66,8 @@ export function useActiveSession(
   const { data: timeConfig } = useTimeConfig();
   const displaySeconds = timeConfig?.finishedResultDisplaySeconds ?? 60;
 
-  const candidateId = sessionIdProp ?? pickActiveSession(operations)?.id ?? null;
+  const [, setDismissVersion] = useState(0);
+  const candidateId = sessionIdProp ?? pickFollowCandidate(operations)?.id ?? null;
   const [followedId, setFollowedId] = useState<string | null>(candidateId);
 
   const sessionId = sessionOverride?.id ?? sessionIdProp ?? followedId ?? candidateId;
@@ -75,12 +96,20 @@ export function useActiveSession(
   // Follow the operations pick unless we're holding a finished round on screen.
   // (State adjusted during render: React's "store info from previous renders" pattern.)
   if (!sessionIdProp && !sessionOverride && candidateId !== followedId) {
-    const holding = holdUntil != null && nowMs < new Date(holdUntil).getTime();
-    const followedStillLive = session != null && !isTerminalStatus(session.status) && candidateId == null;
+    const dismissed = session != null && dismissedSessionIds.has(session.id);
+    const holding = !dismissed && holdUntil != null && nowMs < new Date(holdUntil).getTime();
+    const followedStillLive =
+      !dismissed && session != null && !isTerminalStatus(session.status) && candidateId == null;
     if (!holding && !followedStillLive) setFollowedId(candidateId);
   }
 
+  const advance = useCallback((finishedSessionId: string) => {
+    dismissFinishedSession(finishedSessionId);
+    setDismissVersion((v) => v + 1);
+  }, []);
+
   return {
+    advance,
     session,
     operations,
     nowMs,

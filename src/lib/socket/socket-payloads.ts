@@ -148,7 +148,12 @@ export function parseChainRound(payload: unknown): ChainRoundEvent | null {
     roundIndex: roundIndex == null ? null : toNumber(roundIndex),
     finishedRoundIndex: raw.finishedRoundIndex == null ? null : toNumber(raw.finishedRoundIndex),
     roundCount: raw.roundCount == null ? null : toNumber(raw.roundCount),
-    roundPrizeAmount: raw.roundPrizeAmount == null ? null : toNumber(raw.roundPrizeAmount),
+    // `chain:round_finished` carries the finished round's prize as `roundPrizeAmount`
+    // and the upcoming one as `nextRoundPrizeAmount`; the session shows the upcoming one.
+    roundPrizeAmount:
+      (raw.nextRoundPrizeAmount ?? raw.roundPrizeAmount) == null
+        ? null
+        : toNumber(raw.nextRoundPrizeAmount ?? raw.roundPrizeAmount),
     gameRuleId: str(raw.gameRuleId),
     pausedUntil: str(raw.pausedUntil) ?? str(raw.roundPausedUntil),
     winningNumber: raw.winningNumber == null ? null : toNumber(raw.winningNumber),

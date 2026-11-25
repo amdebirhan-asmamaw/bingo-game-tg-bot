@@ -420,7 +420,18 @@
     "addMoreCartelas": "ተጨማሪ ካርቴላዎች ጨምር",
     "joinThisRound": "ይህን ዙር ተቀላቀል",
     "allRoundsCount": "ሁሉም ዙሮች ({count})",
-    "roundNumber": "ዙር {round}"
+    "roundNumber": "ዙር {round}",
+    "view": "እይ",
+    "maxPerPlayer": "ከፍተኛ {count}/ተጫዋች",
+    "nextGameIn": "ቀጣይ ጨዋታ በ{seconds} ሰከንድ",
+    "waitingNextGame": "ቀጣዩን ጨዋታ በመጠበቅ ላይ…",
+    "signIn": "ግባ",
+    "syncRound": "ዙሩን አመሳስል",
+    "finalClaimTitle": "የመጨረሻ የቢንጎ ጊዜ ({seconds} ሰ)",
+    "finalClaimBody": "75ቱም ቁጥሮች ወጥተዋል — የተሟላ ቢንጎ አሁን ይጠይቁ።",
+    "awaitingRoundBall": "ቢንጎ የዚህ ዙር የመጀመሪያ ቁጥር ከወጣ በኋላ ይበራል።",
+    "viewWinningCard": "አሸናፊውን ካርቴላ እይ",
+    "roundRule": "ትዕዛዝ"
   },
   "bigGameFlow": {
     "title": "ትልቅ ጨዋታ",

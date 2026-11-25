@@ -11,12 +11,15 @@ export interface ClaimEligibilityInput {
   nowMs: number;
   winnerWindowEndsAt?: string | null;
   isChainPause: boolean;
+  /** Chain round 2+: false until a new ball is drawn in the current round. Defaults to true. */
+  roundArmed?: boolean;
 }
 
 export type ClaimBlocker =
   | "notLive"
   | "noBallsYet"
   | "chainPause"
+  | "awaitingRoundBall"
   | "windowClosed"
   | "cardBlocked"
   | "cardWinner"
@@ -35,6 +38,7 @@ export function getClaimBlocker(input: ClaimEligibilityInput): ClaimBlocker {
   if (input.claimPhase === "submitting" || input.claimPhase === "checking") return "claimInFlight";
   if (input.gameStatus !== "PLAYING" && input.gameStatus !== "WINNER_WINDOW") return "notLive";
   if (input.isChainPause) return "chainPause";
+  if (input.roundArmed === false) return "awaitingRoundBall";
   if (input.calledCount <= 0) return "noBallsYet";
   if (input.gameStatus === "WINNER_WINDOW" && input.winnerWindowEndsAt) {
     const endsAt = new Date(input.winnerWindowEndsAt).getTime();
