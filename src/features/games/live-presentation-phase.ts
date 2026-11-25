@@ -1,4 +1,5 @@
 import type { GameSession } from "./games.types";
+import { serverClock } from "./live-state-engine";
 
 export type LivePresentationPhase =
   | "noActiveGame"
@@ -22,7 +23,7 @@ export interface ResolvePhaseParams {
 
 export function isChainRoundPauseActive(
   game: GameSession | null | undefined,
-  nowMs = Date.now(),
+  nowMs = serverClock.getSyncedNow(),
 ): boolean {
   if (!game?.isChainGame || !game.roundPausedUntil) return false;
   const pausedUntilMs = new Date(game.roundPausedUntil).getTime();
@@ -32,7 +33,7 @@ export function isChainRoundPauseActive(
 export function resolveLivePresentationPhase({
   game,
   calledNumbersCount,
-  nowMs = Date.now(),
+  nowMs = serverClock.getSyncedNow(),
   postGameReviewActive = false,
 }: ResolvePhaseParams): LivePresentationPhase {
   if (!game) {
@@ -94,7 +95,10 @@ export function resolveLivePresentationPhase({
   return "noActiveGame";
 }
 
-export function secondsUntilIso(iso?: string | null, nowMs = Date.now()): number {
+export function secondsUntilIso(
+  iso?: string | null,
+  nowMs = serverClock.getSyncedNow(),
+): number {
   if (!iso) return 0;
   const targetMs = new Date(iso).getTime();
   if (!Number.isFinite(targetMs)) return 0;

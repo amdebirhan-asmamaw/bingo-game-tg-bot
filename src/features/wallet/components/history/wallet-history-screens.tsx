@@ -10,7 +10,7 @@ import { ErrorState } from "@/components/shared/error-state";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 import type { PaginationMeta } from "@/types/pagination.types";
 import { useMyDepositsQuery, useMyWithdrawalsQuery, useTransactionsQuery } from "../../wallet.queries";
 import { PROVIDER_LABELS, isPaymentProvider, type WalletTransaction } from "../../wallet.types";
@@ -164,7 +164,9 @@ export function DepositHistoryScreen() {
                 </span>
               </div>
               <p className="text-xs tabular-nums text-foreground">
-                {t("depositAmountRow", { amount: `${Number(d.amount).toLocaleString()} ${CURRENCY}` })}
+                {t("depositAmountRow", {
+                  amount: formatMoney(d.amount) ?? `${d.amount} ${CURRENCY}`,
+                })}
               </p>
               <p className="truncate font-mono text-[11px] text-muted-foreground">
                 {t("depositRefRow", { ref: d.transactionRef })}
@@ -188,7 +190,8 @@ export function DepositHistoryScreen() {
 
 export function WithdrawalHistoryScreen() {
   const t = useTranslations("walletFlow");
-  const query = useMyWithdrawalsQuery(1, 50);
+  const [page, setPage] = useState(1);
+  const query = useMyWithdrawalsQuery(page, 20);
   const items = query.data?.items ?? [];
 
   return (
@@ -212,6 +215,7 @@ export function WithdrawalHistoryScreen() {
       ) : (
         <WithdrawRequestsTable items={items} showProvider />
       )}
+      <Pager pagination={query.data?.pagination} onPage={setPage} />
     </HistoryShell>
   );
 }
@@ -243,7 +247,8 @@ function TransactionRow({ tx }: { tx: WalletTransaction }) {
             <p className="truncate text-[10px] text-amber-600 dark:text-amber-400">
               {t("txWithdrawRequestLockedNote")}
             </p>
-          ) : tx.description ? (
+          ) : null}
+          {tx.description ? (
             <p className="truncate text-[10px] text-muted-foreground">{tx.description}</p>
           ) : null}
         </div>
@@ -256,11 +261,15 @@ function TransactionRow({ tx }: { tx: WalletTransaction }) {
           )}
         >
           {isCredit ? "+" : "−"}
-          {Math.abs(tx.amount).toLocaleString()} {CURRENCY}
+          {formatMoney(Math.abs(tx.amount)) ?? `${Math.abs(tx.amount)} ${CURRENCY}`}
         </p>
         {tx.balanceAfter !== undefined ? (
           <p className="text-[10px] tabular-nums text-muted-foreground">
-            {t("txHistoryBalanceAfter", { amount: tx.balanceAfter.toLocaleString() })}
+            {t("txHistoryBalanceAfter", {
+              amount:
+                formatMoney(tx.balanceAfter)?.replace(` ${CURRENCY}`, "") ??
+                tx.balanceAfter.toLocaleString(),
+            })}
           </p>
         ) : null}
       </div>

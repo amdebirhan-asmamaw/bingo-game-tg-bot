@@ -6,7 +6,6 @@ export * from "./use-auth";
 export * from "./components/auth-input";
 export * from "./components/otp-code-input";
 export * from "./components/auth-modal";
-export * from "./components/phone-link-modal";
 export * from "./components/security-password-modal";
 export * from "./components/views/login-view";
 export * from "./components/views/register-view";

@@ -6,7 +6,10 @@ declare module "next-auth" {
     user?: AppUser;
     authenticated: boolean;
     welcomeBonusCartelasAwarded?: number;
-    error?: "RefreshAccessTokenError";
+    welcomeBonusDeniedReason?: string | null;
+    bonusGranted?: boolean;
+    error?: "RefreshAccessTokenError" | "UserBlockedError";
+    blockedReason?: string | null;
   }
 
   interface User extends AppUser {
@@ -14,6 +17,8 @@ declare module "next-auth" {
     refreshToken?: string;
     deviceId?: string;
     welcomeBonusCartelasAwarded?: number;
+    welcomeBonusDeniedReason?: string | null;
+    bonusGranted?: boolean;
   }
 }
 
@@ -25,6 +30,9 @@ declare module "next-auth/jwt" {
     deviceId?: string;
     user?: AppUser;
     welcomeBonusCartelasAwarded?: number;
-    error?: "RefreshAccessTokenError";
+    welcomeBonusDeniedReason?: string | null;
+    bonusGranted?: boolean;
+    error?: "RefreshAccessTokenError" | "UserBlockedError";
+    blockedReason?: string | null;
   }
 }

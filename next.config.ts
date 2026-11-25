@@ -18,8 +18,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+      {
         // Sounds and brand images change rarely; let the Telegram webview cache them.
-        source: "/:file(sounds/.*|app-logo\.png|telegram-webapp-banner\.png)",
+        source: "/:file(sounds/.*|app-logo\\.png|telegram-webapp-banner\\.png)",
         headers: [
           {
             key: "Cache-Control",

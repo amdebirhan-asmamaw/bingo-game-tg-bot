@@ -20,7 +20,12 @@ import {
 import { validateDepositAmount, type ValidationError } from "../domain/wallet-limits";
 import { previewTelebirrReceipt } from "../telebirr-receipt-preview";
 import { walletApi } from "../wallet.api";
-import { useCreateDepositMutation, useDepositConfigQuery, walletKeys } from "../wallet.queries";
+import {
+  getRecentDepositUpdate,
+  useCreateDepositMutation,
+  useDepositConfigQuery,
+  walletKeys,
+} from "../wallet.queries";
 import { walletStorage } from "../wallet-storage";
 import {
   isPendingDepositVerification,
@@ -32,19 +37,25 @@ import {
 
 export type DepositMode = "smart" | "manual";
 
+export interface DepositSummaryMeta {
+  provider?: PaymentProvider;
+  amount?: string;
+  transactionRef?: string;
+}
+
 export type DepositCard =
   | { kind: "none" }
-  | { kind: "verifying" }
+  | ({ kind: "verifying" } & DepositSummaryMeta)
   | { kind: "verificationPending"; attempt: PendingDepositVerificationResponse; retryAt: number }
-  | { kind: "submitted"; depositId: string; transactionRef: string }
-  | { kind: "approved" }
-  | { kind: "underReview"; message: string }
-  | {
+  | ({ kind: "submitted"; depositId: string; transactionRef: string } & DepositSummaryMeta)
+  | ({ kind: "approved" } & DepositSummaryMeta)
+  | ({ kind: "underReview"; message: string } & DepositSummaryMeta)
+  | ({
       kind: "rejected";
       message: string;
       hint?: ValidationError;
       retryLabel: "fix" | "tryAgain" | null;
-    };
+    } & DepositSummaryMeta);
 
 interface FieldErrors {
   amount?: ValidationError | null;
@@ -252,16 +263,19 @@ export function useDepositFlow(userId: string | null) {
     };
   }, [userId, state.provider, canonicalReference]);
 
-  const markApproved = useCallback(() => {
-    if (userId) walletStorage.clearPendingAttempt(userId);
-    dispatch({ type: "setCard", card: { kind: "approved" } });
-    dispatch({ type: "resetAfterSuccess" });
-    haptics.notification("success");
-    void queryClient.invalidateQueries({ queryKey: walletKeys.all });
-  }, [queryClient, userId]);
+  const markApproved = useCallback(
+    (meta?: DepositSummaryMeta) => {
+      if (userId) walletStorage.clearPendingAttempt(userId);
+      dispatch({ type: "setCard", card: { kind: "approved", ...meta } });
+      dispatch({ type: "resetAfterSuccess" });
+      haptics.notification("success");
+      void queryClient.invalidateQueries({ queryKey: walletKeys.all });
+    },
+    [queryClient, userId],
+  );
 
   const showPendingAttempt = useCallback(
-    (attempt: PendingDepositVerificationResponse) => {
+    (attempt: PendingDepositVerificationResponse, selectProviderIfEmpty = false) => {
       if (userId) {
         walletStorage.setPendingAttempt(userId, {
           attemptId: attempt.attemptId,
@@ -269,6 +283,9 @@ export function useDepositFlow(userId: string | null) {
           amount: attempt.amount,
           transactionRef: attempt.transactionRef,
         });
+      }
+      if (selectProviderIfEmpty) {
+        dispatch({ type: "selectProvider", provider: attempt.provider });
       }
       dispatch({
         type: "setCard",
@@ -278,11 +295,38 @@ export function useDepositFlow(userId: string | null) {
     [userId],
   );
 
-  /** Restores a saved verification attempt (also backs the "Check Again" button). */
+  /** Restores a saved verification attempt on mount (GET /verification-attempts/active). */
   const restorePendingAttempt = useCallback(async () => {
     if (!userId) return;
     const stored = walletStorage.getPendingAttempt(userId);
     if (!stored) return;
+
+    // If a realtime update arrived while navigated away, apply it immediately.
+    const cachedUpdate = getRecentDepositUpdate(stored.transactionRef);
+    if (cachedUpdate?.status === "APPROVED") {
+      markApproved({
+        provider: stored.provider,
+        amount: stored.amount,
+        transactionRef: stored.transactionRef,
+      });
+      return;
+    }
+    if (cachedUpdate?.status === "REJECTED") {
+      walletStorage.clearPendingAttempt(userId);
+      dispatch({
+        type: "setCard",
+        card: {
+          kind: "rejected",
+          message: cachedUpdate.rejectionReason || "",
+          retryLabel: "fix",
+          provider: stored.provider,
+          amount: stored.amount,
+          transactionRef: stored.transactionRef,
+        },
+      });
+      return;
+    }
+
     try {
       const active = await walletApi.getActiveVerificationAttempt(
         stored.provider,
@@ -292,12 +336,11 @@ export function useDepositFlow(userId: string | null) {
         walletStorage.clearPendingAttempt(userId);
         if (cardRef.current.kind === "verificationPending") {
           dispatch({ type: "setCard", card: { kind: "none" } });
-          // The attempt resolved while we were away: refresh history + balance.
           void queryClient.invalidateQueries({ queryKey: walletKeys.all });
         }
         return;
       }
-      showPendingAttempt(active);
+      showPendingAttempt(active, true);
     } catch {
       // Keep showing the saved attempt; Check Again stays available.
       dispatch({
@@ -318,55 +361,15 @@ export function useDepositFlow(userId: string | null) {
         },
       });
     }
-  }, [userId, queryClient, showPendingAttempt]);
-
-  useEffect(() => {
-    void restorePendingAttempt();
-  }, [restorePendingAttempt]);
-
-  // Realtime: resolve the tracked deposit / verification when the backend decides.
-  useEffect(() => {
-    if (!userId) return;
-    return socketService.on(SOCKET_EVENTS.DEPOSIT_UPDATED, (raw: unknown) => {
-      const payload = (Array.isArray(raw) ? raw[0] : raw) as DepositUpdatedPayload | null;
-      if (!payload?.status) return;
-      const card = cardRef.current;
-      const matches =
-        (card.kind === "submitted" &&
-          (payload.id === card.depositId || payload.transactionRef === card.transactionRef)) ||
-        (card.kind === "verificationPending" &&
-          payload.transactionRef === card.attempt.transactionRef);
-      if (!matches) return;
-      if (payload.status === "APPROVED") {
-        markApproved();
-      } else if (payload.status === "REJECTED") {
-        walletStorage.clearPendingAttempt(userId);
-        haptics.notification("error");
-        dispatch({
-          type: "setCard",
-          card: { kind: "rejected", message: payload.rejectionReason || "", retryLabel: "fix" },
-        });
-      }
-    });
-  }, [userId, markApproved]);
-
-  // Approved card dismisses itself.
-  useEffect(() => {
-    if (state.card.kind !== "approved") return;
-    const timer = setTimeout(
-      () => dispatch({ type: "setCard", card: { kind: "none" } }),
-      APPROVED_AUTO_DISMISS_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [state.card.kind]);
+  }, [userId, queryClient, showPendingAttempt, markApproved]);
 
   const handleSubmitError = useCallback(
-    (err: unknown) => {
+    (err: unknown, meta?: DepositSummaryMeta) => {
       haptics.notification("error");
       const code = getApiErrorCode(err);
       const message = err instanceof Error ? err.message : "";
       if (code === "UNDER_REVIEW") {
-        dispatch({ type: "setCard", card: { kind: "underReview", message } });
+        dispatch({ type: "setCard", card: { kind: "underReview", message, ...meta } });
         return;
       }
       if (code === "ALREADY_USED") {
@@ -377,19 +380,24 @@ export function useDepositFlow(userId: string | null) {
             message,
             hint: { key: "depositAlreadyCreditedHint" },
             retryLabel: null,
+            ...meta,
           },
         });
         return;
       }
       if (code === "VERIFICATION_UNAVAILABLE") {
         void configQuery.refetch();
+        const isTelebirr = (meta?.provider ?? state.provider) === "TELEBIRR";
         dispatch({
           type: "setCard",
           card: {
             kind: "rejected",
-            message: "",
-            hint: { key: "depositTelebirrBusy" },
+            message: isTelebirr ? "" : message,
+            hint: {
+              key: isTelebirr ? "depositTelebirrBusy" : "depositVerificationTemporaryUnavailable",
+            },
             retryLabel: "tryAgain",
+            ...meta,
           },
         });
         return;
@@ -401,11 +409,160 @@ export function useDepositFlow(userId: string | null) {
           message,
           hint: message ? undefined : { key: "depositNetworkError" },
           retryLabel: "fix",
+          ...meta,
         },
       });
     },
-    [configQuery],
+    [configQuery, state.provider],
   );
+
+  /** Actively triggers backend re-verification (POST /deposits/verification-attempts/:id/check). */
+  const checkPendingAttempt = useCallback(async () => {
+    const card = cardRef.current;
+    if (card.kind !== "verificationPending" || submittingRef.current) return;
+    const { attempt } = card;
+    const meta: DepositSummaryMeta = {
+      provider: attempt.provider,
+      amount: attempt.amount,
+      transactionRef: attempt.transactionRef,
+    };
+    submittingRef.current = true;
+    dispatch({ type: "setCard", card: { kind: "verifying", ...meta } });
+    try {
+      const result = await walletApi.checkVerificationAttempt(attempt.attemptId);
+      if (isPendingDepositVerification(result)) {
+        haptics.impact("light");
+        showPendingAttempt(result);
+        return;
+      }
+      if (result.status === "APPROVED") {
+        markApproved(meta);
+        return;
+      }
+      if (result.status === "REJECTED") {
+        if (userId) walletStorage.clearPendingAttempt(userId);
+        haptics.notification("error");
+        dispatch({
+          type: "setCard",
+          card: {
+            kind: "rejected",
+            message: result.rejectionReason || "",
+            retryLabel: "fix",
+            ...meta,
+          },
+        });
+        return;
+      }
+      if (userId) walletStorage.clearPendingAttempt(userId);
+      haptics.notification("success");
+      dispatch({
+        type: "setCard",
+        card: {
+          kind: "submitted",
+          depositId: result.id,
+          transactionRef: result.transactionRef,
+          provider: attempt.provider,
+          amount: attempt.amount,
+        },
+      });
+    } catch (err) {
+      const code = getApiErrorCode(err);
+      if (code === "NOT_FOUND" || code === "ATTEMPT_EXPIRED" || code === "ATTEMPT_NOT_FOUND") {
+        if (userId) walletStorage.clearPendingAttempt(userId);
+        dispatch({ type: "setCard", card: { kind: "none" } });
+        void queryClient.invalidateQueries({ queryKey: walletKeys.all });
+        return;
+      }
+      handleSubmitError(err, meta);
+    } finally {
+      submittingRef.current = false;
+    }
+  }, [userId, queryClient, showPendingAttempt, markApproved, handleSubmitError]);
+
+  const cancelPendingAttempt = useCallback(async () => {
+    const card = cardRef.current;
+    if (card.kind !== "verificationPending" || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await walletApi.cancelVerificationAttempt(card.attempt.attemptId);
+    } catch {
+      // Clear local state even if backend attempt already expired/cancelled.
+    } finally {
+      if (userId) walletStorage.clearPendingAttempt(userId);
+      dispatch({ type: "setCard", card: { kind: "none" } });
+      haptics.selection();
+      submittingRef.current = false;
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    void restorePendingAttempt();
+  }, [restorePendingAttempt]);
+
+  // Realtime: resolve the tracked deposit / verification when the backend decides.
+  useEffect(() => {
+    if (!userId) return;
+    const unsubDeposit = socketService.on(SOCKET_EVENTS.DEPOSIT_UPDATED, (raw: unknown) => {
+      const payload = (Array.isArray(raw) ? raw[0] : raw) as DepositUpdatedPayload | null;
+      if (!payload?.status) return;
+      const card = cardRef.current;
+      const matches =
+        (card.kind === "submitted" &&
+          (payload.id === card.depositId || payload.transactionRef === card.transactionRef)) ||
+        (card.kind === "verificationPending" &&
+          payload.transactionRef === card.attempt.transactionRef);
+      if (!matches) return;
+      const meta: DepositSummaryMeta =
+        card.kind === "verificationPending"
+          ? {
+              provider: card.attempt.provider,
+              amount: card.attempt.amount,
+              transactionRef: card.attempt.transactionRef,
+            }
+          : {
+              provider: card.provider,
+              amount: card.amount,
+              transactionRef: card.transactionRef,
+            };
+      if (payload.status === "APPROVED") {
+        markApproved(meta);
+      } else if (payload.status === "REJECTED") {
+        walletStorage.clearPendingAttempt(userId);
+        haptics.notification("error");
+        dispatch({
+          type: "setCard",
+          card: {
+            kind: "rejected",
+            message: payload.rejectionReason || "",
+            retryLabel: "fix",
+            ...meta,
+          },
+        });
+      }
+    });
+
+    // Fallback: if wallet:updated fires while tracking a pending verification, re-check active status.
+    const unsubWallet = socketService.on(SOCKET_EVENTS.WALLET_UPDATED, () => {
+      if (cardRef.current.kind === "verificationPending") {
+        void restorePendingAttempt();
+      }
+    });
+
+    return () => {
+      unsubDeposit();
+      unsubWallet();
+    };
+  }, [userId, markApproved, restorePendingAttempt]);
+
+  // Approved card dismisses itself.
+  useEffect(() => {
+    if (state.card.kind !== "approved") return;
+    const timer = setTimeout(
+      () => dispatch({ type: "setCard", card: { kind: "none" } }),
+      APPROVED_AUTO_DISMISS_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [state.card.kind]);
 
   const submit = useCallback(async () => {
     const provider = state.provider;
@@ -419,17 +576,24 @@ export function useDepositFlow(userId: string | null) {
       return;
     }
 
+    const amount = effectiveAmount.trim();
+    const trimmedRef = effectiveReference.trim();
+    const summaryMeta: DepositSummaryMeta = {
+      provider,
+      amount,
+      transactionRef: trimmedRef,
+    };
+
     submittingRef.current = true;
-    dispatch({ type: "setCard", card: { kind: "verifying" } });
+    dispatch({ type: "setCard", card: { kind: "verifying", ...summaryMeta } });
     haptics.impact("medium");
 
     try {
-      const amount = effectiveAmount.trim();
-      const trimmedRef = effectiveReference.trim();
       const payload: CreateDepositDto = { provider, amount, transactionRef: trimmedRef };
 
       if (provider === "TELEBIRR") {
         payload.transactionRef = normalizeDepositReceiptCode(trimmedRef);
+        summaryMeta.transactionRef = payload.transactionRef;
         const mode = providerConfig.approvalMode;
         if ((mode === "local" || mode === "local_with_fallback") && telebirrConfig) {
           const preview = await previewTelebirrReceipt(payload.transactionRef, amount, telebirrConfig);
@@ -468,8 +632,10 @@ export function useDepositFlow(userId: string | null) {
           ? trimmedRef
           : (normalizeCbeManualReceiptReference(trimmedRef, providerConfig.receiptBaseUrl ?? undefined) ??
             trimmedRef);
+        summaryMeta.transactionRef = payload.transactionRef;
       } else {
         payload.transactionRef = trimmedRef.toUpperCase();
+        summaryMeta.transactionRef = payload.transactionRef;
       }
 
       const result = await createDeposit.mutateAsync(payload);
@@ -480,24 +646,35 @@ export function useDepositFlow(userId: string | null) {
         return;
       }
       if (result.status === "APPROVED") {
-        markApproved();
+        markApproved(summaryMeta);
         return;
       }
       if (result.status === "REJECTED") {
         dispatch({
           type: "setCard",
-          card: { kind: "rejected", message: result.rejectionReason || "", retryLabel: "fix" },
+          card: {
+            kind: "rejected",
+            message: result.rejectionReason || "",
+            retryLabel: "fix",
+            ...summaryMeta,
+          },
         });
         return;
       }
       haptics.notification("success");
       dispatch({
         type: "setCard",
-        card: { kind: "submitted", depositId: result.id, transactionRef: result.transactionRef },
+        card: {
+          kind: "submitted",
+          depositId: result.id,
+          transactionRef: result.transactionRef,
+          provider,
+          amount,
+        },
       });
       dispatch({ type: "resetAfterSuccess" });
     } catch (err) {
-      handleSubmitError(err);
+      handleSubmitError(err, summaryMeta);
     } finally {
       submittingRef.current = false;
     }
@@ -515,12 +692,12 @@ export function useDepositFlow(userId: string | null) {
     handleSubmitError,
   ]);
 
+  // Keep submit enabled whenever a provider is chosen (and not busy/duplicate)
+  // so clicking Submit always surfaces inline amount/reference validation errors.
   const canSubmit =
     Boolean(state.provider) &&
     state.card.kind !== "verifying" &&
     state.card.kind !== "underReview" &&
-    effectiveReference.trim().length > 0 &&
-    validateDepositAmount(effectiveAmount) === null &&
     state.duplicate === null;
 
   return {
@@ -541,7 +718,8 @@ export function useDepositFlow(userId: string | null) {
     setAmount: (value: string) => dispatch({ type: "setAmount", value }),
     setReference: (value: string) => dispatch({ type: "setReference", value }),
     dismissCard: () => dispatch({ type: "setCard", card: { kind: "none" } }),
-    checkAgain: restorePendingAttempt,
+    checkAgain: checkPendingAttempt,
+    cancelAttempt: cancelPendingAttempt,
     submit,
   };
 }

@@ -4,7 +4,13 @@ import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { OtpCodeInput } from "../otp-code-input";
 import { useRequestRegisterOtpMutation, useRegisterMutation } from "../../auth.queries";
-import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
+import { getReadableApiError } from "@/lib/http/api-client";
+import {
+  INVALID_PHONE_MESSAGE,
+  isValidEthiopianPhone,
+  toLocalEthiopianPhone,
+} from "@/lib/utils/phone.util";
+import { AVATAR_PRESETS, saveAvatarId } from "@/features/profile/avatar-presets";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { User as UserIcon, Phone, Lock, ArrowRight, ArrowLeft } from "lucide-react";
@@ -23,6 +29,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [selectedAvatarId, setSelectedAvatarId] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
 
   // Validation errors
@@ -44,6 +51,9 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
     } else if (fullName.trim().length < 3) {
       setNameError("Name must be at least 3 characters");
       isValid = false;
+    } else if (fullName.trim().length > 120) {
+      setNameError("Name cannot exceed 120 characters");
+      isValid = false;
     } else if (/\d/.test(fullName)) {
       setNameError("Name cannot contain numbers");
       isValid = false;
@@ -55,7 +65,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
       setPhoneError("Phone number is required");
       isValid = false;
     } else if (!isValidEthiopianPhone(phoneNumber)) {
-      setPhoneError("Enter a valid Ethiopian phone (e.g. 09XXXXXXXX or 07XXXXXXXX)");
+      setPhoneError(INVALID_PHONE_MESSAGE);
       isValid = false;
     } else {
       setPhoneError(null);
@@ -64,8 +74,11 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
     if (!password) {
       setPasswordError("Password is required");
       isValid = false;
-    } else if (password.length < 8) {
-      setPasswordError("Password must be at least 8 characters");
+    } else if (password.length < 6) {
+      setPasswordError("Password must be at least 6 characters");
+      isValid = false;
+    } else if (password.length > 72) {
+      setPasswordError("Password cannot exceed 72 characters");
       isValid = false;
     } else {
       setPasswordError(null);
@@ -96,23 +109,16 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
       setStep("otp");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send SMS verification code";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to send SMS verification code"));
     }
   };
 
   const handleResendOtp = async () => {
     try {
-      await requestOtpMutation.mutateAsync(phoneNumber);
-      const resendMsg = "New code sent via SMS!";
-      toast.success(resendMsg);
+      const res = await requestOtpMutation.mutateAsync(phoneNumber);
+      toast.success(res.message || "New code sent via SMS!");
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to resend code";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to resend code"));
     }
   };
 
@@ -134,19 +140,30 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
         otp,
       });
 
+      if (res.user?.id && selectedAvatarId) {
+        saveAvatarId(res.user.id, selectedAvatarId);
+      }
+
       haptics.notification("success");
-      const bonusText = res.welcomeBonusCartelasAwarded
-        ? ` 🎉 Awarded ${res.welcomeBonusCartelasAwarded} Free Cartelas!`
-        : "";
-      const successMsg = `Account registered!${bonusText}`;
-      toast.success(successMsg);
+      if (res.welcomeBonusCartelasAwarded && res.welcomeBonusCartelasAwarded > 0) {
+        toast.success(
+          `Account registered! 🎉 Awarded ${res.welcomeBonusCartelasAwarded} Free Cartelas!`,
+        );
+      } else {
+        const okMsg = "Account registered successfully!";
+        toast.success(okMsg);
+        if (res.welcomeBonusDeniedReason === "DEVICE_ALREADY_CLAIMED") {
+          const deniedMsg = "Welcome bonus was already claimed on this device.";
+          toast.info(deniedMsg);
+        }
+      }
       onSuccess();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Registration failed. Invalid code or phone already registered.";
+      const msg = getReadableApiError(
+        err,
+        "Registration failed. Invalid code or phone already registered.",
+      );
       setOtpError(msg);
       toast.error(msg);
     }
@@ -163,7 +180,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
               Create an Account
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Register to save your cartelas, play live rounds & win cash
+              Register to save your cartelas, play live rounds &amp; win cash
             </p>
           </div>
 
@@ -171,6 +188,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
             <AuthInput
               label="Full Name"
               type="text"
+              maxLength={120}
               placeholder="e.g. Abebe Balcha"
               value={fullName}
               onChange={(e) => {
@@ -185,9 +203,9 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
             />
 
             <AuthInput
-              label="Ethiopian Phone Number"
+              label="Ethio Telecom Phone Number"
               type="tel"
-              placeholder="09XXXXXXXX or 07XXXXXXXX"
+              placeholder="09XXXXXXXX"
               value={phoneNumber}
               onChange={(e) => {
                 setPhoneNumber(e.target.value);
@@ -202,6 +220,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
             <AuthInput
               label="Create Password"
               isPassword
+              maxLength={72}
               placeholder="At least 6 characters"
               value={password}
               onChange={(e) => {
@@ -217,6 +236,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
             <AuthInput
               label="Confirm Password"
               isPassword
+              maxLength={72}
               placeholder="Re-enter password"
               value={confirmPassword}
               onChange={(e) => {
@@ -228,6 +248,45 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
               disabled={isSubmitting}
               autoComplete="new-password"
             />
+
+            {/* Optional quick avatar preset picker */}
+            <div className="space-y-1.5 pt-0.5">
+              <p className="text-[11px] font-bold text-muted-foreground">Avatar (optional)</p>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.selection();
+                    setSelectedAvatarId(null);
+                  }}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[10px] font-black transition ${
+                    selectedAvatarId === null
+                      ? "border-purple-600 bg-purple-600/15 text-foreground ring-1 ring-purple-600/40"
+                      : "border-border bg-surface-raised text-muted-foreground"
+                  }`}
+                >
+                  Aa
+                </button>
+                {AVATAR_PRESETS.slice(0, 6).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      haptics.selection();
+                      setSelectedAvatarId(preset.id);
+                    }}
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-base transition ${
+                      selectedAvatarId === preset.id
+                        ? "border-amber-500 bg-amber-500/20 ring-1 ring-amber-500/40"
+                        : "border-border bg-surface-raised"
+                    }`}
+                    title={preset.label}
+                  >
+                    {preset.emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <button
               type="submit"
@@ -257,7 +316,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
               Verify Phone Number
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Enter the 4-digit code sent to{" "}
+              Enter the 4-digit SMS code sent to{" "}
               <strong className="text-foreground">{toLocalEthiopianPhone(phoneNumber)}</strong>
             </p>
           </div>
@@ -266,6 +325,7 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
             <OtpCodeInput
               value={otp}
               length={4}
+              resendCooldownSeconds={30}
               onChange={(val) => {
                 setOtp(val);
                 if (otpError) setOtpError(null);

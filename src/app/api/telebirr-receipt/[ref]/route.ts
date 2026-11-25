@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveServerAccessToken } from "@/lib/auth/bff-session";
+import {
+  applySessionCookieUpdates,
+  resolveServerAccessToken,
+} from "@/lib/auth/bff-session";
 import { extractTelebirrReceipt } from "@/features/wallet/domain/telebirr-receipt";
 import { parseReceiptHtml } from "@/lib/telebirr/receipt-html";
 
@@ -11,9 +14,10 @@ import { parseReceiptHtml } from "@/lib/telebirr/receipt-html";
  */
 export const runtime = "nodejs";
 
-const RECEIPT_BASE_URL = (
+const DEFAULT_RECEIPT_BASE_URL = (
   process.env.TELEBIRR_RECEIPT_BASE_URL || "https://transactioninfo.ethiotelecom.et/receipt"
 ).replace(/\/+$/, "");
+const ALLOWED_RECEIPT_ORIGIN = new URL(DEFAULT_RECEIPT_BASE_URL).origin;
 const REF_PATTERN = /^[A-Z0-9]{6,20}$/;
 const FETCH_TIMEOUT_MS = 8_000;
 const CACHE_TTL_MS = 5 * 60_000;
@@ -33,11 +37,24 @@ function remember(ref: string, result: LookupResult) {
   cache.set(ref, { at: Date.now(), result });
 }
 
-async function lookup(ref: string): Promise<LookupResult> {
+function resolveSafeReceiptBaseUrl(requestedBaseUrl: string | null): string {
+  if (!requestedBaseUrl) return DEFAULT_RECEIPT_BASE_URL;
+  try {
+    const parsed = new URL(requestedBaseUrl.trim());
+    if (parsed.origin === ALLOWED_RECEIPT_ORIGIN) {
+      return parsed.toString().replace(/\/+$/, "");
+    }
+  } catch {
+    // Ignore invalid URL and fall back to default
+  }
+  return DEFAULT_RECEIPT_BASE_URL;
+}
+
+async function lookup(ref: string, baseUrl: string): Promise<LookupResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(`${RECEIPT_BASE_URL}/${ref}`, {
+    const response = await fetch(`${baseUrl}/${ref}`, {
       signal: controller.signal,
       cache: "no-store",
       headers: { Accept: "text/html" },
@@ -58,29 +75,56 @@ async function lookup(ref: string): Promise<LookupResult> {
 }
 
 export async function GET(req: NextRequest, context: { params: Promise<{ ref: string }> }) {
-  const { accessToken } = await resolveServerAccessToken(req, { allowTelegramFallback: false });
+  const { accessToken, updatedJwt, clearCookie, blockedReason } =
+    await resolveServerAccessToken(req, { allowTelegramFallback: true });
+
+  if (blockedReason) {
+    const blockedRes = NextResponse.json(
+      {
+        success: false,
+        error: {
+          statusCode: 403,
+          code: "USER_BLOCKED",
+          message: blockedReason,
+          reason: blockedReason,
+        },
+      },
+      { status: 403 },
+    );
+    await applySessionCookieUpdates(blockedRes, null, true);
+    return blockedRes;
+  }
+
   if (!accessToken) {
-    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+    const unauthRes = NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+    await applySessionCookieUpdates(unauthRes, null, clearCookie);
+    return unauthRes;
   }
 
   const { ref: rawRef } = await context.params;
   const ref = decodeURIComponent(rawRef ?? "").trim().toUpperCase();
   if (!REF_PATTERN.test(ref)) {
-    return NextResponse.json({ message: "Invalid receipt code" }, { status: 400 });
+    const badRes = NextResponse.json({ message: "Invalid receipt code" }, { status: 400 });
+    await applySessionCookieUpdates(badRes, updatedJwt, clearCookie);
+    return badRes;
   }
 
-  const cached = cache.get(ref);
+  const baseUrl = resolveSafeReceiptBaseUrl(req.nextUrl.searchParams.get("baseUrl"));
+  const cacheKey = `${baseUrl}|${ref}`;
+  const cached = cache.get(cacheKey);
   let result: LookupResult;
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
     result = cached.result;
   } else {
-    result = await lookup(ref);
+    result = await lookup(ref, baseUrl);
     // Only cache definitive answers; transient upstream failures should be retried.
-    if (result.ok || result.reason === "not_found") remember(ref, result);
+    if (result.ok || result.reason === "not_found") remember(cacheKey, result);
   }
 
-  return NextResponse.json(result, {
+  const res = NextResponse.json(result, {
     status: 200,
     headers: { "Cache-Control": "private, no-store" },
   });
+  await applySessionCookieUpdates(res, updatedJwt, clearCookie);
+  return res;
 }

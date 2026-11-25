@@ -1,12 +1,13 @@
 "use client";
 
-import { memo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Copy, PlayCircle } from "lucide-react";
+import { memo, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, PlayCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { openExternalLink } from "@/lib/telegram/telegram-sdk";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 import { DEPOSIT_MAX, DEPOSIT_MIN, formatLimit, type ValidationError } from "../../domain/wallet-limits";
 import type { SmartDepositParseResult } from "../../domain/smart-deposit-parsers";
 import type { PaymentProvider } from "../../wallet.types";
@@ -210,7 +211,7 @@ export function DepositSmartSection({
               <>
                 <dt className="text-muted-foreground">{t("depositAmount")}</dt>
                 <dd className="font-black tabular-nums text-foreground">
-                  {Number(parsed.amount).toLocaleString()} {CURRENCY}
+                  {formatMoney(parsed.amount) ?? `${parsed.amount} ${CURRENCY}`}
                 </dd>
               </>
             ) : null}
@@ -300,6 +301,29 @@ export function DepositManualSection({
   );
 }
 
+function extractYoutubeVideoId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "youtu.be") {
+      const id = parsed.pathname.slice(1).split("/")[0];
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (host === "youtube.com" || host === "m.youtube.com") {
+      if (parsed.pathname === "/watch") {
+        const id = parsed.searchParams.get("v") || "";
+        return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+      }
+      const match = parsed.pathname.match(/^\/(?:shorts|embed)\/([A-Za-z0-9_-]{11})/);
+      if (match) return match[1];
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function DepositGuide({
   provider,
   guideVideoUrl,
@@ -309,30 +333,94 @@ export function DepositGuide({
 }) {
   const t = useTranslations("walletFlow");
   const prefix = GUIDE_STEP_PREFIX[provider];
+  const youtubeId = useMemo(() => extractYoutubeVideoId(guideVideoUrl), [guideVideoUrl]);
+  const [activeTab, setActiveTab] = useState<"steps" | "video">("steps");
+  const showVideoTab = Boolean(guideVideoUrl);
+
   return (
     <div className={cn(walletCardClass, "space-y-3")}>
-      <SectionTitle>{t("depositStepInstructions")}</SectionTitle>
-      <ol className="space-y-2">
-        {[1, 2, 3].map((step) => (
-          <li key={step} className="flex items-start gap-2.5 text-xs text-foreground">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-[10px] font-black text-amber-700 dark:text-amber-300">
-              {step}
-            </span>
-            <span className="leading-relaxed">{t(`${prefix}${step}`)}</span>
-          </li>
-        ))}
-      </ol>
-      {guideVideoUrl ? (
-        <a
-          href={guideVideoUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-raised py-2.5 text-[11px] font-black text-foreground"
-        >
-          <PlayCircle className="h-4 w-4 text-rose-500" aria-hidden="true" />
-          {t("depositGuideOpenOnYoutube")}
-        </a>
-      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        <SectionTitle>{t("depositStepInstructions")}</SectionTitle>
+        {showVideoTab ? (
+          <div
+            role="tablist"
+            className="flex gap-1 rounded-xl border border-border bg-surface-raised p-0.5"
+          >
+            {(["steps", "video"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab}
+                onClick={() => {
+                  haptics.selection();
+                  setActiveTab(tab);
+                }}
+                className={cn(
+                  "rounded-lg px-2.5 py-1 text-[10px] font-black transition",
+                  activeTab === tab ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
+                )}
+              >
+                {tab === "steps" ? t("depositGuideStepsTab") : t("depositGuideVideoTab")}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {activeTab === "video" && guideVideoUrl ? (
+        <div className="space-y-2.5">
+          {youtubeId ? (
+            <div className="overflow-hidden rounded-2xl border border-border bg-black aspect-video">
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
+                title={t("depositGuideVideoTab")}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full"
+              />
+            </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              openExternalLink(guideVideoUrl);
+            }}
+            className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-raised py-2.5 text-[11px] font-black text-foreground transition hover:border-amber-500/40"
+          >
+            <PlayCircle className="h-4 w-4 text-rose-500" aria-hidden="true" />
+            <span>{t("depositGuideOpenOnYoutube")}</span>
+            <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        <>
+          <ol className="space-y-2">
+            {[1, 2, 3].map((step) => (
+              <li key={step} className="flex items-start gap-2.5 text-xs text-foreground">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-[10px] font-black text-amber-700 dark:text-amber-300">
+                  {step}
+                </span>
+                <span className="leading-relaxed">{t(`${prefix}${step}`)}</span>
+              </li>
+            ))}
+          </ol>
+          {guideVideoUrl ? (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setActiveTab("video");
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-raised py-2.5 text-[11px] font-black text-foreground transition hover:border-amber-500/40"
+            >
+              <PlayCircle className="h-4 w-4 text-rose-500" aria-hidden="true" />
+              {t("depositGuideWatchVideo")}
+            </button>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

@@ -4,9 +4,61 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { socketService } from "@/lib/socket/socket-service";
-import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
+import { SOCKET_EVENTS, type RegistrationCashbackPayload } from "@/lib/socket/socket-events";
 import { normalizeWallet, walletApi } from "./wallet.api";
 import type { CreateDepositDto, CreateWithdrawalDto, WalletInfo } from "./wallet.types";
+
+export interface DepositRealtimeUpdate {
+  id?: string;
+  status?: string;
+  transactionRef?: string;
+  rejectionReason?: string | null;
+  receivedAt: number;
+}
+
+export interface WithdrawalRealtimeUpdate {
+  id?: string;
+  status?: string;
+  adminNote?: string | null;
+  receivedAt: number;
+}
+
+type CashbackListener = (payload: RegistrationCashbackPayload) => void;
+const cashbackListeners = new Set<CashbackListener>();
+
+export function subscribeRegistrationCashback(listener: CashbackListener): () => void {
+  cashbackListeners.add(listener);
+  return () => {
+    cashbackListeners.delete(listener);
+  };
+}
+
+function emitRegistrationCashback(payload: RegistrationCashbackPayload): void {
+  for (const listener of cashbackListeners) {
+    listener(payload);
+  }
+}
+
+const recentDepositUpdates = new Map<string, DepositRealtimeUpdate>();
+const recentWithdrawalUpdates = new Map<string, WithdrawalRealtimeUpdate>();
+const ENTITY_CACHE_MAX = 30;
+
+function rememberEntity<T>(map: Map<string, T>, key: string | undefined, value: T): void {
+  if (!key) return;
+  map.set(key, value);
+  if (map.size > ENTITY_CACHE_MAX) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+}
+
+export function getRecentDepositUpdate(idOrRef: string): DepositRealtimeUpdate | null {
+  return recentDepositUpdates.get(idOrRef) ?? null;
+}
+
+export function getRecentWithdrawalUpdate(id: string): WithdrawalRealtimeUpdate | null {
+  return recentWithdrawalUpdates.get(id) ?? null;
+}
 
 export const walletKeys = {
   all: ["wallet"] as const,
@@ -55,20 +107,67 @@ export function WalletRealtimeSync(): null {
       }
       invalidateWalletBalance(queryClient);
     };
-    const onDepositUpdated = () => {
+    const onDepositUpdated = (raw: unknown) => {
+      const payload = (Array.isArray(raw) ? raw[0] : raw) as Record<string, unknown> | null;
+      if (payload && typeof payload === "object" && typeof payload.status === "string") {
+        const entry: DepositRealtimeUpdate = {
+          id: typeof payload.id === "string" ? payload.id : undefined,
+          status: payload.status,
+          transactionRef:
+            typeof payload.transactionRef === "string" ? payload.transactionRef : undefined,
+          rejectionReason:
+            typeof payload.rejectionReason === "string" ? payload.rejectionReason : null,
+          receivedAt: Date.now(),
+        };
+        rememberEntity(recentDepositUpdates, entry.id, entry);
+        rememberEntity(recentDepositUpdates, entry.transactionRef, entry);
+      }
       invalidateWalletBalance(queryClient);
       void queryClient.invalidateQueries({ queryKey: walletKeys.depositsAll() });
     };
-    const onWithdrawalUpdated = () => {
+    const onWithdrawalUpdated = (raw: unknown) => {
+      const payload = (Array.isArray(raw) ? raw[0] : raw) as Record<string, unknown> | null;
+      if (payload && typeof payload === "object" && typeof payload.status === "string") {
+        const entry: WithdrawalRealtimeUpdate = {
+          id: typeof payload.id === "string" ? payload.id : undefined,
+          status: payload.status,
+          adminNote: typeof payload.adminNote === "string" ? payload.adminNote : null,
+          receivedAt: Date.now(),
+        };
+        rememberEntity(recentWithdrawalUpdates, entry.id, entry);
+      }
       invalidateWalletBalance(queryClient);
       void queryClient.invalidateQueries({ queryKey: walletKeys.withdrawalsAll() });
+    };
+    const onRegistrationCashback = (raw: unknown) => {
+      const payload = (Array.isArray(raw) ? raw[0] : raw) as Record<string, unknown> | null;
+      if (payload && typeof payload === "object") {
+        const rewardEtb = String(payload.rewardEtb ?? payload.amount ?? "").trim();
+        if (rewardEtb) {
+          emitRegistrationCashback({
+            gameSessionId:
+              typeof payload.gameSessionId === "string" ? payload.gameSessionId : undefined,
+            cartelaCount:
+              typeof payload.cartelaCount === "number" ? payload.cartelaCount : undefined,
+            tierMinCartelas:
+              typeof payload.tierMinCartelas === "number" ? payload.tierMinCartelas : undefined,
+            amount: rewardEtb,
+            rewardEtb,
+            balance:
+              typeof payload.balance === "string" || typeof payload.balance === "number"
+                ? payload.balance
+                : undefined,
+            transactionId:
+              typeof payload.transactionId === "string" ? payload.transactionId : undefined,
+          });
+        }
+      }
+      invalidateWalletBalance(queryClient);
     };
 
     const unsubs = [
       socketService.on(SOCKET_EVENTS.WALLET_UPDATED, onWalletUpdated),
-      socketService.on(SOCKET_EVENTS.WALLET_REGISTRATION_CASHBACK, () =>
-        invalidateWalletBalance(queryClient),
-      ),
+      socketService.on(SOCKET_EVENTS.WALLET_REGISTRATION_CASHBACK, onRegistrationCashback),
       socketService.on(SOCKET_EVENTS.DEPOSIT_UPDATED, onDepositUpdated),
       socketService.on(SOCKET_EVENTS.WITHDRAWAL_UPDATED, onWithdrawalUpdated),
       // Events may have been missed while offline: resync the whole wallet.

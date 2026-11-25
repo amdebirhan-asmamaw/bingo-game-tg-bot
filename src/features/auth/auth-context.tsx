@@ -14,9 +14,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
+  AccountBanState,
   AuthContextValue,
   AuthModalMode,
+  User,
 } from "./auth.types";
+import { AccountBlockedAuthError } from "./auth.api";
 import {
   authKeys,
   useCurrentUser,
@@ -24,7 +27,10 @@ import {
   useLogoutMutation,
 } from "./auth.queries";
 import { authPreferences } from "@/lib/auth/auth-preferences";
-import { registerSessionExpiredHandler } from "@/lib/http/api-client";
+import {
+  registerAccountBlockedHandler,
+  registerSessionExpiredHandler,
+} from "@/lib/http/api-client";
 import { useTma } from "@/lib/telegram/tma-provider";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -38,6 +44,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("guest_prompt");
   const [pendingPhoneTicket, setPendingPhoneTicket] = useState<string | null>(null);
+  const [pendingPhoneInitial, setPendingPhoneInitial] = useState<string | null>(null);
+  const [accountBan, setAccountBan] = useState<AccountBanState | null>(null);
 
   const pendingActionRef = useRef<(() => void) | null>(null);
   const authAttemptedRef = useRef(false);
@@ -57,7 +65,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authPreferences.clearLegacyLocalStorageTokens();
   }, []);
 
-  // Register BFF 401 session expiration handler
+  const reportAccountBlocked = useCallback(
+    (reason?: string | null) => {
+      setAccountBan({
+        isBanned: true,
+        reason: reason || undefined,
+      });
+      setAuthModalOpen(false);
+      // Clear local session without forcing signOut toast
+      void signOut({ redirect: false }).finally(() => {
+        queryClient.setQueryData(authKeys.currentUser(), null);
+        queryClient.clear();
+      });
+    },
+    [queryClient],
+  );
+
+  const acknowledgeAccountBan = useCallback(async () => {
+    authPreferences.setSignedOut(true);
+    setAccountBan(null);
+    try {
+      await signOut({ redirect: false });
+    } finally {
+      queryClient.setQueryData(authKeys.currentUser(), null);
+      queryClient.clear();
+    }
+  }, [queryClient]);
+
+  // Register BFF 401 session expiration & 403 USER_BLOCKED handlers
   useEffect(() => {
     registerSessionExpiredHandler(() => {
       if (isHandlingExpiryRef.current) return;
@@ -66,8 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(() => {
           queryClient.setQueryData(authKeys.currentUser(), null);
           queryClient.clear();
-          const sessionExpiredMsg = "Session expired. Please sign in again.";
-          toast.info(sessionExpiredMsg);
+          toast.info(t("sessionExpired"));
           setAuthModalMode("guest_prompt");
           setAuthModalOpen(true);
         })
@@ -76,13 +110,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
     });
 
+    registerAccountBlockedHandler((reason) => {
+      reportAccountBlocked(reason);
+    });
+
     return () => {
       registerSessionExpiredHandler(null);
+      registerAccountBlockedHandler(null);
     };
-  }, [queryClient]);
+  }, [queryClient, reportAccountBlocked, t]);
 
   // If NextAuth JWT refresh failed on the server, reset client session cleanly
   useEffect(() => {
+    if (session?.error === "UserBlockedError") {
+      reportAccountBlocked(session.blockedReason);
+      return;
+    }
     if (session?.error === "RefreshAccessTokenError" && !isHandlingExpiryRef.current) {
       isHandlingExpiryRef.current = true;
       signOut({ redirect: false })
@@ -94,7 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           isHandlingExpiryRef.current = false;
         });
     }
-  }, [session?.error, queryClient]);
+  }, [session?.error, session?.blockedReason, queryClient, reportAccountBlocked]);
 
   // Silent Telegram authentication when NextAuth session is unauthenticated
   useEffect(() => {
@@ -114,11 +157,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         onSuccess: async (data) => {
           if (data.status === "needs_phone") {
             setPendingPhoneTicket(data.ticket);
+            setPendingPhoneInitial(null);
             setAuthModalMode("link_phone");
             setAuthModalOpen(true);
           } else if (data.status === "authenticated") {
-            await updateSession();
+            await updateSession({ user: data.user });
             await refetchUser();
+            if (data.welcomeBonusCartelasAwarded && data.welcomeBonusCartelasAwarded > 0) {
+              toast.success(
+                t("welcomeBonusAwardedToast", { count: data.welcomeBonusCartelasAwarded }),
+              );
+            }
             if (pendingActionRef.current) {
               const action = pendingActionRef.current;
               pendingActionRef.current = null;
@@ -126,8 +175,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
         },
-        onError: () => {
-          // Silent auth failure: stay in guest mode
+        onError: (err) => {
+          if (err instanceof AccountBlockedAuthError) {
+            reportAccountBlocked(err.reason);
+          }
+          // Otherwise stay in guest mode silently
         },
       });
     }
@@ -139,6 +191,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     telegramAuthMutation,
     updateSession,
     refetchUser,
+    reportAccountBlocked,
+    t,
   ]);
 
   const activeUser =
@@ -176,11 +230,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isAuthenticated]);
 
   const openAuthModal = useCallback(
-    (mode: AuthModalMode = "guest_prompt", ticket: string | null = null) => {
+    (
+      mode: AuthModalMode = "guest_prompt",
+      ticket: string | null = null,
+      initialPhone: string | null = null,
+    ) => {
       authPreferences.setSignedOut(false);
-      if (ticket) {
+      if (ticket !== null) {
         setPendingPhoneTicket(ticket);
       }
+      setPendingPhoneInitial(initialPhone);
       setAuthModalMode(mode);
       setAuthModalOpen(true);
     },
@@ -189,6 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const closeAuthModal = useCallback(() => {
     setAuthModalOpen(false);
+    setPendingPhoneInitial(null);
     pendingActionRef.current = null;
   }, []);
 
@@ -217,10 +277,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [logoutMutation, t, queryClient]);
 
-  const handleRefetchUser = useCallback(async () => {
-    await updateSession();
-    return refetchUser();
-  }, [updateSession, refetchUser]);
+  const handleRefetchUser = useCallback(
+    async (updatedUser?: User | null) => {
+      if (updatedUser) {
+        await updateSession({ user: updatedUser });
+        queryClient.setQueryData(authKeys.currentUser(), updatedUser);
+        return updatedUser;
+      }
+      const res = await refetchUser();
+      if (res.data) {
+        await updateSession({ user: res.data });
+      }
+      return res;
+    },
+    [updateSession, refetchUser, queryClient],
+  );
 
   const value: AuthContextValue = useMemo(
     () => ({
@@ -231,9 +302,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authModalOpen,
       authModalMode,
       pendingPhoneTicket,
+      pendingPhoneInitial,
+      accountBan,
       openAuthModal,
       closeAuthModal,
       requireAuth,
+      reportAccountBlocked,
+      acknowledgeAccountBan,
       logout,
       refetchUser: handleRefetchUser,
     }),
@@ -245,9 +320,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authModalOpen,
       authModalMode,
       pendingPhoneTicket,
+      pendingPhoneInitial,
+      accountBan,
       openAuthModal,
       closeAuthModal,
       requireAuth,
+      reportAccountBlocked,
+      acknowledgeAccountBan,
       logout,
       handleRefetchUser,
     ],

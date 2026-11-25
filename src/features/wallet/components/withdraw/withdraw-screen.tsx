@@ -2,14 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
-import { CheckCircle2, Clock, Eye, EyeOff, Loader2, Lock, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Eye, EyeOff, Loader2, Lock, ShieldCheck, X, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
+import { ErrorState } from "@/components/shared/error-state";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 import { formatLimit, WITHDRAW_MAX, WITHDRAW_MIN } from "../../domain/wallet-limits";
 import { useWithdrawFlow, type WithdrawCard } from "../../hooks/use-withdraw-flow";
 import { useMyWithdrawalsQuery } from "../../wallet.queries";
@@ -49,7 +50,7 @@ function BalanceStrip({ available, locked, total }: { available: number; locked:
             {cell.label}
           </p>
           <p className={cn("mt-0.5 truncate text-sm font-black tabular-nums", cell.tone)}>
-            {cell.value.toLocaleString()}
+            {formatMoney(cell.value)?.replace(` ${CURRENCY}`, "") ?? "0.00"}
           </p>
         </div>
       ))}
@@ -57,7 +58,13 @@ function BalanceStrip({ available, locked, total }: { available: number; locked:
   );
 }
 
-function WithdrawStatusCard({ card }: { card: WithdrawCard }) {
+function WithdrawStatusCard({
+  card,
+  onDismiss,
+}: {
+  card: WithdrawCard;
+  onDismiss?: () => void;
+}) {
   const t = useTranslations("walletFlow");
   if (card.kind === "none") return null;
   const config = {
@@ -83,13 +90,52 @@ function WithdrawStatusCard({ card }: { card: WithdrawCard }) {
     },
   }[card.kind];
 
+  const hasSummary = Boolean(card.provider || card.amount);
+
   return (
-    <div role="status" aria-live="polite" className={cn("flex items-start gap-2.5 rounded-3xl border p-4", config.tone)}>
-      <span className="mt-px shrink-0">{config.icon}</span>
-      <div className="min-w-0 space-y-1">
-        <p className="text-sm font-black">{config.title}</p>
-        <p className="text-xs leading-relaxed text-foreground/80">{config.body}</p>
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn("space-y-2.5 rounded-3xl border p-4", config.tone)}
+    >
+      <div className="flex items-start gap-2.5">
+        <span className="mt-px shrink-0">{config.icon}</span>
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="text-sm font-black">{config.title}</p>
+          <p className="text-xs leading-relaxed text-foreground/80">{config.body}</p>
+        </div>
+        {onDismiss ? (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t("dismiss")}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-foreground/60 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
+
+      {hasSummary ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl border border-current/15 bg-background/50 px-3 py-2 text-[11px]">
+          {card.provider ? (
+            <>
+              <dt className="text-muted-foreground">{t("withdrawSelectProvider")}</dt>
+              <dd className="text-right font-black text-foreground">
+                {PROVIDER_LABELS[card.provider]}
+              </dd>
+            </>
+          ) : null}
+          {card.amount ? (
+            <>
+              <dt className="text-muted-foreground">{t("withdrawAmount")}</dt>
+              <dd className="text-right font-black tabular-nums text-foreground">
+                {formatMoney(card.amount) ?? `${card.amount} ${CURRENCY}`}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
     </div>
   );
 }
@@ -132,7 +178,7 @@ function ConfirmWithdrawDialog({ flow }: { flow: ReturnType<typeof useWithdrawFl
           <dd className="truncate text-right font-black tabular-nums text-foreground">{flow.receiver.trim()}</dd>
           <dt className="text-muted-foreground">{t("withdrawAmount")}</dt>
           <dd className="text-right font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-            {Number(flow.amount).toLocaleString()} {CURRENCY}
+            {formatMoney(flow.amount) ?? `${flow.amount} ${CURRENCY}`}
           </dd>
         </dl>
 
@@ -240,7 +286,7 @@ export function WithdrawScreen() {
         total={wallet?.totalBalance ?? 0}
       />
 
-      <WithdrawStatusCard card={flow.card} />
+      <WithdrawStatusCard card={flow.card} onDismiss={flow.dismissCard} />
 
       <ProviderChips
         options={PROVIDER_OPTIONS}
@@ -305,7 +351,13 @@ export function WithdrawScreen() {
               <FieldError error={flow.errors.receiver} />
             ) : flow.isOtherNumber ? (
               <p className="mt-1 text-[11px] font-semibold text-rose-500">{t("withdrawOtherNumberWarning")}</p>
-            ) : null}
+            ) : (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {flow.provider === "TELEBIRR"
+                  ? t("withdrawOwnNumberHelper")
+                  : t("withdrawCbePrefixHelper")}
+              </p>
+            )}
           </div>
 
           <button
@@ -323,6 +375,19 @@ export function WithdrawScreen() {
         <SectionTitle>{t("withdrawRequestsTitle")}</SectionTitle>
         {withdrawalsQuery.isLoading ? (
           <div className="h-24 animate-pulse rounded-2xl bg-surface-raised" aria-hidden="true" />
+        ) : withdrawalsQuery.isError ? (
+          <ErrorState
+            title={t("withdrawHistoryCouldNotLoad")}
+            action={
+              <button
+                type="button"
+                onClick={() => void withdrawalsQuery.refetch()}
+                className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-black text-slate-950"
+              >
+                {t("retry")}
+              </button>
+            }
+          />
         ) : (
           <WithdrawRequestsTable items={withdrawalsQuery.data?.items ?? []} />
         )}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "../use-auth";
 import { AuthModalMode } from "../auth.types";
 import { LoginView } from "./views/login-view";
@@ -16,6 +16,7 @@ export function AuthModal() {
     authModalOpen,
     authModalMode,
     pendingPhoneTicket,
+    pendingPhoneInitial,
     openAuthModal,
     closeAuthModal,
     refetchUser,
@@ -23,9 +24,16 @@ export function AuthModal() {
 
   const [localMode, setLocalMode] = useState<AuthModalMode | null>(null);
 
+  // Reset local navigation override whenever external authModalMode or modal open state changes
+  useEffect(() => {
+    setLocalMode(null);
+  }, [authModalMode, authModalOpen]);
+
   if (!authModalOpen) return null;
 
-  const currentMode = localMode ?? authModalMode;
+  const rawMode = localMode ?? authModalMode;
+  const currentMode: AuthModalMode =
+    rawMode === "link_phone" && !pendingPhoneTicket ? "guest_prompt" : rawMode;
 
   const handleNavigate = (mode: AuthModalMode, ticket?: string) => {
     haptics.selection();
@@ -52,6 +60,15 @@ export function AuthModal() {
     currentMode === "register" ||
     currentMode === "forgot_password";
 
+  const handleBack = () => {
+    haptics.selection();
+    if (currentMode === "forgot_password") {
+      setLocalMode("login");
+    } else {
+      setLocalMode("guest_prompt");
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-md animate-in fade-in duration-200">
       {/* Backdrop overlay */}
@@ -72,10 +89,7 @@ export function AuthModal() {
           {showBackButton ? (
             <button
               type="button"
-              onClick={() => {
-                haptics.selection();
-                setLocalMode("guest_prompt");
-              }}
+              onClick={handleBack}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-raised border border-border text-muted-foreground hover:text-foreground active:scale-95 transition"
               aria-label="Back"
             >
@@ -133,6 +147,7 @@ export function AuthModal() {
         {currentMode === "link_phone" && pendingPhoneTicket && (
           <PhoneLinkView
             ticket={pendingPhoneTicket}
+            initialPhone={pendingPhoneInitial}
             onSuccess={handleSuccess}
           />
         )}

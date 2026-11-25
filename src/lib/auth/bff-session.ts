@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { encode, getToken, type JWT } from "next-auth/jwt";
 import type { User } from "@/features/auth/auth.types";
 import {
+  extractBackendErrorDetails,
+  fetchWithTimeout,
   getBackendApiUrl,
   isTelegramInitDataFresh,
   parseJwtExpiryMs,
   parseTelegramInitDataPayload,
-  refreshBackendSession,
+  refreshBackendSessionDetailed,
   unwrapBackendData,
 } from "./backend-fetch";
 import {
@@ -15,13 +17,14 @@ import {
   SESSION_COOKIE_NAME,
 } from "./next-auth";
 
-const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
 
 export interface ResolvedSessionResult {
   accessToken: string | null;
   jwt: JWT | null;
   updatedJwt: JWT | null;
   clearCookie: boolean;
+  blockedReason?: string | null;
 }
 
 export async function getServerSessionJwt(
@@ -37,26 +40,44 @@ export async function getServerSessionJwt(
 async function tryBoundedTelegramReauth(
   initData: string,
   deviceId?: string,
-): Promise<{ accessToken: string; refreshToken: string; user: User } | null> {
+  userAgent?: string,
+): Promise<
+  | { ok: true; accessToken: string; refreshToken: string; user: User }
+  | { ok: false; blocked: true; reason: string | null }
+  | { ok: false; blocked: false }
+> {
   if (!initData || !isTelegramInitDataFresh(initData, 7200)) {
-    return null;
+    return { ok: false, blocked: false };
   }
 
   const telegramPayload = parseTelegramInitDataPayload(initData);
   try {
-    const response = await fetch(`${getBackendApiUrl()}/auth/telegram/start`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        initData,
-        ...(telegramPayload ? { telegram: telegramPayload } : {}),
-        ...(deviceId ? { deviceId } : {}),
-      }),
-      cache: "no-store",
-    });
+    const response = await fetchWithTimeout(
+      `${getBackendApiUrl()}/auth/telegram/start`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initData,
+          ...(telegramPayload ? { telegram: telegramPayload } : {}),
+          ...(deviceId ? { deviceId } : {}),
+          platform: "telegram",
+          ...(userAgent ? { userAgent } : {}),
+        }),
+        cache: "no-store",
+      },
+      15_000,
+    );
 
-    if (!response.ok) return null;
     const raw = await response.json().catch(() => null);
+    if (!response.ok) {
+      const err = extractBackendErrorDetails(raw);
+      if (response.status === 403 && err.code === "USER_BLOCKED") {
+        return { ok: false, blocked: true, reason: err.reason || err.message };
+      }
+      return { ok: false, blocked: false };
+    }
+
     const data = unwrapBackendData<{
       status: string;
       accessToken?: string;
@@ -71,14 +92,15 @@ async function tryBoundedTelegramReauth(
       data.user
     ) {
       return {
+        ok: true,
         accessToken: data.accessToken,
         refreshToken: data.refreshToken,
         user: data.user,
       };
     }
-    return null;
+    return { ok: false, blocked: false };
   } catch {
-    return null;
+    return { ok: false, blocked: false };
   }
 }
 
@@ -120,26 +142,37 @@ export async function resolveServerAccessToken(
     };
   }
 
+  const userAgent = req.headers.get("user-agent") || undefined;
+
   // Strategy 1: Refresh backend token pair using HTTP-only cookie refreshToken
   if (jwt.refreshToken) {
-    const refreshed = await refreshBackendSession(
-      jwt.refreshToken,
-      jwt.deviceId,
-    );
-    if (refreshed) {
+    const refreshed = await refreshBackendSessionDetailed(jwt.refreshToken, jwt.deviceId, {
+      platform: req.headers.get("x-telegram-init-data") ? "telegram" : "web",
+      userAgent,
+    });
+    if (refreshed.ok) {
       const updatedJwt: JWT = {
         ...jwt,
-        accessToken: refreshed.accessToken,
-        refreshToken: refreshed.refreshToken,
-        accessTokenExpires: parseJwtExpiryMs(refreshed.accessToken),
-        user: refreshed.user || jwt.user,
+        accessToken: refreshed.data.accessToken,
+        refreshToken: refreshed.data.refreshToken,
+        accessTokenExpires: parseJwtExpiryMs(refreshed.data.accessToken),
+        user: refreshed.data.user || jwt.user,
         error: undefined,
       };
       return {
-        accessToken: refreshed.accessToken,
+        accessToken: refreshed.data.accessToken,
         jwt: updatedJwt,
         updatedJwt,
         clearCookie: false,
+      };
+    }
+    if (refreshed.blocked) {
+      return {
+        accessToken: null,
+        jwt: null,
+        updatedJwt: null,
+        clearCookie: true,
+        blockedReason: refreshed.reason,
       };
     }
   }
@@ -151,8 +184,9 @@ export async function resolveServerAccessToken(
       const reauthed = await tryBoundedTelegramReauth(
         freshInitData,
         jwt.deviceId,
+        userAgent,
       );
-      if (reauthed) {
+      if (reauthed.ok) {
         const updatedJwt: JWT = {
           ...jwt,
           accessToken: reauthed.accessToken,
@@ -166,6 +200,15 @@ export async function resolveServerAccessToken(
           jwt: updatedJwt,
           updatedJwt,
           clearCookie: false,
+        };
+      }
+      if (reauthed.blocked) {
+        return {
+          accessToken: null,
+          jwt: null,
+          updatedJwt: null,
+          clearCookie: true,
+          blockedReason: reauthed.reason,
         };
       }
     }

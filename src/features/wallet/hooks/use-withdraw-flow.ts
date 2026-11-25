@@ -13,15 +13,24 @@ import {
   validateWithdrawAmount,
   type ValidationError,
 } from "../domain/wallet-limits";
-import { useCreateWithdrawalMutation, useWalletQuery } from "../wallet.queries";
+import {
+  getRecentWithdrawalUpdate,
+  useCreateWithdrawalMutation,
+  useWalletQuery,
+} from "../wallet.queries";
 import { walletStorage } from "../wallet-storage";
 import type { WithdrawalProvider } from "../wallet.types";
 
+export interface WithdrawSummaryMeta {
+  provider?: WithdrawalProvider;
+  amount?: string;
+}
+
 export type WithdrawCard =
   | { kind: "none" }
-  | { kind: "pending"; withdrawalId: string }
-  | { kind: "approved" }
-  | { kind: "rejected"; adminNote: string | null };
+  | ({ kind: "pending"; withdrawalId: string } & WithdrawSummaryMeta)
+  | ({ kind: "approved" } & WithdrawSummaryMeta)
+  | ({ kind: "rejected"; adminNote: string | null; status?: string } & WithdrawSummaryMeta);
 
 const APPROVED_AUTO_DISMISS_MS = 8_000;
 const CBE_ACCOUNT_SAVE_DEBOUNCE_MS = 400;
@@ -104,20 +113,42 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     return () => clearTimeout(timer);
   }, [provider, receiver, userId]);
 
-  // Realtime: final status for the tracked withdrawal.
+  // Realtime: final status for the tracked withdrawal (handles APPROVED/PAID/REJECTED/FAILED/REFUNDED).
   useEffect(() => {
     if (!userId) return;
-    return socketService.on(SOCKET_EVENTS.WITHDRAWAL_UPDATED, (raw: unknown) => {
-      const payload = (Array.isArray(raw) ? raw[0] : raw) as WithdrawalUpdatedPayload | null;
+    const applyUpdate = (payload: WithdrawalUpdatedPayload | null) => {
       const current = cardRef.current;
       if (current.kind !== "pending" || !payload?.id || payload.id !== current.withdrawalId) return;
+      const meta: WithdrawSummaryMeta = {
+        provider: current.provider,
+        amount: current.amount,
+      };
       if (payload.status === "APPROVED" || payload.status === "PAID") {
         haptics.notification("success");
-        setCard({ kind: "approved" });
-      } else if (payload.status === "REJECTED") {
+        setCard({ kind: "approved", ...meta });
+      } else if (
+        payload.status === "REJECTED" ||
+        payload.status === "FAILED" ||
+        payload.status === "REFUNDED"
+      ) {
         haptics.notification("error");
-        setCard({ kind: "rejected", adminNote: payload.adminNote ?? null });
+        setCard({
+          kind: "rejected",
+          adminNote: payload.adminNote ?? null,
+          status: payload.status,
+          ...meta,
+        });
       }
+    };
+
+    if (cardRef.current.kind === "pending") {
+      const cached = getRecentWithdrawalUpdate(cardRef.current.withdrawalId);
+      if (cached) applyUpdate(cached);
+    }
+
+    return socketService.on(SOCKET_EVENTS.WITHDRAWAL_UPDATED, (raw: unknown) => {
+      const payload = (Array.isArray(raw) ? raw[0] : raw) as WithdrawalUpdatedPayload | null;
+      applyUpdate(payload);
     });
   }, [userId]);
 
@@ -127,21 +158,22 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     return () => clearTimeout(timer);
   }, [card.kind]);
 
-  const amountError = validateWithdrawAmount(amount, availableBalance);
   const receiverError =
     provider === "TELEBIRR"
       ? validateTelebirrReceiver(receiver)
       : provider === "CBE"
         ? validateCbeReceiver(receiver)
         : null;
-  const canReview = Boolean(provider) && !amountError && !receiverError && !createWithdrawal.isPending;
+  // Keep Review clickable when provider is selected so inline validation errors always render.
+  const canReview = Boolean(provider) && !walletQuery.isLoading && !createWithdrawal.isPending;
   const isOtherNumber = provider === "TELEBIRR" && isOtherTelebirrNumber(ownPhone, receiver);
 
   /** Validates the form; returns true when the password dialog may open. */
   const review = useCallback((): boolean => {
-    if (!provider) return false;
-    if (amountError || receiverError) {
-      setErrors({ amount: amountError, receiver: receiverError });
+    if (!provider || walletQuery.isLoading) return false;
+    const currentAmountError = validateWithdrawAmount(amount, availableBalance);
+    if (currentAmountError || receiverError) {
+      setErrors({ amount: currentAmountError, receiver: receiverError });
       haptics.notification("warning");
       return false;
     }
@@ -150,7 +182,7 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     setSubmitError(null);
     setConfirmOpen(true);
     return true;
-  }, [provider, amountError, receiverError]);
+  }, [provider, walletQuery.isLoading, amount, availableBalance, receiverError]);
 
   const confirm = useCallback(async () => {
     if (submittingRef.current || !provider) return;
@@ -163,9 +195,10 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     setSubmitError(null);
     try {
       const target = receiver.trim();
+      const submittedAmount = amount.trim();
       const result = await createWithdrawal.mutateAsync({
         provider,
-        amount: amount.trim(),
+        amount: submittedAmount,
         password,
         ...(provider === "TELEBIRR" ? { receiverPhone: target } : { receiverAccount: target }),
       });
@@ -174,7 +207,12 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
       setConfirmOpen(false);
       setPassword("");
       setAmountState("");
-      setCard({ kind: "pending", withdrawalId: result.id });
+      setCard({
+        kind: "pending",
+        withdrawalId: result.id,
+        provider,
+        amount: submittedAmount,
+      });
     } catch (err) {
       haptics.notification("error");
       setSubmitError(err instanceof Error && err.message ? err.message : null);

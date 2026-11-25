@@ -279,3 +279,17 @@
     @apply px-4 md:px-8 lg:px-12 xl:px-24 2xl:px-40 3xl:px-48;
   }
 }
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: max(
+      env(safe-area-inset-bottom, 0px),
+      var(--tg-content-safe-area-inset-bottom, 0px),
+      var(--tg-safe-area-inset-bottom, 0px)
+    );
+  }
+
+  .min-h-tma {
+    min-height: var(--tg-viewport-stable-height, 100dvh);
+  }
+}

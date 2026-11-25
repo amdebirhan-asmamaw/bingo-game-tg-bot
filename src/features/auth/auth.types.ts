@@ -1,7 +1,11 @@
 export interface UserWallet {
   id: string;
-  balance: number;
-  bonusCartelas: number;
+  balance: number | string;
+  lockedBalance?: number | string;
+  totalBalance?: number | string;
+  bonusCartelaBalance?: number;
+  /** Client alias normalized alongside `bonusCartelaBalance`. */
+  bonusCartelas?: number;
   bigGameTicketBalance?: number;
 }
 
@@ -14,9 +18,6 @@ export interface User {
   gamePushMode?: "ALWAYS" | "REGISTERED_ONLY" | "OFF";
   telegramId?: string | null;
   telegramUsername?: string | null;
-  telegramFirstName?: string | null;
-  username?: string | null;
-  phone?: string | null;
   autoMarkGranted: boolean;
   autoBingoGranted: boolean;
   autoMarkEnabled: boolean;
@@ -50,7 +51,6 @@ export interface AuthSession {
   deviceLabel?: string;
   userAgent?: string;
   lastUsedAt?: string;
-  lastActiveAt?: string;
   createdAt: string;
   expiresAt?: string;
   isCurrent?: boolean;
@@ -62,6 +62,8 @@ export interface TelegramAuthStartSuccess {
   status: "authenticated";
   user: User;
   welcomeBonusCartelasAwarded?: number;
+  welcomeBonusDeniedReason?: string | null;
+  bonusGranted?: boolean;
 }
 
 export interface TelegramAuthStartNeedsPhone {
@@ -71,6 +73,10 @@ export interface TelegramAuthStartNeedsPhone {
 }
 
 export type TelegramStartResponse = TelegramAuthStartSuccess | TelegramAuthStartNeedsPhone;
+
+export type TelegramLinkChallengeResponse =
+  | { status: "needs_phone"; ticket: string; expiresAt: string }
+  | { status: "already_linked"; user: User };
 
 export type AuthModalMode =
   | "guest_prompt"
@@ -108,6 +114,13 @@ export interface ResetPasswordCredentials {
 export interface AuthSuccessResponse {
   user: User;
   welcomeBonusCartelasAwarded?: number;
+  welcomeBonusDeniedReason?: string | null;
+  bonusGranted?: boolean;
+}
+
+export interface AccountBanState {
+  isBanned: boolean;
+  reason?: string;
 }
 
 export interface AuthContextValue {
@@ -118,9 +131,17 @@ export interface AuthContextValue {
   authModalOpen: boolean;
   authModalMode: AuthModalMode;
   pendingPhoneTicket: string | null;
-  openAuthModal: (mode?: AuthModalMode, ticket?: string | null) => void;
+  pendingPhoneInitial: string | null;
+  accountBan: AccountBanState | null;
+  openAuthModal: (
+    mode?: AuthModalMode,
+    ticket?: string | null,
+    initialPhone?: string | null,
+  ) => void;
   closeAuthModal: () => void;
   requireAuth: (onAuthorized: () => void, promptMode?: AuthModalMode) => void;
+  reportAccountBlocked: (reason?: string | null) => void;
+  acknowledgeAccountBan: () => Promise<void>;
   logout: () => Promise<void>;
-  refetchUser: () => Promise<unknown>;
+  refetchUser: (updatedUser?: User | null) => Promise<unknown>;
 }

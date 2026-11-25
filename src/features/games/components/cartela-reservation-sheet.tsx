@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, X } from "lucide-react";
 import type { CartelaReservationResult } from "../games.types";
-import { secondsUntilIso } from "../live-presentation-phase";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { CountdownTargetTracker, serverClock } from "../live-state-engine";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 
 interface CartelaReservationSheetProps {
   reservation: CartelaReservationResult | null;
@@ -23,23 +23,26 @@ export function CartelaReservationSheet({
   onConfirm,
   onCancel,
 }: CartelaReservationSheetProps) {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const trackerRef = useRef(new CountdownTargetTracker());
+  const expiredFiredRef = useRef<string | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
 
   useEffect(() => {
     if (!reservation?.expiresAt) return;
-    const interval = setInterval(() => {
-      const current = Date.now();
-      setNowMs(current);
-      if (secondsUntilIso(reservation.expiresAt, current) <= 0) {
+    const tick = () => {
+      const secs = trackerRef.current.readSeconds(reservation.expiresAt, serverClock.getSyncedNow());
+      setSecondsLeft(secs);
+      if (secs <= 0 && expiredFiredRef.current !== reservation.id) {
+        expiredFiredRef.current = reservation.id;
         onCancel(reservation.id);
       }
-    }, 500);
+    };
+    tick();
+    const interval = setInterval(tick, 400);
     return () => clearInterval(interval);
   }, [reservation?.expiresAt, reservation?.id, onCancel]);
 
   if (!reservation) return null;
-
-  const secondsLeft = secondsUntilIso(reservation.expiresAt, nowMs);
 
   return (
     <div className="rounded-2xl border-2 border-amber-500/60 bg-card p-3.5 shadow-lg space-y-2.5 animate-in fade-in-0">
@@ -51,7 +54,7 @@ export function CartelaReservationSheet({
           <div>
             <p className="text-xs font-black text-foreground">Cartela Hold Active</p>
             <p className="text-[10px] text-muted-foreground tabular-nums">
-              Entry Fee: {entryFee.toLocaleString()} {CURRENCY}
+              Entry Fee: {formatMoney(entryFee)} {CURRENCY}
             </p>
           </div>
         </div>

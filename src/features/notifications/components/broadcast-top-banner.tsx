@@ -6,20 +6,19 @@ import { useRouter } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
 import { broadcastBannerStore, useBroadcastBannerId } from "../broadcast-banner-store";
-import { useBroadcastsQuery, useDismissBroadcastMutation } from "../notifications.queries";
+import { useBroadcastsQuery } from "../notifications.queries";
 import { BROADCAST_STYLE } from "./broadcast-ui";
 
 /**
  * Shows the latest notice that arrived live. Hidden when it leaves the inbox or a
- * forced notice is active. Tap opens the inbox; X hides it (and dismisses it on
- * the server when it is dismissible).
+ * forced notice is active. Tap opens the inbox; X hides the floating banner locally
+ * so the notice stays accessible inside /notifications until explicitly dismissed there.
  */
 export function BroadcastTopBanner() {
   const t = useTranslations("messagesFlow");
   const router = useRouter();
   const bannerId = useBroadcastBannerId();
   const { data } = useBroadcastsQuery();
-  const dismissMutation = useDismissBroadcastMutation();
 
   const item = bannerId ? data?.broadcasts.find((b) => b.id === bannerId) : undefined;
   if (!item || data?.forcedBroadcast) return null;
@@ -56,8 +55,7 @@ export function BroadcastTopBanner() {
         type="button"
         onClick={() => {
           haptics.selection();
-          if (item.category === "DISMISSIBLE") dismissMutation.mutate(item.id);
-          else broadcastBannerStore.clear(item.id);
+          broadcastBannerStore.clear(item.id);
         }}
         className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-surface-raised hover:text-foreground"
         aria-label={t("adminMessagesDismiss")}

@@ -2,6 +2,8 @@ export interface SoundPreferences {
   masterEnabled: boolean;
   ballCalled: boolean;
   gameStart: boolean;
+  winnerWindow: boolean;
+  validBingo: boolean;
   countdownTick: boolean;
   cardDab: boolean;
   bingoFanfare: boolean;
@@ -17,6 +19,8 @@ export const DEFAULT_SOUND_PREFERENCES: SoundPreferences = {
   masterEnabled: true,
   ballCalled: true,
   gameStart: true,
+  winnerWindow: true,
+  validBingo: true,
   countdownTick: true,
   cardDab: true,
   bingoFanfare: true,
@@ -26,20 +30,33 @@ export const DEFAULT_SOUND_PREFERENCES: SoundPreferences = {
 };
 
 /**
- * In-memory cache: haptics and sounds read preferences on every tap / ball, so
- * avoid re-parsing localStorage each time. Refreshed on save and cross-tab edits.
+ * In-memory cache + same-tab pub/sub so Header SoundToggle and /settings/sound
+ * always stay in sync without re-parsing localStorage on every ball/tap.
  */
 let cached: SoundPreferences | null = null;
 let storageListenerAttached = false;
+type PrefsListener = (prefs: SoundPreferences) => void;
+const listeners = new Set<PrefsListener>();
+
+function notifyListeners(prefs: SoundPreferences) {
+  for (const listener of listeners) {
+    listener(prefs);
+  }
+}
 
 function readSoundPreferences(): SoundPreferences {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const legacyMuted = localStorage.getItem(LEGACY_MUTE_KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<SoundPreferences>) : {};
+    const legacyFanfare =
+      typeof parsed.bingoFanfare === "boolean" ? parsed.bingoFanfare : undefined;
     return {
       ...DEFAULT_SOUND_PREFERENCES,
       ...(legacyMuted === "true" ? { masterEnabled: false } : {}),
+      ...(legacyFanfare !== undefined
+        ? { winnerWindow: legacyFanfare, validBingo: legacyFanfare }
+        : {}),
       ...parsed,
     };
   } catch {
@@ -55,7 +72,8 @@ export function getSoundPreferences(): SoundPreferences {
     storageListenerAttached = true;
     window.addEventListener("storage", (event) => {
       if (event.key === STORAGE_KEY || event.key === LEGACY_MUTE_KEY || event.key === null) {
-        cached = null;
+        cached = readSoundPreferences();
+        notifyListeners(cached);
       }
     });
   }
@@ -63,13 +81,24 @@ export function getSoundPreferences(): SoundPreferences {
   return cached;
 }
 
+export function subscribeSoundPreferences(listener: PrefsListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function saveSoundPreferences(
   patch: Partial<SoundPreferences>,
 ): SoundPreferences {
-  const next = {
+  const next: SoundPreferences = {
     ...getSoundPreferences(),
     ...patch,
   };
+  // Keep legacy bingoFanfare flag aligned when either fanfare channel changes.
+  if ("winnerWindow" in patch || "validBingo" in patch) {
+    next.bingoFanfare = next.winnerWindow || next.validBingo;
+  }
 
   if (typeof window !== "undefined") {
     try {
@@ -81,5 +110,6 @@ export function saveSoundPreferences(
   }
 
   cached = next;
+  notifyListeners(next);
   return next;
 }

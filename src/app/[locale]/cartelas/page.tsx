@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { BookOpen, Palette, Search, Sparkles, Ticket } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -43,12 +43,14 @@ export default function CartelasPage() {
     null;
 
   const { data: myCartelas = [], isLoading } = useMyCartelas(activeSession?.id);
-  const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(() =>
-    getSelectedDabber(),
-  );
+  const [selectedDabber, setSelectedDabberState] = useState<DabberOption>(DABBER_OPTIONS[0]);
   const [ruleSearch, setRuleSearch] = useState("");
   const [ruleCategory, setRuleCategory] = useState<RuleCategoryFilter>("all");
   const [variantIndexMap, setVariantIndexMap] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setSelectedDabberState(getSelectedDabber());
+  }, []);
 
   const handleDabberSelect = (dabber: DabberOption) => {
     haptics.selection();

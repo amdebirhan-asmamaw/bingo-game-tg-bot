@@ -4,7 +4,12 @@ import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { OtpCodeInput } from "../otp-code-input";
 import { useRequestPasswordResetOtpMutation, useResetPasswordMutation } from "../../auth.queries";
-import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
+import { getReadableApiError } from "@/lib/http/api-client";
+import {
+  INVALID_PHONE_MESSAGE,
+  isValidEthiopianPhone,
+  toLocalEthiopianPhone,
+} from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Phone, Lock, ArrowRight, ArrowLeft } from "lucide-react";
@@ -32,7 +37,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!phoneNumber.trim() || !isValidEthiopianPhone(phoneNumber)) {
-      setPhoneError("Enter a valid Ethiopian phone number");
+      setPhoneError(INVALID_PHONE_MESSAGE);
       haptics.notification("error");
       return;
     }
@@ -46,23 +51,16 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       setStep("reset");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send password reset code";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to send password reset code"));
     }
   };
 
   const handleResendOtp = async () => {
     try {
-      await requestResetOtpMutation.mutateAsync(phoneNumber);
-      const resendMsg = "New reset code sent via SMS!";
-      toast.success(resendMsg);
+      const res = await requestResetOtpMutation.mutateAsync(phoneNumber);
+      toast.success(res.message || "New reset code sent via SMS!");
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to resend reset code";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to resend reset code"));
     }
   };
 
@@ -77,8 +75,11 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       setOtpError(null);
     }
 
-    if (!newPassword || newPassword.length < 8) {
-      setPasswordError("Password must be at least 8 characters");
+    if (!newPassword || newPassword.length < 6) {
+      setPasswordError("Password must be at least 6 characters");
+      isValid = false;
+    } else if (newPassword.length > 72) {
+      setPasswordError("Password cannot exceed 72 characters");
       isValid = false;
     } else {
       setPasswordError(null);
@@ -109,9 +110,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       onNavigate("login");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to reset password. Check your OTP code.";
+      const msg = getReadableApiError(err, "Failed to reset password. Check your OTP code.");
       setOtpError(msg);
       toast.error(msg);
     }
@@ -128,15 +127,15 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
               Reset Your Password
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Enter your registered phone number to receive an SMS reset code
+              Enter your registered Ethio Telecom number to receive a 4-digit SMS reset code
             </p>
           </div>
 
           <form onSubmit={handleRequestOtp} className="space-y-3.5">
             <AuthInput
-              label="Ethiopian Phone Number"
+              label="Ethio Telecom Phone Number"
               type="tel"
-              placeholder="09XXXXXXXX or 07XXXXXXXX"
+              placeholder="09XXXXXXXX"
               value={phoneNumber}
               onChange={(e) => {
                 setPhoneNumber(e.target.value);
@@ -177,7 +176,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
               New Password
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Enter code sent to{" "}
+              Enter the 4-digit SMS code sent to{" "}
               <strong className="text-foreground">{toLocalEthiopianPhone(phoneNumber)}</strong>
             </p>
           </div>
@@ -186,6 +185,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
             <OtpCodeInput
               value={otp}
               length={4}
+              resendCooldownSeconds={30}
               onChange={(val) => {
                 setOtp(val);
                 if (otpError) setOtpError(null);
@@ -199,7 +199,8 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           <AuthInput
             label="New Password"
             isPassword
-            placeholder="At least 8 characters"
+            maxLength={72}
+            placeholder="At least 6 characters"
             value={newPassword}
             onChange={(e) => {
               setNewPassword(e.target.value);
@@ -214,6 +215,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           <AuthInput
             label="Confirm New Password"
             isPassword
+            maxLength={72}
             placeholder="Re-enter new password"
             value={confirmPassword}
             onChange={(e) => {
@@ -228,7 +230,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || otp.length < 6}
+            disabled={isSubmitting || otp.length < 4}
             className="w-full flex items-center justify-center gap-2 rounded-2xl bg-purple-700 py-3.5 text-sm font-black text-white shadow-lg shadow-purple-900/25 transition-all hover:bg-purple-600 active:scale-95 disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
           >
             {resetPasswordMutation.isPending ? "Resetting..." : "Set New Password"}

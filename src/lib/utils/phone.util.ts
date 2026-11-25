@@ -1,9 +1,9 @@
 export const INVALID_PHONE_MESSAGE =
-  "Enter a valid Ethiopian phone number (e.g., 0912345678 or 0712345678)";
+  "Enter a valid Ethio Telecom phone number (e.g., 0912345678)";
 
 /**
- * Normalizes Ethiopian mobile numbers to international 2519... / 2517... format.
- * Matches backend `normalizeEthiopianPhone` logic.
+ * Normalizes Ethiopian mobile numbers to international 2519... format.
+ * Matches backend `normalizeEthiopianPhone` / `ETHIO_TELECOM_MOBILE` (`^2519\d{8}$`).
  */
 export function normalizeEthiopianPhone(phone: string): string {
   const digits = (phone || "").replace(/\D/g, "");
@@ -14,33 +14,24 @@ export function normalizeEthiopianPhone(phone: string): string {
   if (digits.startsWith("0")) {
     return `251${digits.slice(1)}`;
   }
-  if ((digits.startsWith("9") || digits.startsWith("7")) && digits.length === 9) {
+  if (digits.startsWith("9") && digits.length === 9) {
     return `251${digits}`;
   }
   return digits;
 }
 
 /**
- * Checks if a phone number string is a valid Ethiopian mobile number.
+ * Checks if a phone number string is a valid Ethio Telecom mobile number
+ * accepted by backend OTP and auth endpoints (`^2519\d{8}$`).
  */
 export function isValidEthiopianPhone(phone: string): boolean {
   if (!phone || typeof phone !== "string") return false;
-  const digits = phone.replace(/\D/g, "");
-  // Accept: 09XXXXXXXX (10), 07XXXXXXXX (10), 2519XXXXXXXX (12), 2517XXXXXXXX (12), 9XXXXXXXX (9), 7XXXXXXXX (9)
-  if (digits.length === 10 && (digits.startsWith("09") || digits.startsWith("07"))) {
-    return true;
-  }
-  if (digits.length === 12 && (digits.startsWith("2519") || digits.startsWith("2517"))) {
-    return true;
-  }
-  if (digits.length === 9 && (digits.startsWith("9") || digits.startsWith("7"))) {
-    return true;
-  }
-  return false;
+  const normalized = normalizeEthiopianPhone(phone);
+  return /^2519\d{8}$/.test(normalized);
 }
 
 /**
- * Local display format: 0912345678 or 0712345678
+ * Local display format: 0912345678
  */
 export function toLocalEthiopianPhone(phone: string): string {
   const normalized = normalizeEthiopianPhone(phone);

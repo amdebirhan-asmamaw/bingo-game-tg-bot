@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Image from "next/image";
-import { Bell, Headphones, KeyRound } from "lucide-react";
+import { Bell, Headphones, KeyRound, RefreshCw } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { useAuth } from "@/features/auth/auth-context";
 import { useTranslations } from "next-intl";
@@ -20,11 +21,24 @@ const formatBadge = (count: number) => (count > 99 ? "99+" : String(count));
 
 export function Header() {
   const t = useTranslations("messagesFlow");
+  const queryClient = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
   const { user: tgUser } = useTma();
   const { user, isAuthenticated, isLoading, openAuthModal } = useAuth();
   const { data: broadcasts } = useBroadcastsQuery();
   const { data: supportUnread = 0 } = useSupportUnreadCountQuery();
   const { isConnected } = useSocket();
+
+  const handleSoftRefresh = async () => {
+    if (refreshing) return;
+    haptics.selection();
+    setRefreshing(true);
+    try {
+      await queryClient.invalidateQueries({ refetchType: "active" });
+    } finally {
+      setTimeout(() => setRefreshing(false), 450);
+    }
+  };
 
   const badge = inboxBadge(broadcasts);
   // Like mobile: no bell for guests or while a forced notice blocks the app.
@@ -114,6 +128,16 @@ export function Header() {
             </span>
           )}
         </Link>
+
+        <button
+          type="button"
+          onClick={() => void handleSoftRefresh()}
+          aria-label={t("headerRefresh")}
+          title={t("headerRefresh")}
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-raised text-foreground transition-colors hover:border-amber-500/40 active:scale-90"
+        >
+          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />
+        </button>
 
         <LanguageSwitcher />
         <SoundToggle />

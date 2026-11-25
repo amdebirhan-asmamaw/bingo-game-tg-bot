@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import Image from "next/image";
 import { Header } from "@/components/shared/header";
 import { BottomNav } from "@/components/shared/bottom-nav";
 import { useTma } from "@/lib/telegram/tma-provider";
 import dynamic from "next/dynamic";
 import { AuthProvider, useAuth } from "@/features/auth/auth-context";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 import { AccountBanOverlay } from "@/features/security/components/account-ban-overlay";
@@ -15,9 +15,11 @@ import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notificat
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { WalletRealtimeSync } from "@/features/wallet/wallet.queries";
+import { RegistrationCashbackCelebrationOverlay } from "@/features/wallet";
 import { GamesRealtimeSync } from "@/features/games/games.queries";
 import { NotificationsRealtimeSync } from "@/features/notifications/notifications.queries";
 import { SupportRealtimeSync } from "@/features/support/support.queries";
+import { FeatureSettingsRealtimeSync } from "@/features/settings/settings.queries";
 
 // Login / register / phone-link views (and the phone-number input) load only when opened.
 const AuthModal = dynamic(
@@ -26,58 +28,50 @@ const AuthModal = dynamic(
 );
 
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
+  const t = useTranslations();
   const { isReady, user: tgUser, startParam } = useTma();
-  const { user: currentUser, isLoading: isAuthLoading, authModalOpen } = useAuth();
-  const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(
-    null,
-  );
+  const {
+    user: currentUser,
+    isLoading: isAuthLoading,
+    authModalOpen,
+    accountBan,
+    reportAccountBlocked,
+    acknowledgeAccountBan,
+  } = useAuth();
+  const handledStartParamRef = useRef<string | null>(null);
 
   const currentLocale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
 
-  const currentUserId = currentUser?.id ?? null;
-  const isInitialBlocked = currentUser?.status === "BLOCKED";
-  const isBanned = realtimeBan !== null ? realtimeBan.isBanned : isInitialBlocked;
+  const isBanned = Boolean(accountBan?.isBanned) || currentUser?.status === "BLOCKED";
   const banReason =
-    realtimeBan?.reason || (isInitialBlocked ? "Account is blocked by administrator." : undefined);
+    accountBan?.reason ||
+    (currentUser?.status === "BLOCKED" ? t("accountBlockedDefaultReason") : undefined);
 
   useEffect(() => {
-    const unsubStatus = socketService.on("user:status_changed", (raw: unknown) => {
-      const data = raw as { userId?: string; status?: string; reason?: string };
-      if (currentUserId && (!data.userId || data.userId === currentUserId)) {
-        if (data.status === "BLOCKED" || data.status === "BANNED" || data.status === "SUSPENDED") {
-          setRealtimeBan({ isBanned: true, reason: data.reason });
-        } else if (data.status === "ACTIVE") {
-          setRealtimeBan({ isBanned: false });
-        }
-      }
-    });
-
     const unsubBlocked = socketService.on(SOCKET_EVENTS.USER_BLOCKED, (raw: unknown) => {
-      const data = raw as { reason?: string } | null;
-      setRealtimeBan({
-        isBanned: true,
-        reason: data?.reason || "Account suspended by administrator.",
-      });
+      const data = (Array.isArray(raw) ? raw[0] : raw) as { reason?: string } | null;
+      reportAccountBlocked(data?.reason || t("accountBlockedDefaultReason"));
     });
 
     const unsubUnblocked = socketService.on(SOCKET_EVENTS.USER_UNBLOCKED, () => {
-      setRealtimeBan({ isBanned: false });
+      void acknowledgeAccountBan();
     });
 
     return () => {
-      unsubStatus();
       unsubBlocked();
       unsubUnblocked();
     };
-  }, [currentUserId]);
+  }, [reportAccountBlocked, acknowledgeAccountBan, t]);
 
-  // Deep linking: Handle start_param room joins (e.g. join_<sessionId>)
+  // Deep linking: Handle start_param room joins (e.g. join_<sessionId>) ONCE per unique startParam
   useEffect(() => {
     if (!isReady || !startParam) return;
+    if (handledStartParamRef.current === startParam) return;
     if (startParam.startsWith("join_")) {
-      const targetSessionId = startParam.replace("join_", "");
+      const targetSessionId = startParam.replace("join_", "").trim();
+      handledStartParamRef.current = startParam;
       if (targetSessionId && !pathname.includes(`/play/${targetSessionId}`)) {
         router.push(`/play/${targetSessionId}`);
       }
@@ -101,7 +95,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
 
   if (!isReady || (isAuthLoading && !currentUser)) {
     return (
-      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center bg-background px-6 text-foreground shadow-2xl transition-colors">
+      <div className="relative mx-auto flex min-h-tma w-full max-w-md flex-col items-center justify-center bg-background px-6 text-foreground shadow-2xl transition-colors">
         <div className="relative flex flex-col items-center">
           <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl border border-border bg-surface-raised p-2 shadow-2xl">
             <Image
@@ -116,11 +110,11 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
           <div className="mt-6 flex items-center gap-2">
             <span className="h-2 w-2 animate-ping rounded-full bg-amber-500" />
             <span className="text-sm font-semibold tracking-wide text-foreground">
-              Connecting to Friends Bingo...
+              {t("connectingTitle")}
             </span>
           </div>
           <p className="mt-2 text-center text-xs text-muted-foreground">
-            Secure Session Verification
+            {t("connectingSubtitle")}
           </p>
         </div>
       </div>
@@ -128,21 +122,29 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col bg-background pb-20 text-foreground shadow-2xl transition-colors duration-200">
+    <div className="relative mx-auto flex min-h-tma w-full max-w-md flex-col bg-background pb-20 text-foreground shadow-2xl transition-colors duration-200">
       <WalletRealtimeSync />
       <GamesRealtimeSync />
       <NotificationsRealtimeSync />
       <SupportRealtimeSync />
+      <FeatureSettingsRealtimeSync />
       <Header />
       <BroadcastTopBanner />
       <main className="flex-1 px-4 py-4">{children}</main>
       <BottomNav />
 
+      {/* Registration Cashback Reward Toast/Overlay */}
+      <RegistrationCashbackCelebrationOverlay />
+
       {/* Forced Admin Broadcast Overlay */}
       <ForcedBroadcastOverlay />
 
       {/* Account Ban Modal Overlay */}
-      <AccountBanOverlay isBanned={isBanned} reason={banReason} />
+      <AccountBanOverlay
+        isBanned={isBanned}
+        reason={banReason}
+        onAcknowledge={() => void acknowledgeAccountBan()}
+      />
 
       {/* Unified Authentication & Phone Link Modal */}
       {authModalOpen ? <AuthModal /> : null}

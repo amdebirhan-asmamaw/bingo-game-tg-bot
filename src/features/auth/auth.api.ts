@@ -6,20 +6,53 @@ import {
   LoginCredentials,
   RegisterCredentials,
   ResetPasswordCredentials,
+  TelegramLinkChallengeResponse,
   TelegramStartResponse,
   User,
 } from "./auth.types";
 import { authPreferences } from "@/lib/auth/auth-preferences";
+import { getClientDeviceMeta } from "@/lib/auth/device-meta";
 import { getDeviceId } from "@/lib/auth/device-id";
 import { normalizeEthiopianPhone } from "@/lib/utils/phone.util";
 
 type StatusMessageResponse = { success?: boolean; message?: string };
 
+export class AccountBlockedAuthError extends Error {
+  public readonly reason: string;
+  constructor(reason: string) {
+    super(reason);
+    this.name = "AccountBlockedAuthError";
+    this.reason = reason;
+  }
+}
+
+function throwIfSignInError(error: string | null | undefined): void {
+  if (!error) return;
+  if (error.startsWith("USER_BLOCKED|")) {
+    throw new AccountBlockedAuthError(error.slice("USER_BLOCKED|".length));
+  }
+  throw new Error(error);
+}
+
+function normalizeUserPayload(raw: unknown): User {
+  if (raw && typeof raw === "object" && "user" in raw) {
+    const wrapped = raw as { user?: User };
+    if (wrapped.user && typeof wrapped.user === "object") {
+      return wrapped.user;
+    }
+  }
+  return raw as User;
+}
+
 export const authApi = {
   async telegramStart(initData?: string, deviceId?: string): Promise<TelegramStartResponse> {
+    const meta = getClientDeviceMeta();
     const result = await signIn("telegram", {
       initData: initData?.trim() || "",
-      deviceId: deviceId || getDeviceId(),
+      deviceId: deviceId || meta.deviceId,
+      platform: meta.platform,
+      deviceLabel: meta.deviceLabel,
+      userAgent: meta.userAgent,
       redirect: false,
     });
 
@@ -32,7 +65,7 @@ export const authApi = {
           expiresAt,
         };
       }
-      throw new Error(result.error);
+      throwIfSignInError(result.error);
     }
 
     if (!result?.ok) {
@@ -47,6 +80,8 @@ export const authApi = {
       status: "authenticated",
       user,
       welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
+      bonusGranted: session?.bonusGranted,
     };
   },
 
@@ -66,17 +101,19 @@ export const authApi = {
     deviceId?: string,
   ): Promise<AuthSuccessResponse> {
     const normalizedPhone = normalizeEthiopianPhone(phoneNumber);
+    const meta = getClientDeviceMeta();
     const result = await signIn("telegram-complete", {
       ticket,
       phoneNumber: normalizedPhone,
       otp: otp.trim(),
-      deviceId: deviceId || getDeviceId(),
+      deviceId: deviceId || meta.deviceId,
+      platform: meta.platform,
+      deviceLabel: meta.deviceLabel,
+      userAgent: meta.userAgent,
       redirect: false,
     });
 
-    if (result?.error) {
-      throw new Error(result.error);
-    }
+    throwIfSignInError(result?.error);
     if (!result?.ok) {
       throw new Error("Invalid OTP code");
     }
@@ -88,21 +125,25 @@ export const authApi = {
     return {
       user,
       welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
+      bonusGranted: session?.bonusGranted,
     };
   },
 
   async login(credentials: LoginCredentials): Promise<AuthSuccessResponse> {
     const phoneNumber = normalizeEthiopianPhone(credentials.phoneNumber);
+    const meta = getClientDeviceMeta();
     const result = await signIn("credentials", {
       phoneNumber,
       password: credentials.password,
-      deviceId: credentials.deviceId || getDeviceId(),
+      deviceId: credentials.deviceId || meta.deviceId,
+      platform: meta.platform,
+      deviceLabel: meta.deviceLabel,
+      userAgent: meta.userAgent,
       redirect: false,
     });
 
-    if (result?.error) {
-      throw new Error(result.error);
-    }
+    throwIfSignInError(result?.error);
     if (!result?.ok) {
       throw new Error("Invalid phone number or password");
     }
@@ -114,6 +155,8 @@ export const authApi = {
     return {
       user,
       welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
+      bonusGranted: session?.bonusGranted,
     };
   },
 
@@ -127,18 +170,20 @@ export const authApi = {
 
   async register(credentials: RegisterCredentials): Promise<AuthSuccessResponse> {
     const phoneNumber = normalizeEthiopianPhone(credentials.phoneNumber);
+    const meta = getClientDeviceMeta();
     const result = await signIn("register", {
       fullName: credentials.fullName.trim(),
       phoneNumber,
       password: credentials.password,
       otp: credentials.otp.trim(),
-      deviceId: credentials.deviceId || getDeviceId(),
+      deviceId: credentials.deviceId || meta.deviceId,
+      platform: meta.platform,
+      deviceLabel: meta.deviceLabel,
+      userAgent: meta.userAgent,
       redirect: false,
     });
 
-    if (result?.error) {
-      throw new Error(result.error);
-    }
+    throwIfSignInError(result?.error);
     if (!result?.ok) {
       throw new Error("Registration failed");
     }
@@ -150,6 +195,8 @@ export const authApi = {
     return {
       user,
       welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
+      bonusGranted: session?.bonusGranted,
     };
   },
 
@@ -163,11 +210,15 @@ export const authApi = {
 
   async resetPassword(credentials: ResetPasswordCredentials): Promise<StatusMessageResponse> {
     const phoneNumber = normalizeEthiopianPhone(credentials.phoneNumber);
-    const { data } = await apiClient.post<StatusMessageResponse>("/auth/reset-password", {
-      phoneNumber,
-      otp: credentials.otp.trim(),
-      newPassword: credentials.newPassword,
-    });
+    const { data } = await apiClient.post<StatusMessageResponse>(
+      "/auth/reset-password",
+      {
+        phoneNumber,
+        otp: credentials.otp.trim(),
+        newPassword: credentials.newPassword,
+      },
+      { skipSessionExpiredHandler: true },
+    );
     return data;
   },
 
@@ -204,7 +255,12 @@ export const authApi = {
       params: { deviceId: getDeviceId() },
     });
     if (Array.isArray(data)) return data;
-    if (data && typeof data === "object" && "sessions" in data && Array.isArray((data as { sessions: AuthSession[] }).sessions)) {
+    if (
+      data &&
+      typeof data === "object" &&
+      "sessions" in data &&
+      Array.isArray((data as { sessions: AuthSession[] }).sessions)
+    ) {
       return (data as { sessions: AuthSession[] }).sessions;
     }
     return [];
@@ -217,46 +273,42 @@ export const authApi = {
     return data || { success: true };
   },
 
-  async logoutOtherSessions(): Promise<{ revokedCount?: number; message?: string }> {
-    const { data } = await apiClient.post<{ revokedCount?: number; message?: string }>(
+  async logoutOtherSessions(): Promise<{ message?: string }> {
+    const { data } = await apiClient.post<{ message?: string }>(
       "/auth/sessions/logout-others",
       { deviceId: getDeviceId() },
     );
     return data || {};
   },
 
-  async linkTelegramFromInitData(initData: string): Promise<User> {
-    const params = new URLSearchParams(initData.trim());
-    const userJson = params.get("user");
-    const authDateStr = params.get("auth_date");
-    const hash = params.get("hash");
-    if (!userJson || !authDateStr || !hash) {
+  /**
+   * Starts Mini App Telegram linking via server-side `POST /auth/telegram/start`
+   * (`initData` WebApp HMAC), returning a `needs_phone` challenge ticket to complete
+   * via 4-digit SMS OTP on the current user's phone number.
+   */
+  async startTelegramLinkChallenge(initData: string): Promise<TelegramLinkChallengeResponse> {
+    const trimmed = initData.trim();
+    if (!trimmed) {
       throw new Error("Open Friends Bingo inside Telegram to link your Telegram account.");
     }
-    const parsedUser = JSON.parse(userJson) as {
-      id: number;
-      first_name?: string;
-      last_name?: string;
-      username?: string;
-      photo_url?: string;
-    };
-    const { data } = await apiClient.post<User>("/auth/telegram/link", {
-      telegram: {
-        id: Number(parsedUser.id),
-        ...(parsedUser.first_name ? { first_name: parsedUser.first_name } : {}),
-        ...(parsedUser.last_name ? { last_name: parsedUser.last_name } : {}),
-        ...(parsedUser.username ? { username: parsedUser.username } : {}),
-        ...(parsedUser.photo_url ? { photo_url: parsedUser.photo_url } : {}),
-        auth_date: Number(authDateStr),
-        hash,
+    const meta = getClientDeviceMeta();
+    const { data } = await apiClient.post<TelegramLinkChallengeResponse>(
+      "/api/auth/telegram-link-challenge",
+      {
+        initData: trimmed,
+        ...meta,
       },
-    });
+      { baseUrl: "" },
+    );
     return data;
   },
 
   async unlinkTelegram(): Promise<User> {
-    const { data } = await apiClient.post<User>("/auth/telegram/unlink", {});
-    return data;
+    const { data } = await apiClient.post<User | { message?: string; user: User }>(
+      "/auth/telegram/unlink",
+      {},
+    );
+    return normalizeUserPayload(data);
   },
 
   async logout(): Promise<void> {

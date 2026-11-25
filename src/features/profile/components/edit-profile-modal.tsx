@@ -1,9 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AVATAR_PRESETS, saveAvatarId } from "../avatar-presets";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
+
+export function getUserInitials(name?: string | null): string {
+  const parts = (name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "FB";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -24,7 +34,15 @@ export function EditProfileModal({
 }: EditProfileModalProps) {
   const [selectedAvatarId, setSelectedAvatarId] = useState<string | null>(currentAvatarId);
 
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedAvatarId(currentAvatarId);
+    }
+  }, [isOpen, currentAvatarId]);
+
   if (!isOpen) return null;
+
+  const initials = getUserInitials(currentFullName);
 
   const handleSelect = (id: string | null) => {
     haptics.selection();
@@ -35,8 +53,8 @@ export function EditProfileModal({
     saveAvatarId(userId, selectedAvatarId);
     onAvatarChanged(selectedAvatarId);
     haptics.notification("success");
-    const savedMsg = "Profile avatar updated!";
-    toast.success(savedMsg);
+    const okMsg = "Profile avatar updated!";
+    toast.success(okMsg);
     onClose();
   };
 
@@ -53,6 +71,7 @@ export function EditProfileModal({
             type="button"
             onClick={onClose}
             className="rounded-full p-1 text-muted-foreground hover:text-foreground"
+            aria-label="Close"
           >
             ✕
           </button>
@@ -74,8 +93,8 @@ export function EditProfileModal({
               );
             })()
           ) : (
-            <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-3xl font-black text-white shadow-xl shadow-purple-900/20 ring-4 ring-white/10">
-              {currentFullName?.[0] || "P"}
+            <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-xl shadow-purple-900/20 ring-4 ring-white/10">
+              {initials}
             </div>
           )}
           <p className="mt-2 text-xs font-bold text-foreground">
@@ -97,7 +116,7 @@ export function EditProfileModal({
                 : "border-border bg-surface-raised hover:border-amber-500/40"
             }`}
           >
-            <span className="text-xs font-black text-foreground">{currentFullName?.[0] || "Aa"}</span>
+            <span className="text-xs font-black text-foreground">{initials}</span>
             <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Initials</span>
           </button>
 

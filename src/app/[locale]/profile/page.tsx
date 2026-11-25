@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import {
@@ -8,6 +8,8 @@ import {
   History,
   LayoutGrid,
   Lock,
+  LogOut,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -23,34 +25,52 @@ import {
   AVATAR_PRESETS,
   EditProfileModal,
   getSavedAvatarId,
+  getUserInitials,
   TelegramLinkCard,
 } from "@/features/profile";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 
 export default function ProfilePage() {
   const t = useTranslations();
   const { user: tgUser } = useTma();
-  const { user, isLoading: isUserLoading, isAuthenticated, openAuthModal } = useAuth();
-  const { data: wallet } = useWalletQuery();
+  const {
+    user,
+    isLoading: isUserLoading,
+    isAuthenticated,
+    openAuthModal,
+    refetchUser,
+    logout,
+  } = useAuth();
+  const { data: wallet, refetch: refetchWallet, isFetching: isWalletFetching } = useWalletQuery();
 
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
-  const [avatarOverride, setAvatarOverride] = useState<string | null | undefined>(undefined);
+  const [avatarId, setAvatarId] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const resolvedAvatarId =
-    avatarOverride !== undefined
-      ? avatarOverride
-      : user?.id
-        ? getSavedAvatarId(user.id)
-        : null;
+  // Read saved avatar after mount to prevent SSR/client hydration mismatch
+  useEffect(() => {
+    setAvatarId(user?.id ? getSavedAvatarId(user.id) : null);
+  }, [user?.id]);
 
-  const activeAvatarPreset = resolvedAvatarId
-    ? AVATAR_PRESETS.find((p) => p.id === resolvedAvatarId)
+  const activeAvatarPreset = avatarId
+    ? AVATAR_PRESETS.find((p) => p.id === avatarId)
     : null;
 
   const balance = Number(wallet?.balance ?? 0);
   const lockedBalance = Number(wallet?.lockedBalance ?? 0);
+  const initials = getUserInitials(user?.fullName || tgUser?.first_name);
+
+  const handleRefresh = async () => {
+    haptics.selection();
+    setIsRefreshing(true);
+    try {
+      await Promise.all([refetchUser(), refetchWallet()]);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   return (
     <div className="space-y-4 pb-24">
@@ -69,9 +89,9 @@ export default function ProfilePage() {
             <UserIcon className="h-8 w-8" />
           </div>
           <div>
-            <h2 className="text-base font-black text-foreground">Guest Player</h2>
+            <h2 className="text-base font-black text-foreground">{t("guestPlayer")}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Sign in to view your account details, security sessions, and game history.
+              {t("profileGuestSubtitle")}
             </p>
           </div>
           <div className="flex w-full items-center gap-2 pt-1">
@@ -83,7 +103,7 @@ export default function ProfilePage() {
               }}
               className="flex-1 rounded-2xl bg-purple-700 py-3 text-xs font-black text-white shadow-md transition active:scale-95 dark:bg-amber-500 dark:text-slate-950"
             >
-              Sign In
+              {t("signIn")}
             </button>
             <button
               type="button"
@@ -93,7 +113,7 @@ export default function ProfilePage() {
               }}
               className="flex-1 rounded-2xl border border-border bg-surface-raised py-3 text-xs font-bold text-foreground transition active:scale-95"
             >
-              Create Account
+              {t("createAccount")}
             </button>
           </div>
         </div>
@@ -106,7 +126,7 @@ export default function ProfilePage() {
               setIsEditProfileOpen(true);
             }}
             className="group relative transition-transform active:scale-95"
-            title="Change Avatar"
+            title={t("editAvatar")}
           >
             {activeAvatarPreset ? (
               <div
@@ -115,8 +135,8 @@ export default function ProfilePage() {
                 {activeAvatarPreset.emoji}
               </div>
             ) : (
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-2xl font-black text-white shadow-lg ring-2 ring-white/20">
-                {user?.fullName?.[0] || tgUser?.first_name?.[0] || "P"}
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-800 via-indigo-600 to-amber-500 text-xl font-black text-white shadow-lg ring-2 ring-white/20">
+                {initials}
               </div>
             )}
             <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface-raised text-[10px] shadow">
@@ -129,16 +149,27 @@ export default function ProfilePage() {
               <h2 className="truncate text-base font-black text-foreground">
                 {user?.fullName || tgUser?.first_name || "Bingo Player"}
               </h2>
-              <button
-                type="button"
-                onClick={() => {
-                  haptics.selection();
-                  setIsEditProfileOpen(true);
-                }}
-                className="shrink-0 text-[11px] font-bold text-purple-700 hover:opacity-80 dark:text-amber-400"
-              >
-                Edit Avatar
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleRefresh()}
+                  disabled={isRefreshing || isWalletFetching}
+                  className="rounded-lg border border-border bg-surface-raised p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                  aria-label={t("refresh")}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing || isWalletFetching ? "animate-spin" : ""}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.selection();
+                    setIsEditProfileOpen(true);
+                  }}
+                  className="text-[11px] font-bold text-purple-700 hover:opacity-80 dark:text-amber-400"
+                >
+                  {t("editAvatar")}
+                </button>
+              </div>
             </div>
             <p className="truncate text-xs text-muted-foreground tabular-nums">
               {user?.phoneNumber || (tgUser?.username ? `@${tgUser.username}` : "Telegram Player")}
@@ -154,11 +185,11 @@ export default function ProfilePage() {
                     : "border-rose-500/20 bg-rose-500/10 text-rose-500"
                 }`}
               >
-                {user?.status === "ACTIVE" ? "Verified Active" : user?.status}
+                {user?.status === "ACTIVE" ? t("verifiedActive") : user?.status}
               </span>
               {user?.createdAt && (
                 <span className="rounded-full border border-border bg-surface-raised px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                  Joined {new Date(user.createdAt).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
+                  {new Date(user.createdAt).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
                 </span>
               )}
             </div>
@@ -181,7 +212,7 @@ export default function ProfilePage() {
               onClick={() => haptics.selection()}
               className="text-[11px] font-bold text-purple-700 dark:text-amber-400"
             >
-              Open Wallet →
+              {t("openWallet")} →
             </Link>
           </div>
           <div className="grid grid-cols-3 gap-2">
@@ -190,7 +221,7 @@ export default function ProfilePage() {
                 {t("available")}
               </span>
               <p className="mt-1 text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {balance.toLocaleString()} {CURRENCY}
+                {formatMoney(balance)} {CURRENCY}
               </p>
             </div>
             <div className="rounded-2xl border border-border bg-surface-raised p-3">
@@ -198,7 +229,7 @@ export default function ProfilePage() {
                 {t("locked")}
               </span>
               <p className="mt-1 text-sm font-black text-foreground tabular-nums">
-                {lockedBalance.toLocaleString()} {CURRENCY}
+                {formatMoney(lockedBalance)} {CURRENCY}
               </p>
             </div>
             <div className="rounded-2xl border border-border bg-surface-raised p-3">
@@ -235,10 +266,10 @@ export default function ProfilePage() {
               <Lock className="h-4 w-4 text-primary dark:text-gold" />
               <div>
                 <p className="text-xs font-bold text-foreground">
-                  {user?.hasPassword ? "Change Password" : "Set Account Password"}
+                  {user?.hasPassword ? t("changePassword") : t("setAccountPassword")}
                 </p>
                 <p className="text-[10px] text-muted-foreground">
-                  Required for withdrawals & multi-device web login
+                  {t("passwordSecurityHint")}
                 </p>
               </div>
             </div>
@@ -255,7 +286,7 @@ export default function ProfilePage() {
               <div>
                 <p className="text-xs font-bold text-foreground">{t("activeSessions")}</p>
                 <p className="text-[10px] text-muted-foreground">
-                  Inspect connected devices & sign out others
+                  {t("activeSessionsHint")}
                 </p>
               </div>
             </div>
@@ -278,7 +309,7 @@ export default function ProfilePage() {
             <div>
               <p className="text-xs font-bold text-foreground">{t("gameHistory")}</p>
               <p className="text-[10px] text-muted-foreground">
-                Inspect past rounds, winning boards & called numbers
+                {t("gameHistoryHint")}
               </p>
             </div>
           </div>
@@ -295,7 +326,7 @@ export default function ProfilePage() {
             <div>
               <p className="text-xs font-bold text-foreground">{t("leaderboard")}</p>
               <p className="text-[10px] text-muted-foreground">
-                Weekly top winners & house champions
+                {t("leaderboardHint")}
               </p>
             </div>
           </div>
@@ -312,7 +343,7 @@ export default function ProfilePage() {
             <div>
               <p className="text-xs font-bold text-foreground">{t("cartelas")}</p>
               <p className="text-[10px] text-muted-foreground">
-                Rule catalog, winning patterns & dabber studio
+                {t("cartelasHubHint")}
               </p>
             </div>
           </div>
@@ -329,13 +360,27 @@ export default function ProfilePage() {
             <div>
               <p className="text-xs font-bold text-foreground">{t("settings")}</p>
               <p className="text-[10px] text-muted-foreground">
-                Sound channels, push alerts, theme, language & auto-mark
+                {t("settingsHubHint")}
               </p>
             </div>
           </div>
           <ChevronRight className="h-4 w-4 text-muted-foreground" />
         </Link>
       </div>
+
+      {isAuthenticated && (
+        <button
+          type="button"
+          onClick={() => {
+            haptics.notification("warning");
+            void logout();
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 py-3 text-xs font-black text-rose-500 transition hover:bg-rose-500/15 active:scale-95"
+        >
+          <LogOut className="h-4 w-4" />
+          <span>{t("logout")}</span>
+        </button>
+      )}
 
       {user && (
         <>
@@ -344,8 +389,8 @@ export default function ProfilePage() {
             onClose={() => setIsEditProfileOpen(false)}
             userId={user.id}
             currentFullName={user.fullName}
-            currentAvatarId={resolvedAvatarId}
-            onAvatarChanged={(nextId) => setAvatarOverride(nextId)}
+            currentAvatarId={avatarId}
+            onAvatarChanged={(nextId) => setAvatarId(nextId)}
           />
           <SecurityPasswordModal
             isOpen={isPasswordModalOpen}

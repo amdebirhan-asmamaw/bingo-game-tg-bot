@@ -1,16 +1,18 @@
 "use client";
 
 import React from "react";
-import { Ban } from "lucide-react";
+import { Ban, LogOut } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SupportContactLinks } from "@/features/support/components/support-contact-links";
+import { haptics } from "@/lib/telegram/haptics";
 
 interface AccountBanOverlayProps {
   reason?: string;
   isBanned: boolean;
+  onAcknowledge?: () => void;
 }
 
-export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) {
+export function AccountBanOverlay({ reason, isBanned, onAcknowledge }: AccountBanOverlayProps) {
   const t = useTranslations();
   const tm = useTranslations("messagesFlow");
 
@@ -36,8 +38,22 @@ export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) 
           {reason || tm("accountBannedDefaultReason")}
         </p>
 
-        {/* Admin-configured contacts (no hard-coded numbers). */}
+        {/* Admin-configured contacts (with offline fallbacks). */}
         <SupportContactLinks className="mt-6" />
+
+        {onAcknowledge && (
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              onAcknowledge();
+            }}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-border bg-surface-raised py-3 text-xs font-black text-foreground transition hover:border-rose-500/40 active:scale-95"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <span>{t("signOutAndDismiss")}</span>
+          </button>
+        )}
       </div>
     </div>
   );

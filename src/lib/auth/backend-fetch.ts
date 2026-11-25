@@ -1,11 +1,43 @@
 import type { User } from "@/features/auth/auth.types";
 
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 15_000;
+
 export function getBackendApiUrl(): string {
   return (
     process.env.BACKEND_API_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:4000"
+    "http://localhost:3002"
   ).replace(/\/+$/, "");
+}
+
+export async function fetchWithTimeout(
+  input: string | URL,
+  init?: RequestInit,
+  timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
+): Promise<Response> {
+  if (timeoutMs <= 0) {
+    return fetch(input, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+  }
 }
 
 export interface BackendEnvelope<T = unknown> {
@@ -14,9 +46,16 @@ export interface BackendEnvelope<T = unknown> {
   meta?: unknown;
   message?: string | string[];
   code?: string;
-  error?: string;
+  error?: string | Record<string, unknown>;
   reason?: string | null;
   statusCode?: number;
+}
+
+export interface BackendErrorDetails {
+  message: string;
+  code: string | null;
+  reason: string | null;
+  statusCode: number | null;
 }
 
 export function unwrapBackendData<T = unknown>(payload: unknown): T {
@@ -32,23 +71,80 @@ export function unwrapBackendData<T = unknown>(payload: unknown): T {
   return payload as T;
 }
 
+/**
+ * Unwraps NestJS HttpExceptionFilter error envelopes:
+ * `{ success: false, error: { statusCode, error, message, code?, details?: { reason? }, reason? } }`
+ * as well as flat `{ message, code, error, reason }` shapes.
+ */
+export function extractBackendErrorDetails(
+  payload: unknown,
+  fallback = "Authentication request failed",
+): BackendErrorDetails {
+  if (payload && typeof payload === "object") {
+    const outer = payload as Record<string, unknown>;
+    const nested =
+      outer.error && typeof outer.error === "object" && !Array.isArray(outer.error)
+        ? (outer.error as Record<string, unknown>)
+        : outer;
+
+    const details =
+      nested.details && typeof nested.details === "object" && !Array.isArray(nested.details)
+        ? (nested.details as Record<string, unknown>)
+        : null;
+
+    let message = fallback;
+    if (Array.isArray(nested.message) && nested.message.length > 0) {
+      message = String(nested.message[0]);
+    } else if (typeof nested.message === "string" && nested.message.trim().length > 0) {
+      message = nested.message.trim();
+    } else if (Array.isArray(outer.message) && outer.message.length > 0) {
+      message = String(outer.message[0]);
+    } else if (typeof outer.message === "string" && outer.message.trim().length > 0) {
+      message = outer.message.trim();
+    } else if (typeof nested.error === "string" && nested.error.trim().length > 0) {
+      message = nested.error.trim();
+    } else if (typeof outer.error === "string" && outer.error.trim().length > 0) {
+      message = outer.error.trim();
+    }
+
+    const code =
+      typeof nested.code === "string" && nested.code.trim().length > 0
+        ? nested.code.trim()
+        : typeof outer.code === "string" && outer.code.trim().length > 0
+          ? outer.code.trim()
+          : null;
+
+    const reasonCandidate =
+      typeof nested.reason === "string" && nested.reason.trim().length > 0
+        ? nested.reason.trim()
+        : typeof details?.reason === "string" && details.reason.trim().length > 0
+          ? details.reason.trim()
+          : typeof outer.reason === "string" && outer.reason.trim().length > 0
+            ? outer.reason.trim()
+            : null;
+
+    const statusCode =
+      typeof nested.statusCode === "number"
+        ? nested.statusCode
+        : typeof outer.statusCode === "number"
+          ? outer.statusCode
+          : null;
+
+    return {
+      message,
+      code,
+      reason: reasonCandidate,
+      statusCode,
+    };
+  }
+  return { message: fallback, code: null, reason: null, statusCode: null };
+}
+
 export function extractBackendErrorMessage(
   payload: unknown,
   fallback = "Authentication request failed",
 ): string {
-  if (payload && typeof payload === "object") {
-    const record = payload as Record<string, unknown>;
-    if (Array.isArray(record.message) && record.message.length > 0) {
-      return String(record.message[0]);
-    }
-    if (typeof record.message === "string" && record.message.trim().length > 0) {
-      return record.message;
-    }
-    if (typeof record.error === "string" && record.error.trim().length > 0) {
-      return record.error;
-    }
-  }
-  return fallback;
+  return extractBackendErrorDetails(payload, fallback).message;
 }
 
 export function parseJwtExpiryMs(accessToken: string): number {
@@ -84,55 +180,85 @@ export function isTelegramInitDataFresh(initData: string, maxAgeSeconds = 7200):
   }
 }
 
+export interface DeviceMetaPayload {
+  platform?: string;
+  deviceLabel?: string;
+  userAgent?: string;
+}
+
 export interface BackendAuthPayload {
   accessToken: string;
   refreshToken: string;
   user: User;
+  bonusGranted?: boolean;
   welcomeBonusCartelasAwarded?: number;
+  welcomeBonusDeniedReason?: string | null;
+  linkedExistingAccount?: boolean;
 }
+
+export type RefreshSessionResult =
+  | { ok: true; data: BackendAuthPayload }
+  | { ok: false; blocked: true; reason: string | null }
+  | { ok: false; blocked: false };
 
 // In-flight deduplication map so concurrent server requests using the same refreshToken
 // don't trigger refresh token reuse detection on NestJS.
-const inFlightRefreshes = new Map<string, Promise<BackendAuthPayload | null>>();
+const inFlightRefreshes = new Map<string, Promise<RefreshSessionResult>>();
 
-export async function refreshBackendSession(
+export async function refreshBackendSessionDetailed(
   refreshToken: string,
   deviceId?: string,
-): Promise<BackendAuthPayload | null> {
-  if (!refreshToken) return null;
+  deviceMeta?: DeviceMetaPayload,
+): Promise<RefreshSessionResult> {
+  if (!refreshToken) return { ok: false, blocked: false };
 
   const existing = inFlightRefreshes.get(refreshToken);
   if (existing) {
     return existing;
   }
 
-  const task = (async (): Promise<BackendAuthPayload | null> => {
+  const task = (async (): Promise<RefreshSessionResult> => {
     try {
-      const response = await fetch(`${getBackendApiUrl()}/auth/refresh`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetchWithTimeout(
+        `${getBackendApiUrl()}/auth/refresh`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            refreshToken,
+            ...(deviceId ? { deviceId } : {}),
+            ...(deviceMeta?.platform ? { platform: deviceMeta.platform } : {}),
+            ...(deviceMeta?.deviceLabel ? { deviceLabel: deviceMeta.deviceLabel } : {}),
+            ...(deviceMeta?.userAgent ? { userAgent: deviceMeta.userAgent } : {}),
+          }),
+          cache: "no-store",
         },
-        body: JSON.stringify({
-          refreshToken,
-          ...(deviceId ? { deviceId } : {}),
-        }),
-        cache: "no-store",
-      });
+        15_000,
+      );
 
       const raw = await response.json().catch(() => null);
-      if (!response.ok || !raw) {
-        return null;
+      if (!response.ok) {
+        const err = extractBackendErrorDetails(raw);
+        if (response.status === 403 && err.code === "USER_BLOCKED") {
+          return { ok: false, blocked: true, reason: err.reason || err.message };
+        }
+        return { ok: false, blocked: false };
+      }
+
+      if (!raw) {
+        return { ok: false, blocked: false };
       }
 
       const data = unwrapBackendData<BackendAuthPayload>(raw);
       if (!data?.accessToken || !data?.refreshToken) {
-        return null;
+        return { ok: false, blocked: false };
       }
 
-      return data;
+      return { ok: true, data };
     } catch {
-      return null;
+      return { ok: false, blocked: false };
     } finally {
       inFlightRefreshes.delete(refreshToken);
     }
@@ -140,6 +266,15 @@ export async function refreshBackendSession(
 
   inFlightRefreshes.set(refreshToken, task);
   return task;
+}
+
+export async function refreshBackendSession(
+  refreshToken: string,
+  deviceId?: string,
+  deviceMeta?: DeviceMetaPayload,
+): Promise<BackendAuthPayload | null> {
+  const result = await refreshBackendSessionDetailed(refreshToken, deviceId, deviceMeta);
+  return result.ok ? result.data : null;
 }
 
 export function parseTelegramInitDataPayload(initData: string) {

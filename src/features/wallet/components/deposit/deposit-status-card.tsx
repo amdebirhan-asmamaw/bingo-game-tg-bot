@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, Clock, Loader2, ShieldAlert, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, ShieldAlert, X, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils/money.util";
 import { Link } from "@/i18n/navigation";
 import type { DepositCard } from "../../hooks/use-deposit-flow";
+import { PROVIDER_LABELS } from "../../wallet.types";
 
 function useSecondsUntil(target: number | null): number {
   const [now, setNow] = useState(() => Date.now());
@@ -31,11 +33,15 @@ const TONES = {
 export function DepositStatusCard({
   card,
   onCheckAgain,
+  onCancelAttempt,
   onRetry,
+  onDismiss,
 }: {
   card: DepositCard;
   onCheckAgain: () => void;
+  onCancelAttempt?: () => void;
   onRetry: () => void;
+  onDismiss?: () => void;
 }) {
   const t = useTranslations("walletFlow");
   const retryAt = card.kind === "verificationPending" ? card.retryAt : null;
@@ -48,6 +54,14 @@ export function DepositStatusCard({
   let title = t("depositVerifying");
   let body: string | null = null;
   let action: ReactNode = null;
+  const canDismiss = card.kind !== "verifying";
+
+  const summaryProvider =
+    card.kind === "verificationPending" ? card.attempt.provider : card.provider;
+  const summaryAmount =
+    card.kind === "verificationPending" ? card.attempt.amount : card.amount;
+  const summaryRef =
+    card.kind === "verificationPending" ? card.attempt.transactionRef : card.transactionRef;
 
   switch (card.kind) {
     case "verificationPending":
@@ -59,14 +73,25 @@ export function DepositStatusCard({
           ? t("depositVerificationTemporaryUnavailable")
           : card.attempt.message || t("depositVerificationInProgressMessage");
       action = (
-        <button
-          type="button"
-          disabled={secondsLeft > 0}
-          onClick={onCheckAgain}
-          className="rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-black text-slate-950 disabled:opacity-50"
-        >
-          {secondsLeft > 0 ? `${t("depositCheckAgain")} (${secondsLeft})` : t("depositCheckAgain")}
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onCancelAttempt ? (
+            <button
+              type="button"
+              onClick={onCancelAttempt}
+              className="rounded-xl border border-amber-500/40 bg-card/70 px-3 py-2 text-[11px] font-bold text-foreground"
+            >
+              {t("depositCancelAttempt")}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={secondsLeft > 0}
+            onClick={onCheckAgain}
+            className="rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-black text-slate-950 disabled:opacity-50"
+          >
+            {secondsLeft > 0 ? `${t("depositCheckAgain")} (${secondsLeft})` : t("depositCheckAgain")}
+          </button>
+        </div>
       );
       break;
     case "submitted":
@@ -96,9 +121,10 @@ export function DepositStatusCard({
       tone = "danger";
       icon = <XCircle className="h-5 w-5" aria-hidden="true" />;
       title = t("depositRejectedTitle");
-      body = [card.message, card.hint ? t(card.hint.key, card.hint.values) : null]
-        .filter(Boolean)
-        .join(" ") || t("depositTryAgain");
+      body =
+        [card.message, card.hint ? t(card.hint.key, card.hint.values) : null]
+          .filter(Boolean)
+          .join(" ") || t("depositTryAgain");
       action = card.retryLabel ? (
         <button
           type="button"
@@ -113,15 +139,61 @@ export function DepositStatusCard({
       break;
   }
 
+  const hasSummary = Boolean(summaryProvider || summaryAmount || summaryRef);
+
   return (
-    <div role="status" aria-live="polite" className={cn("space-y-2 rounded-3xl border p-4", TONES[tone])}>
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn("space-y-2.5 rounded-3xl border p-4", TONES[tone])}
+    >
       <div className="flex items-start gap-2.5">
         <span className="mt-px shrink-0">{icon}</span>
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-black">{title}</p>
           {body ? <p className="text-xs leading-relaxed text-foreground/80">{body}</p> : null}
         </div>
+        {canDismiss && onDismiss ? (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t("dismiss")}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-foreground/60 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
+
+      {hasSummary ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl border border-current/15 bg-background/50 px-3 py-2 text-[11px]">
+          {summaryProvider ? (
+            <>
+              <dt className="text-muted-foreground">{t("depositSelectedMethod")}</dt>
+              <dd className="text-right font-black text-foreground">
+                {PROVIDER_LABELS[summaryProvider]}
+              </dd>
+            </>
+          ) : null}
+          {summaryAmount ? (
+            <>
+              <dt className="text-muted-foreground">{t("depositAmount")}</dt>
+              <dd className="text-right font-black tabular-nums text-foreground">
+                {formatMoney(summaryAmount) ?? summaryAmount}
+              </dd>
+            </>
+          ) : null}
+          {summaryRef ? (
+            <>
+              <dt className="text-muted-foreground">{t("depositReceiptCode")}</dt>
+              <dd className="truncate text-right font-mono font-bold text-foreground">
+                {summaryRef}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+
       {action ? <div className="flex justify-end">{action}</div> : null}
     </div>
   );

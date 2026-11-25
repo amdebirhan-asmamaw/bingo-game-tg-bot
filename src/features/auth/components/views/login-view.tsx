@@ -3,13 +3,15 @@
 import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { useLoginMutation, useTelegramAuthMutation } from "../../auth.queries";
-import { isValidEthiopianPhone } from "@/lib/utils/phone.util";
+import { AccountBlockedAuthError } from "../../auth.api";
+import { useAuth } from "../../use-auth";
+import { getReadableApiError } from "@/lib/http/api-client";
+import { INVALID_PHONE_MESSAGE, isValidEthiopianPhone } from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Phone, Lock, Send, ArrowRight } from "lucide-react";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { AuthModalMode } from "../../auth.types";
-import { appConfig } from "@/config/app-config";
 
 interface LoginViewProps {
   onSuccess: () => void;
@@ -18,6 +20,7 @@ interface LoginViewProps {
 
 export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
   const { initData, isTma } = useTma();
+  const { reportAccountBlocked } = useAuth();
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
   const [phoneError, setPhoneError] = useState<string | null>(null);
@@ -32,7 +35,7 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
       setPhoneError("Phone number is required");
       isValid = false;
     } else if (!isValidEthiopianPhone(phoneNumber)) {
-      setPhoneError("Enter a valid Ethiopian phone (e.g. 0912345678 or 0712345678)");
+      setPhoneError(INVALID_PHONE_MESSAGE);
       isValid = false;
     } else {
       setPhoneError(null);
@@ -43,6 +46,9 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
       isValid = false;
     } else if (password.length < 6) {
       setPasswordError("Password must be at least 6 characters");
+      isValid = false;
+    } else if (password.length > 72) {
+      setPasswordError("Password cannot exceed 72 characters");
       isValid = false;
     } else {
       setPasswordError(null);
@@ -60,30 +66,31 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
 
     try {
       haptics.impact("medium");
-      await loginMutation.mutateAsync({
+      const res = await loginMutation.mutateAsync({
         phoneNumber,
         password,
       });
       haptics.notification("success");
-      const successMsg = "Welcome back! Signed in successfully.";
-      toast.success(successMsg);
+      const bonusNote =
+        res.welcomeBonusCartelasAwarded && res.welcomeBonusCartelasAwarded > 0
+          ? ` 🎉 +${res.welcomeBonusCartelasAwarded} Bonus Cartelas!`
+          : "";
+      toast.success(`Welcome back! Signed in successfully.${bonusNote}`);
       onSuccess();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Invalid phone number or password";
-      toast.error(msg);
+      if (err instanceof AccountBlockedAuthError) {
+        reportAccountBlocked(err.reason);
+        return;
+      }
+      toast.error(getReadableApiError(err, "Invalid phone number or password"));
     }
   };
 
   const handleTelegramAuth = async () => {
-    // If accessing from a standalone web browser without Telegram initData, open Widget
-    if (!initData && !isTma) {
-      haptics.selection();
-      const widgetUrl = `${appConfig.apiUrl}/auth/telegram/widget`;
-      window.open(widgetUrl, "telegram_auth_widget", "width=550,height=470,menubar=no,toolbar=no");
+    if (!initData) {
+      const infoMsg = "Open Friends Bingo inside Telegram to use 1-tap sign in.";
+      toast.info(infoMsg);
       return;
     }
 
@@ -92,19 +99,22 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
       const res = await telegramAuthMutation.mutateAsync(initData);
       if (res.status === "authenticated") {
         haptics.notification("success");
-        const tgSuccessMsg = "Signed in with Telegram!";
-        toast.success(tgSuccessMsg);
+        const bonusNote =
+          res.welcomeBonusCartelasAwarded && res.welcomeBonusCartelasAwarded > 0
+            ? ` 🎉 +${res.welcomeBonusCartelasAwarded} Bonus Cartelas!`
+            : "";
+        toast.success(`Signed in with Telegram!${bonusNote}`);
         onSuccess();
       } else if (res.status === "needs_phone") {
         onNavigate("link_phone", res.ticket);
       }
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Failed to authenticate with Telegram";
-      toast.error(msg);
+      if (err instanceof AccountBlockedAuthError) {
+        reportAccountBlocked(err.reason);
+        return;
+      }
+      toast.error(getReadableApiError(err, "Failed to authenticate with Telegram"));
     }
   };
 
@@ -123,9 +133,9 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
 
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <AuthInput
-          label="Ethiopian Phone Number"
+          label="Ethio Telecom Phone Number"
           type="tel"
-          placeholder="09XXXXXXXX or 07XXXXXXXX"
+          placeholder="09XXXXXXXX"
           value={phoneNumber}
           onChange={(e) => {
             setPhoneNumber(e.target.value);
@@ -142,6 +152,7 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
           <AuthInput
             label="Password"
             isPassword
+            maxLength={72}
             placeholder="Your account password"
             value={password}
             onChange={(e) => {

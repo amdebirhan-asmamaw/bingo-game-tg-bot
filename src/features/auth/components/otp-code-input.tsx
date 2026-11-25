@@ -19,21 +19,19 @@ export interface OtpCodeInputProps {
 export function OtpCodeInput({
   value,
   onChange,
-  length = 6,
+  length = 4,
   onComplete,
   disabled = false,
   error,
   onResend,
-  resendCooldownSeconds = 60,
+  resendCooldownSeconds = 30,
 }: OtpCodeInputProps) {
   const [timeLeft, setTimeLeft] = useState(resendCooldownSeconds);
   const [isResending, setIsResending] = useState(false);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // Split string into array of characters
   const digits = Array.from({ length }, (_, i) => value[i] || "");
 
-  // Timer countdown
   useEffect(() => {
     if (timeLeft <= 0) return;
     const interval = setInterval(() => {
@@ -43,23 +41,20 @@ export function OtpCodeInput({
   }, [timeLeft]);
 
   const handleChange = (index: number, char: string) => {
-    // Only accept numeric characters
     const cleanChar = char.replace(/\D/g, "");
     if (!cleanChar && char !== "") return;
 
     const newDigits = [...digits];
-    newDigits[index] = cleanChar.slice(-1); // Take last entered digit
+    newDigits[index] = cleanChar.slice(-1);
     const newOtp = newDigits.join("");
     onChange(newOtp);
 
     haptics.selection();
 
-    // Move to next box if filled
     if (cleanChar && index < length - 1) {
       inputRefs.current[index + 1]?.focus();
     }
 
-    // Trigger complete if filled
     if (newOtp.length === length && onComplete) {
       haptics.notification("success");
       onComplete(newOtp);
@@ -69,7 +64,6 @@ export function OtpCodeInput({
   const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Backspace") {
       if (!digits[index] && index > 0) {
-        // Move to previous box if current is already empty
         inputRefs.current[index - 1]?.focus();
         const newDigits = [...digits];
         newDigits[index - 1] = "";

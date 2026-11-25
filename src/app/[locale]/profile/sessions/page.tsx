@@ -5,14 +5,19 @@ import { LogOut, ShieldAlert, Smartphone, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
-import { useLogoutOtherSessionsMutation, useRevokeSessionMutation, useSessionsQuery } from "@/features/auth/auth.queries";
+import {
+  useLogoutOtherSessionsMutation,
+  useRevokeSessionMutation,
+  useSessionsQuery,
+} from "@/features/auth/auth.queries";
+import { getReadableApiError } from "@/lib/http/api-client";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
 
 export default function ActiveSessionsPage() {
   const t = useTranslations();
   const { isAuthenticated, openAuthModal } = useAuth();
-  const { data: sessions = [], isLoading, refetch } = useSessionsQuery(isAuthenticated);
+  const { data: sessions = [], isLoading, isError, refetch } = useSessionsQuery(isAuthenticated);
   const revokeMutation = useRevokeSessionMutation();
   const logoutOthersMutation = useLogoutOtherSessionsMutation();
 
@@ -20,11 +25,10 @@ export default function ActiveSessionsPage() {
     haptics.selection();
     try {
       await revokeMutation.mutateAsync(id);
-      const okMsg = "Session revoked";
-      toast.success(okMsg);
+      const revokedMsg = "Session revoked";
+      toast.success(revokedMsg);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Failed to revoke session";
-      toast.error(errMsg);
+      toast.error(getReadableApiError(err, "Failed to revoke session"));
     }
   };
 
@@ -32,12 +36,9 @@ export default function ActiveSessionsPage() {
     haptics.notification("warning");
     try {
       const res = await logoutOthersMutation.mutateAsync();
-      const okMsg =
-        res.message || `Logged out ${res.revokedCount ?? 0} other active session(s)`;
-      toast.success(okMsg);
+      toast.success(res.message || "Other sessions logged out");
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Failed to log out other devices";
-      toast.error(errMsg);
+      toast.error(getReadableApiError(err, "Failed to log out other devices"));
     }
   };
 
@@ -45,28 +46,28 @@ export default function ActiveSessionsPage() {
     <div className="space-y-4 pb-24">
       <SubpageHeader
         title={t("activeSessions")}
-        subtitle="Manage signed-in devices & refresh tokens"
+        subtitle={t("activeSessionsHint")}
         fallbackHref="/profile"
       />
 
       {!isAuthenticated ? (
         <div className="rounded-3xl border border-border bg-card p-6 text-center shadow-sm">
-          <p className="text-sm font-black text-foreground">Sign in to inspect your sessions</p>
+          <p className="text-sm font-black text-foreground">{t("signInToInspectSessions")}</p>
           <button
             type="button"
             onClick={() => openAuthModal()}
             className="mt-4 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-950"
           >
-            Sign In
+            {t("signIn")}
           </button>
         </div>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
             <div className="min-w-0">
-              <p className="text-xs font-extrabold text-foreground">Security Action</p>
+              <p className="text-xs font-extrabold text-foreground">{t("security")}</p>
               <p className="text-[10px] text-muted-foreground">
-                Revoke all devices except this browser/Mini App
+                {t("logoutOthersHint")}
               </p>
             </div>
             <button
@@ -76,7 +77,7 @@ export default function ActiveSessionsPage() {
               className="flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-[11px] font-black text-white hover:bg-rose-500 disabled:opacity-50"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Log Out Others</span>
+              <span>{t("logoutOthers")}</span>
             </button>
           </div>
 
@@ -89,16 +90,18 @@ export default function ActiveSessionsPage() {
                 />
               ))}
             </div>
-          ) : sessions.length === 0 ? (
+          ) : isError || sessions.length === 0 ? (
             <div className="rounded-2xl border border-border bg-card p-6 text-center">
               <ShieldAlert className="mx-auto h-7 w-7 text-muted-foreground" />
-              <p className="mt-2 text-xs font-bold text-foreground">No session details returned</p>
+              <p className="mt-2 text-xs font-bold text-foreground">
+                {isError ? t("failedToLoad") : t("noSessionsReturned")}
+              </p>
               <button
                 type="button"
-                onClick={() => refetch()}
+                onClick={() => void refetch()}
                 className="mt-3 rounded-xl border border-border bg-surface-raised px-4 py-1.5 text-xs font-bold"
               >
-                Refresh
+                {t("refresh")}
               </button>
             </div>
           ) : (
@@ -124,13 +127,13 @@ export default function ActiveSessionsPage() {
                           {s.deviceLabel || "Telegram / Web Session"}
                         </p>
                         {s.platform && (
-                          <span className="rounded-md border border-border bg-surface-raised px-1.5 py-0.2 text-[9px] font-bold uppercase text-muted-foreground">
+                          <span className="rounded-md border border-border bg-surface-raised px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted-foreground">
                             {s.platform}
                           </span>
                         )}
                         {s.isCurrent && (
                           <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-500">
-                            Current
+                            {t("currentDevice")}
                           </span>
                         )}
                       </div>
@@ -140,8 +143,7 @@ export default function ActiveSessionsPage() {
                         </p>
                       )}
                       <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
-                        Active:{" "}
-                        {new Date(s.lastUsedAt || s.lastActiveAt || s.createdAt).toLocaleString()}
+                        {new Date(s.lastUsedAt || s.createdAt).toLocaleString()}
                       </p>
                     </div>
                   </div>

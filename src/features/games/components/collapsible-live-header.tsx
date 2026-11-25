@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import { Info } from "lucide-react";
 import { haptics } from "@/lib/telegram/haptics";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 import type { CalledBall } from "../live-state-engine";
 
 interface CollapsibleLiveHeaderProps {
@@ -12,6 +14,7 @@ interface CollapsibleLiveHeaderProps {
   ruleType: string;
   calledBalls: CalledBall[];
   onOpenCallerBoard: () => void;
+  onOpenRuleDetail?: () => void;
 }
 
 export function CollapsibleLiveHeader({
@@ -22,6 +25,7 @@ export function CollapsibleLiveHeader({
   ruleType,
   calledBalls,
   onOpenCallerBoard,
+  onOpenRuleDetail,
 }: CollapsibleLiveHeaderProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -43,11 +47,11 @@ export function CollapsibleLiveHeader({
         {/* Left: Latest Drawn Ball */}
         <div className="flex items-center gap-2">
           {latestBall ? (
-            <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-300 font-black text-slate-950 shadow-md shadow-amber-500/30 ring-2 ring-amber-400 animate-pulse">
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-300 font-black text-slate-950 shadow-md shadow-amber-500/30 ring-2 ring-amber-400">
               <span className="text-[10px] absolute top-1 left-1.5 opacity-80 leading-none">
                 {latestBall.letter}
               </span>
-              <span className="text-base font-black mt-1">{latestBall.number}</span>
+              <span className="text-base font-black mt-1 tabular-nums">{latestBall.number}</span>
             </div>
           ) : (
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-raised border border-border text-lg">
@@ -60,14 +64,14 @@ export function CollapsibleLiveHeader({
             {recentBalls.map((b, idx) => (
               <div
                 key={idx}
-                className="flex h-7 w-7 items-center justify-center rounded-xl bg-surface-raised border border-border text-[10px] font-bold text-foreground"
+                className="flex h-7 w-7 items-center justify-center rounded-xl bg-surface-raised border border-border text-[10px] font-bold text-foreground tabular-nums"
               >
                 {b.letter}
                 {b.number}
               </div>
             ))}
             {calledBalls.length > 0 && (
-              <span className="text-[10px] text-muted-foreground ml-1 font-semibold">
+              <span className="text-[10px] text-muted-foreground ml-1 font-semibold tabular-nums">
                 ({calledBalls.length}/75)
               </span>
             )}
@@ -93,8 +97,8 @@ export function CollapsibleLiveHeader({
             <span className="text-[9px] uppercase tracking-wider text-muted-foreground block">
               Prize
             </span>
-            <span className="text-xs font-black text-amber-500">
-              {prizePool.toLocaleString()} ETB
+            <span className="text-xs font-black text-amber-500 tabular-nums">
+              {formatMoney(prizePool)} {CURRENCY}
             </span>
           </div>
 
@@ -116,9 +120,18 @@ export function CollapsibleLiveHeader({
 
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">Active Rule:</span>
-            <span className="rounded-lg bg-purple-500/10 px-2 py-0.5 font-bold text-purple-600 dark:text-purple-400 border border-purple-500/20">
-              {ruleType.replace(/_/g, " ")}
-            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                haptics.selection();
+                onOpenRuleDetail?.();
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-purple-500/10 px-2 py-0.5 font-bold text-purple-600 dark:text-purple-400 border border-purple-500/20 hover:bg-purple-500/20"
+            >
+              <span>{ruleType.replace(/_/g, " ")}</span>
+              {onOpenRuleDetail && <Info className="h-3 w-3" />}
+            </button>
           </div>
 
           <div className="flex items-center justify-between">

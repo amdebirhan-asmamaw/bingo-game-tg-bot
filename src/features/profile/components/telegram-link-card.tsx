@@ -4,44 +4,53 @@ import React from "react";
 import { Link2, Unlink, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
-import { useLinkTelegramMutation, useUnlinkTelegramMutation } from "@/features/auth/auth.queries";
+import {
+  useStartTelegramLinkChallengeMutation,
+  useUnlinkTelegramMutation,
+} from "@/features/auth/auth.queries";
+import { getReadableApiError } from "@/lib/http/api-client";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { getTelegramInitData } from "@/lib/telegram/telegram-sdk";
 import { haptics } from "@/lib/telegram/haptics";
 
 export function TelegramLinkCard() {
-  const { user } = useAuth();
-  const { user: tgUser } = useTma();
-  const linkMutation = useLinkTelegramMutation();
+  const { user, openAuthModal } = useAuth();
+  const { user: tgUser, initData } = useTma();
+  const linkChallengeMutation = useStartTelegramLinkChallengeMutation();
   const unlinkMutation = useUnlinkTelegramMutation();
 
   const isLinked = Boolean(user?.telegramId);
-  const initData = typeof window !== "undefined" ? getTelegramInitData() : "";
 
   const handleLink = async () => {
     haptics.selection();
     if (!initData) {
-      const noInitMsg = "Open this app inside Telegram to link your Telegram account.";
-      toast.info(noInitMsg);
+      const infoMsg = "Open Friends Bingo inside Telegram to link your Telegram account.";
+      toast.info(infoMsg);
       return;
     }
 
     try {
-      await linkMutation.mutateAsync(initData);
-      haptics.notification("success");
-      const okMsg = "Telegram account linked!";
-      toast.success(okMsg);
+      const result = await linkChallengeMutation.mutateAsync(initData);
+      if (result.status === "already_linked") {
+        haptics.notification("success");
+        const okMsg = "Telegram account is already linked!";
+        toast.success(okMsg);
+        return;
+      }
+      // Open phone OTP verification modal pre-filled with the current user's phone number;
+      // backend `POST /auth/telegram/complete` links `telegramId` to the existing phone account.
+      haptics.selection();
+      openAuthModal("link_phone", result.ticket, user?.phoneNumber ?? null);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Failed to link Telegram account";
-      toast.error(errMsg);
+      haptics.notification("error");
+      toast.error(getReadableApiError(err, "Failed to link Telegram account"));
     }
   };
 
   const handleUnlink = async () => {
     haptics.selection();
     if (!user?.hasPassword) {
-      const needPwMsg = "Set an account password first before unlinking Telegram.";
-      toast.warning(needPwMsg);
+      const warnMsg = "Set an account password first before unlinking Telegram.";
+      toast.warning(warnMsg);
       return;
     }
 
@@ -51,8 +60,8 @@ export function TelegramLinkCard() {
       const okMsg = "Telegram account unlinked.";
       toast.success(okMsg);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Failed to unlink Telegram";
-      toast.error(errMsg);
+      haptics.notification("error");
+      toast.error(getReadableApiError(err, "Failed to unlink Telegram"));
     }
   };
 
@@ -106,11 +115,11 @@ export function TelegramLinkCard() {
         <button
           type="button"
           onClick={() => void handleLink()}
-          disabled={linkMutation.isPending}
+          disabled={linkChallengeMutation.isPending}
           className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 py-2 text-[11px] font-extrabold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-60"
         >
           <Link2 className="h-3.5 w-3.5" />
-          <span>{linkMutation.isPending ? "Linking..." : "Connect Current Telegram"}</span>
+          <span>{linkChallengeMutation.isPending ? "Verifying..." : "Connect Current Telegram"}</span>
         </button>
       )}
     </div>

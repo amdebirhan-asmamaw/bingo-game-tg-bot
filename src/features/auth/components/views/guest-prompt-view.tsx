@@ -2,8 +2,11 @@
 
 import React from "react";
 import { AuthModalMode } from "../../auth.types";
+import { AccountBlockedAuthError } from "../../auth.api";
+import { useAuth } from "../../use-auth";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { useTelegramAuthMutation } from "../../auth.queries";
+import { getReadableApiError } from "@/lib/http/api-client";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Send, LogIn, UserPlus, Sparkles } from "lucide-react";
@@ -15,6 +18,7 @@ interface GuestPromptViewProps {
 
 export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps) {
   const { isTma, initData } = useTma();
+  const { reportAccountBlocked } = useAuth();
   const telegramAuthMutation = useTelegramAuthMutation();
 
   const handleTelegramAuth = async () => {
@@ -23,19 +27,22 @@ export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps)
       const res = await telegramAuthMutation.mutateAsync(initData);
       if (res.status === "authenticated") {
         haptics.notification("success");
-        const successMsg = "Connected with Telegram!";
-        toast.success(successMsg);
+        const bonusNote =
+          res.welcomeBonusCartelasAwarded && res.welcomeBonusCartelasAwarded > 0
+            ? ` 🎉 +${res.welcomeBonusCartelasAwarded} Bonus Cartelas!`
+            : "";
+        toast.success(`Connected with Telegram!${bonusNote}`);
         onSuccess();
       } else if (res.status === "needs_phone") {
         onNavigate("link_phone", res.ticket);
       }
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Failed to connect Telegram";
-      toast.error(msg);
+      if (err instanceof AccountBlockedAuthError) {
+        reportAccountBlocked(err.reason);
+        return;
+      }
+      toast.error(getReadableApiError(err, "Failed to connect Telegram"));
     }
   };
 
@@ -93,10 +100,6 @@ export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps)
           <UserPlus className="h-4 w-4" />
           Create New Account
         </button>
-      </div>
-
-      <div className="rounded-2xl border border-dashed border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-        🎁 New players get 10 Free Bonus Cartelas on registration!
       </div>
     </div>
   );

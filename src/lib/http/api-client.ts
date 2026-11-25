@@ -6,16 +6,27 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 export class ApiError extends Error {
   public readonly status: number;
   public readonly data: unknown;
-  /** Backend machine-readable error code (e.g. `ALREADY_USED`), when provided. */
+  /** Backend machine-readable error code (e.g. `ALREADY_USED`, `USER_BLOCKED`), when provided. */
   public readonly code: string | null;
+  /** Optional reason field (e.g. ban reason for `USER_BLOCKED`). */
+  public readonly reason: string | null;
+  /** Optional Retry-After header parsed as seconds. */
+  public readonly retryAfterSeconds: number | null;
   public readonly response: { data: unknown; status: number };
 
-  constructor(status: number, message: string, data?: unknown) {
+  constructor(
+    status: number,
+    message: string,
+    data?: unknown,
+    retryAfterSeconds: number | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.data = data ?? null;
     this.code = extractErrorCode(data);
+    this.reason = extractErrorReason(data);
+    this.retryAfterSeconds = retryAfterSeconds;
     // Preserve `.response` shape for callers reading `err?.response?.data?.message`
     this.response = { data: this.data, status };
   }
@@ -28,6 +39,8 @@ export interface RequestOptions {
   baseUrl?: string;
   cache?: RequestCache;
   timeoutMs?: number;
+  /** When true, a 401 response will not trigger global session sign-out. */
+  skipSessionExpiredHandler?: boolean;
 }
 
 export interface ApiResponse<T = unknown> {
@@ -50,9 +63,16 @@ function isInitDataWithinFreshnessWindow(initData: string, maxAgeSeconds = 7200)
 }
 
 let sessionExpiredHandler: (() => void) | null = null;
+let accountBlockedHandler: ((reason?: string | null) => void) | null = null;
 
 export function registerSessionExpiredHandler(handler: (() => void) | null): void {
   sessionExpiredHandler = handler;
+}
+
+export function registerAccountBlockedHandler(
+  handler: ((reason?: string | null) => void) | null,
+): void {
+  accountBlockedHandler = handler;
 }
 
 function buildRequestUrl(
@@ -111,7 +131,7 @@ function createRequestSignal(
   };
 }
 
-/** Backend errors arrive as `{ success: false, error: { message, code } }`; unwrap that envelope. */
+/** Backend errors arrive as `{ success: false, error: { message, code, reason?, details? } }`; unwrap that envelope. */
 function unwrapErrorRecord(payload: unknown): Record<string, unknown> | null {
   if (!payload || typeof payload !== "object") return null;
   const record = payload as Record<string, unknown>;
@@ -126,8 +146,30 @@ function extractErrorCode(payload: unknown): string | null {
   return record && typeof record.code === "string" && record.code ? record.code : null;
 }
 
+function extractErrorReason(payload: unknown): string | null {
+  const record = unwrapErrorRecord(payload);
+  if (!record) return null;
+  if (typeof record.reason === "string" && record.reason.trim()) return record.reason.trim();
+  const details =
+    record.details && typeof record.details === "object"
+      ? (record.details as Record<string, unknown>)
+      : null;
+  if (typeof details?.reason === "string" && details.reason.trim()) return details.reason.trim();
+  return null;
+}
+
 export function getApiErrorCode(err: unknown): string | null {
   return err instanceof ApiError ? err.code : null;
+}
+
+export function getReadableApiError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.message.trim().length > 0) {
+    return err.message;
+  }
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return fallback;
 }
 
 function extractErrorMessage(payload: unknown, status: number): string {
@@ -144,6 +186,17 @@ function extractErrorMessage(payload: unknown, status: number): string {
     }
   }
   return `Request failed with status ${status}`;
+}
+
+function parseRetryAfter(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const asNum = Number(headerValue);
+  if (Number.isFinite(asNum) && asNum >= 0) return Math.ceil(asNum);
+  const asDate = Date.parse(headerValue);
+  if (!Number.isNaN(asDate)) {
+    return Math.max(0, Math.ceil((asDate - Date.now()) / 1000));
+  }
+  return null;
 }
 
 async function request<T = unknown>(
@@ -199,14 +252,26 @@ async function request<T = unknown>(
     }
 
     if (!response.ok) {
-      if (response.status === 401 && sessionExpiredHandler) {
-        sessionExpiredHandler();
-      }
-      throw new ApiError(
+      const retryAfterSeconds = parseRetryAfter(response.headers.get("retry-after"));
+      const apiErr = new ApiError(
         response.status,
         extractErrorMessage(parsed, response.status),
         parsed,
+        retryAfterSeconds,
       );
+
+      if (response.status === 403 && apiErr.code === "USER_BLOCKED" && accountBlockedHandler) {
+        accountBlockedHandler(apiErr.reason || apiErr.message);
+      } else if (
+        response.status === 401 &&
+        sessionExpiredHandler &&
+        !options?.skipSessionExpiredHandler &&
+        response.headers.get("x-auth-session-valid") !== "true"
+      ) {
+        sessionExpiredHandler();
+      }
+
+      throw apiErr;
     }
 
     return {

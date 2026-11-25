@@ -183,11 +183,12 @@ export interface WithdrawalRecord {
   paidAt?: string | null;
 }
 
+export interface RegistrationCashbackTier {
+  minCartelasInSession: number;
+  rewardEtb: string;
+}
+
 export interface RegistrationCashbackConfig {
   enabled: boolean;
-  minimumCartelas?: number;
-  cartelaThreshold?: number;
-  cashbackAmount?: string | number;
-  rewardBonusCartelas?: number;
-  description?: string | null;
+  tiers: RegistrationCashbackTier[];
 }

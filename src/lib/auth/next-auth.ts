@@ -2,11 +2,12 @@ import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import type { User } from "@/features/auth/auth.types";
 import {
-  extractBackendErrorMessage,
+  extractBackendErrorDetails,
+  fetchWithTimeout,
   getBackendApiUrl,
   parseJwtExpiryMs,
   parseTelegramInitDataPayload,
-  refreshBackendSession,
+  refreshBackendSessionDetailed,
   unwrapBackendData,
   type BackendAuthPayload,
 } from "./backend-fetch";
@@ -27,8 +28,39 @@ export function getNextAuthSecret(): string {
   if (configured && configured.trim().length > 0) {
     return configured.trim();
   }
-  // Safe development fallback; production deployments must set NEXTAUTH_SECRET
+  // Fail closed in production runtime; allow safe fallback during local dev or Next.js build static analysis
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error(
+      "NEXTAUTH_SECRET (or AUTH_SECRET) must be set in production environments.",
+    );
+  }
   return "friends-bingo-dev-nextauth-secret-set-NEXTAUTH_SECRET-in-prod";
+}
+
+function throwFromBackendError(
+  status: number,
+  raw: unknown,
+  fallback: string,
+): never {
+  const err = extractBackendErrorDetails(raw, fallback);
+  if (status === 403 && err.code === "USER_BLOCKED") {
+    throw new Error(`USER_BLOCKED|${err.reason || err.message}`);
+  }
+  throw new Error(err.message);
+}
+
+function extractDeviceMetaFields(credentials: Record<string, string | undefined>) {
+  const platform = credentials.platform?.trim() || undefined;
+  const deviceLabel = credentials.deviceLabel?.trim() || undefined;
+  const userAgent = credentials.userAgent?.trim() || undefined;
+  return {
+    ...(platform ? { platform } : {}),
+    ...(deviceLabel ? { deviceLabel } : {}),
+    ...(userAgent ? { userAgent } : {}),
+  };
 }
 
 function toSafeUser(user: User): User {
@@ -41,7 +73,6 @@ function toSafeUser(user: User): User {
     gamePushMode: user.gamePushMode,
     telegramId: user.telegramId ?? null,
     telegramUsername: user.telegramUsername ?? null,
-    telegramFirstName: user.telegramFirstName ?? null,
     autoMarkGranted: Boolean(user.autoMarkGranted),
     autoBingoGranted: Boolean(user.autoBingoGranted),
     autoMarkEnabled: Boolean(user.autoMarkEnabled),
@@ -61,7 +92,7 @@ export const authOptions: NextAuthOptions = {
   secret: getNextAuthSecret(),
   session: {
     strategy: "jwt",
-    maxAge: 30 * 24 * 60 * 60, // 30 days (backed by NestJS refresh token)
+    maxAge: 90 * 24 * 60 * 60, // 90 days (matches NestJS REFRESH_TOKEN_EXPIRES_DAYS)
   },
   cookies: {
     sessionToken: {
@@ -85,6 +116,9 @@ export const authOptions: NextAuthOptions = {
         phoneNumber: { label: "Phone Number", type: "text" },
         password: { label: "Password", type: "password" },
         deviceId: { label: "Device ID", type: "text" },
+        platform: { label: "Platform", type: "text" },
+        deviceLabel: { label: "Device Label", type: "text" },
+        userAgent: { label: "User Agent", type: "text" },
       },
       async authorize(credentials) {
         if (!credentials?.phoneNumber || !credentials?.password) {
@@ -92,20 +126,25 @@ export const authOptions: NextAuthOptions = {
         }
 
         const deviceId = credentials.deviceId?.trim() || undefined;
-        const response = await fetch(`${getBackendApiUrl()}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            phoneNumber: credentials.phoneNumber,
-            password: credentials.password,
-            ...(deviceId ? { deviceId } : {}),
-          }),
-          cache: "no-store",
-        });
+        const response = await fetchWithTimeout(
+          `${getBackendApiUrl()}/auth/login`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              phoneNumber: credentials.phoneNumber,
+              password: credentials.password,
+              ...(deviceId ? { deviceId } : {}),
+              ...extractDeviceMetaFields(credentials),
+            }),
+            cache: "no-store",
+          },
+          15_000,
+        );
 
         const raw = await response.json().catch(() => null);
         if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Invalid phone number or password"));
+          throwFromBackendError(response.status, raw, "Invalid phone number or password");
         }
 
         const data = unwrapBackendData<BackendAuthPayload>(raw);
@@ -120,6 +159,8 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
+          bonusGranted: data.bonusGranted,
         };
       },
     }),
@@ -133,6 +174,9 @@ export const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" },
         otp: { label: "OTP", type: "text" },
         deviceId: { label: "Device ID", type: "text" },
+        platform: { label: "Platform", type: "text" },
+        deviceLabel: { label: "Device Label", type: "text" },
+        userAgent: { label: "User Agent", type: "text" },
       },
       async authorize(credentials) {
         if (
@@ -145,22 +189,27 @@ export const authOptions: NextAuthOptions = {
         }
 
         const deviceId = credentials.deviceId?.trim() || undefined;
-        const response = await fetch(`${getBackendApiUrl()}/auth/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fullName: credentials.fullName.trim(),
-            phoneNumber: credentials.phoneNumber,
-            password: credentials.password,
-            otp: credentials.otp.trim(),
-            ...(deviceId ? { deviceId } : {}),
-          }),
-          cache: "no-store",
-        });
+        const response = await fetchWithTimeout(
+          `${getBackendApiUrl()}/auth/register`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              fullName: credentials.fullName.trim(),
+              phoneNumber: credentials.phoneNumber,
+              password: credentials.password,
+              otp: credentials.otp.trim(),
+              ...(deviceId ? { deviceId } : {}),
+              ...extractDeviceMetaFields(credentials),
+            }),
+            cache: "no-store",
+          },
+          15_000,
+        );
 
         const raw = await response.json().catch(() => null);
         if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Registration failed"));
+          throwFromBackendError(response.status, raw, "Registration failed");
         }
 
         const data = unwrapBackendData<BackendAuthPayload>(raw);
@@ -175,6 +224,8 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
+          bonusGranted: data.bonusGranted,
         };
       },
     }),
@@ -185,21 +236,20 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         initData: { label: "Init Data", type: "text" },
         deviceId: { label: "Device ID", type: "text" },
+        platform: { label: "Platform", type: "text" },
+        deviceLabel: { label: "Device Label", type: "text" },
+        userAgent: { label: "User Agent", type: "text" },
       },
       async authorize(credentials) {
         const rawInitData = credentials?.initData?.trim() || "";
         const deviceId = credentials?.deviceId?.trim() || undefined;
         const telegramPayload = rawInitData ? parseTelegramInitDataPayload(rawInitData) : null;
 
-        const requestBody: {
-          initData?: string;
-          telegram?: NonNullable<ReturnType<typeof parseTelegramInitDataPayload>>;
-          deviceId?: string;
-        } = {};
+        const requestBody: Record<string, unknown> = {
+          ...(deviceId ? { deviceId } : {}),
+          ...extractDeviceMetaFields(credentials ?? {}),
+        };
 
-        if (deviceId) {
-          requestBody.deviceId = deviceId;
-        }
         if (rawInitData) {
           requestBody.initData = rawInitData;
         }
@@ -223,16 +273,20 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Telegram authentication data is missing");
         }
 
-        const response = await fetch(`${getBackendApiUrl()}/auth/telegram/start`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestBody),
-          cache: "no-store",
-        });
+        const response = await fetchWithTimeout(
+          `${getBackendApiUrl()}/auth/telegram/start`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(requestBody),
+            cache: "no-store",
+          },
+          15_000,
+        );
 
         const raw = await response.json().catch(() => null);
         if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Telegram authentication failed"));
+          throwFromBackendError(response.status, raw, "Telegram authentication failed");
         }
 
         const data = unwrapBackendData<{
@@ -243,6 +297,8 @@ export const authOptions: NextAuthOptions = {
           refreshToken?: string;
           user?: User;
           welcomeBonusCartelasAwarded?: number;
+          welcomeBonusDeniedReason?: string | null;
+          bonusGranted?: boolean;
         }>(raw);
 
         if (data?.status === "needs_phone" && data.ticket) {
@@ -266,6 +322,8 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
+          bonusGranted: data.bonusGranted,
         };
       },
     }),
@@ -278,6 +336,9 @@ export const authOptions: NextAuthOptions = {
         phoneNumber: { label: "Phone Number", type: "text" },
         otp: { label: "OTP", type: "text" },
         deviceId: { label: "Device ID", type: "text" },
+        platform: { label: "Platform", type: "text" },
+        deviceLabel: { label: "Device Label", type: "text" },
+        userAgent: { label: "User Agent", type: "text" },
       },
       async authorize(credentials) {
         if (!credentials?.ticket || !credentials?.phoneNumber || !credentials?.otp) {
@@ -285,21 +346,26 @@ export const authOptions: NextAuthOptions = {
         }
 
         const deviceId = credentials.deviceId?.trim() || undefined;
-        const response = await fetch(`${getBackendApiUrl()}/auth/telegram/complete`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ticket: credentials.ticket,
-            phoneNumber: credentials.phoneNumber,
-            otp: credentials.otp.trim(),
-            ...(deviceId ? { deviceId } : {}),
-          }),
-          cache: "no-store",
-        });
+        const response = await fetchWithTimeout(
+          `${getBackendApiUrl()}/auth/telegram/complete`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ticket: credentials.ticket,
+              phoneNumber: credentials.phoneNumber,
+              otp: credentials.otp.trim(),
+              ...(deviceId ? { deviceId } : {}),
+              ...extractDeviceMetaFields(credentials),
+            }),
+            cache: "no-store",
+          },
+          15_000,
+        );
 
         const raw = await response.json().catch(() => null);
         if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Invalid OTP code"));
+          throwFromBackendError(response.status, raw, "Invalid OTP code");
         }
 
         const data = unwrapBackendData<BackendAuthPayload>(raw);
@@ -314,6 +380,8 @@ export const authOptions: NextAuthOptions = {
           refreshToken: data.refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded: data.welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: data.welcomeBonusDeniedReason ?? null,
+          bonusGranted: data.bonusGranted,
         };
       },
     }),
@@ -328,6 +396,8 @@ export const authOptions: NextAuthOptions = {
           refreshToken,
           deviceId,
           welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason,
+          bonusGranted,
           ...safeProfile
         } = user;
 
@@ -339,11 +409,14 @@ export const authOptions: NextAuthOptions = {
           accessTokenExpires: accessToken ? parseJwtExpiryMs(accessToken) : Date.now(),
           user: toSafeUser(safeProfile as User),
           welcomeBonusCartelasAwarded,
+          welcomeBonusDeniedReason: welcomeBonusDeniedReason ?? null,
+          bonusGranted,
           error: undefined,
+          blockedReason: undefined,
         };
       }
 
-      // Allow updating profile metadata via session update()
+      // Allow updating profile metadata via session update({ user })
       if (trigger === "update" && session?.user) {
         return {
           ...token,
@@ -370,8 +443,17 @@ export const authOptions: NextAuthOptions = {
         };
       }
 
-      const refreshed = await refreshBackendSession(token.refreshToken, token.deviceId);
-      if (!refreshed) {
+      const refreshed = await refreshBackendSessionDetailed(token.refreshToken, token.deviceId);
+      if (!refreshed.ok) {
+        if (refreshed.blocked) {
+          return {
+            ...token,
+            accessToken: undefined,
+            refreshToken: undefined,
+            error: "UserBlockedError",
+            blockedReason: refreshed.reason,
+          };
+        }
         return {
           ...token,
           accessToken: undefined,
@@ -382,11 +464,12 @@ export const authOptions: NextAuthOptions = {
 
       return {
         ...token,
-        accessToken: refreshed.accessToken,
-        refreshToken: refreshed.refreshToken,
-        accessTokenExpires: parseJwtExpiryMs(refreshed.accessToken),
-        user: refreshed.user ? toSafeUser(refreshed.user) : token.user,
+        accessToken: refreshed.data.accessToken,
+        refreshToken: refreshed.data.refreshToken,
+        accessTokenExpires: parseJwtExpiryMs(refreshed.data.accessToken),
+        user: refreshed.data.user ? toSafeUser(refreshed.data.user) : token.user,
         error: undefined,
+        blockedReason: undefined,
       };
     },
 
@@ -398,7 +481,10 @@ export const authOptions: NextAuthOptions = {
         user: isValid ? token.user : undefined,
         authenticated: isValid,
         welcomeBonusCartelasAwarded: token.welcomeBonusCartelasAwarded,
+        welcomeBonusDeniedReason: token.welcomeBonusDeniedReason ?? null,
+        bonusGranted: token.bonusGranted,
         error: token.error,
+        blockedReason: token.blockedReason ?? null,
       };
     },
   },
@@ -407,14 +493,18 @@ export const authOptions: NextAuthOptions = {
     async signOut({ token }) {
       if (token?.refreshToken) {
         try {
-          await fetch(`${getBackendApiUrl()}/auth/logout`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              refreshToken: token.refreshToken,
-              ...(token.deviceId ? { deviceId: token.deviceId } : {}),
-            }),
-          });
+          await fetchWithTimeout(
+            `${getBackendApiUrl()}/auth/logout`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                refreshToken: token.refreshToken,
+                ...(token.deviceId ? { deviceId: token.deviceId } : {}),
+              }),
+            },
+            8_000,
+          );
         } catch {
           // Best-effort revocation on signOut
         }

@@ -4,19 +4,30 @@ import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { OtpCodeInput } from "../otp-code-input";
 import { useRequestTelegramOtpMutation, useCompleteTelegramAuthMutation } from "../../auth.queries";
-import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
+import { AccountBlockedAuthError } from "../../auth.api";
+import { useAuth } from "../../use-auth";
+import { getReadableApiError } from "@/lib/http/api-client";
+import {
+  INVALID_PHONE_MESSAGE,
+  isValidEthiopianPhone,
+  toLocalEthiopianPhone,
+} from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Phone, ArrowRight, ArrowLeft, ShieldCheck } from "lucide-react";
 
 interface PhoneLinkViewProps {
   ticket: string;
+  initialPhone?: string | null;
   onSuccess: () => void;
 }
 
-export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
+export function PhoneLinkView({ ticket, initialPhone, onSuccess }: PhoneLinkViewProps) {
+  const { reportAccountBlocked } = useAuth();
   const [step, setStep] = useState<"phone" | "otp">("phone");
-  const [phoneNumber, setPhoneNumber] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState(() =>
+    initialPhone ? toLocalEthiopianPhone(initialPhone) : "",
+  );
   const [otp, setOtp] = useState("");
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
@@ -27,7 +38,7 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!phoneNumber.trim() || !isValidEthiopianPhone(phoneNumber)) {
-      setPhoneError("Enter a valid Ethiopian phone number");
+      setPhoneError(INVALID_PHONE_MESSAGE);
       haptics.notification("error");
       return;
     }
@@ -44,23 +55,16 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
       setStep("otp");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send SMS code";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to send SMS code"));
     }
   };
 
   const handleResendOtp = async () => {
     try {
-      await requestOtpMutation.mutateAsync({ ticket, phoneNumber });
-      const resendMsg = "New code sent via SMS!";
-      toast.success(resendMsg);
+      const res = await requestOtpMutation.mutateAsync({ ticket, phoneNumber });
+      toast.success(res.message || "New code sent via SMS!");
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to resend code";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to resend code"));
     }
   };
 
@@ -82,18 +86,26 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
       });
 
       haptics.notification("success");
-      const bonusText = res.welcomeBonusCartelasAwarded
-        ? ` 🎉 Awarded ${res.welcomeBonusCartelasAwarded} Free Cartelas!`
-        : "";
-      const successMsg = `Account linked successfully!${bonusText}`;
-      toast.success(successMsg);
+      if (res.welcomeBonusCartelasAwarded && res.welcomeBonusCartelasAwarded > 0) {
+        toast.success(
+          `Account linked! 🎉 Awarded ${res.welcomeBonusCartelasAwarded} Free Cartelas!`,
+        );
+      } else {
+        const linkedMsg = "Telegram account linked successfully!";
+        toast.success(linkedMsg);
+        if (res.welcomeBonusDeniedReason === "DEVICE_ALREADY_CLAIMED") {
+          const deniedMsg = "Welcome bonus was already claimed on this device.";
+          toast.info(deniedMsg);
+        }
+      }
       onSuccess();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (err instanceof Error ? err.message : null) ||
-        "Invalid OTP code";
+      if (err instanceof AccountBlockedAuthError) {
+        reportAccountBlocked(err.reason);
+        return;
+      }
+      const msg = getReadableApiError(err, "Invalid OTP code");
       setOtpError(msg);
       toast.error(msg);
     }
@@ -112,17 +124,17 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
         </h2>
         <p className="mt-1 text-xs text-muted-foreground">
           {step === "phone"
-            ? "Link your Ethiopian phone number to receive cash payouts and save your game stats."
-            : `Enter the SMS code sent to ${toLocalEthiopianPhone(phoneNumber)}`}
+            ? "Verify your Ethio Telecom phone number via SMS to connect your Telegram account."
+            : `Enter the 4-digit SMS code sent to ${toLocalEthiopianPhone(phoneNumber)}`}
         </p>
       </div>
 
       {step === "phone" ? (
         <form onSubmit={handleSendOtp} className="space-y-3.5">
           <AuthInput
-            label="Ethiopian Phone Number"
+            label="Ethio Telecom Phone Number"
             type="tel"
-            placeholder="09XXXXXXXX or 07XXXXXXXX"
+            placeholder="09XXXXXXXX"
             value={phoneNumber}
             onChange={(e) => {
               setPhoneNumber(e.target.value);
@@ -150,6 +162,7 @@ export function PhoneLinkView({ ticket, onSuccess }: PhoneLinkViewProps) {
             <OtpCodeInput
               value={otp}
               length={4}
+              resendCooldownSeconds={30}
               onChange={(val) => {
                 setOtp(val);
                 if (otpError) setOtpError(null);

@@ -25,10 +25,16 @@ export async function previewTelebirrReceipt(
   try {
     const { data } = await apiClient.get<LookupResponse>(
       `/telebirr-receipt/${encodeURIComponent(transactionRef)}`,
-      { baseUrl: "/api", timeoutMs: 12_000 },
+      {
+        baseUrl: "/api",
+        params: config.receiptBaseUrl ? { baseUrl: config.receiptBaseUrl } : undefined,
+        timeoutMs: 12_000,
+      },
     );
     lookup = data;
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "request_failed";
+    void walletApi.reportTelebirrLookupFailure(transactionRef, `proxy_error: ${detail}`);
     return { status: "previewUnavailable" };
   }
 

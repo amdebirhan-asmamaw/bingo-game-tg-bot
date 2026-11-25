@@ -1,7 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
-import { useChangePasswordMutation, useRequestSetPasswordOtpMutation, useSetPasswordMutation } from "../auth.queries";
+import React, { useEffect, useState } from "react";
+import {
+  useChangePasswordMutation,
+  useRequestSetPasswordOtpMutation,
+  useSetPasswordMutation,
+} from "../auth.queries";
+import { OtpCodeInput } from "./otp-code-input";
+import { getReadableApiError } from "@/lib/http/api-client";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 
@@ -16,14 +22,11 @@ export function SecurityPasswordModal({
   onClose,
   hasPassword = true,
 }: SecurityPasswordModalProps) {
-  const [mode, setMode] = useState<"change" | "set">(hasPassword ? "change" : "set");
+  const mode: "change" | "set" = hasPassword ? "change" : "set";
 
-  // Change password fields
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-
-  // Set password fields
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
 
@@ -31,18 +34,34 @@ export function SecurityPasswordModal({
   const requestOtpMutation = useRequestSetPasswordOtpMutation();
   const setPasswordMutation = useSetPasswordMutation();
 
+  // Clear form state whenever modal opens/closes or hasPassword changes
+  useEffect(() => {
+    if (!isOpen) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setOtp("");
+      setOtpSent(false);
+    }
+  }, [isOpen, hasPassword]);
+
   if (!isOpen) return null;
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      const errLen = "New password must be at least 8 characters";
-      toast.error(errLen);
+    if (newPassword.length < 6) {
+      const msg = "New password must be at least 6 characters";
+      toast.error(msg);
+      return;
+    }
+    if (newPassword.length > 72) {
+      const msg = "New password cannot exceed 72 characters";
+      toast.error(msg);
       return;
     }
     if (newPassword !== confirmPassword) {
-      const errMatch = "Passwords do not match";
-      toast.error(errMatch);
+      const msg = "Passwords do not match";
+      toast.error(msg);
       return;
     }
 
@@ -52,15 +71,12 @@ export function SecurityPasswordModal({
         newPassword,
       });
       haptics.notification("success");
-      const successChangeMsg = "Password changed successfully!";
-      toast.success(successChangeMsg);
+      const okMsg = "Password changed successfully!";
+      toast.success(okMsg);
       onClose();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to change password";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to change password"));
     }
   };
 
@@ -69,32 +85,35 @@ export function SecurityPasswordModal({
       await requestOtpMutation.mutateAsync();
       setOtpSent(true);
       haptics.notification("success");
-      const otpSentMsg = "OTP sent to your registered phone number!";
-      toast.success(otpSentMsg);
+      const okMsg = "4-digit verification code sent to your registered phone!";
+      toast.success(okMsg);
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send OTP";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to send OTP"));
+      throw err;
     }
   };
 
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otp || otp.length < 4) {
-      const errOtp = "Please enter the OTP received on SMS";
-      toast.error(errOtp);
+      const msg = "Please enter the 4-digit OTP received via SMS";
+      toast.error(msg);
       return;
     }
-    if (newPassword.length < 8) {
-      const errLen = "New password must be at least 8 characters";
-      toast.error(errLen);
+    if (newPassword.length < 6) {
+      const msg = "New password must be at least 6 characters";
+      toast.error(msg);
+      return;
+    }
+    if (newPassword.length > 72) {
+      const msg = "New password cannot exceed 72 characters";
+      toast.error(msg);
       return;
     }
     if (newPassword !== confirmPassword) {
-      const errMatch = "Passwords do not match";
-      toast.error(errMatch);
+      const msg = "Passwords do not match";
+      toast.error(msg);
       return;
     }
 
@@ -104,15 +123,12 @@ export function SecurityPasswordModal({
         newPassword,
       });
       haptics.notification("success");
-      const successSetMsg = "Password set successfully!";
-      toast.success(successSetMsg);
+      const okMsg = "Password set successfully!";
+      toast.success(okMsg);
       onClose();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to set password";
-      toast.error(msg);
+      toast.error(getReadableApiError(err, "Failed to set password"));
     }
   };
 
@@ -131,40 +147,9 @@ export function SecurityPasswordModal({
             type="button"
             onClick={onClose}
             className="rounded-full p-1 text-muted-foreground hover:text-foreground"
+            aria-label="Close"
           >
             ✕
-          </button>
-        </div>
-
-        {/* Mode Switcher if user wants to switch between change and set */}
-        <div className="flex rounded-xl border border-border bg-surface-raised p-0.5 text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => {
-              haptics.selection();
-              setMode("change");
-            }}
-            className={`flex-1 rounded-lg py-1.5 transition ${
-              mode === "change"
-                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Change Existing
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              haptics.selection();
-              setMode("set");
-            }}
-            className={`flex-1 rounded-lg py-1.5 transition ${
-              mode === "set"
-                ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Set via OTP
           </button>
         </div>
 
@@ -175,6 +160,7 @@ export function SecurityPasswordModal({
               <input
                 type="password"
                 required
+                maxLength={72}
                 placeholder="••••••••"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -187,6 +173,7 @@ export function SecurityPasswordModal({
                 type="password"
                 required
                 minLength={6}
+                maxLength={72}
                 placeholder="At least 6 characters"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -199,6 +186,7 @@ export function SecurityPasswordModal({
                 type="password"
                 required
                 minLength={6}
+                maxLength={72}
                 placeholder="Repeat new password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -219,11 +207,11 @@ export function SecurityPasswordModal({
             {!otpSent ? (
               <div className="space-y-3 text-center py-2">
                 <p className="text-xs text-muted-foreground">
-                  We will send a one-time verification SMS code to your registered phone number.
+                  We will send a 4-digit verification SMS code to your registered phone number.
                 </p>
                 <button
                   type="button"
-                  onClick={handleRequestOtp}
+                  onClick={() => void handleRequestOtp().catch(() => {})}
                   disabled={requestOtpMutation.isPending}
                   className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 py-3 text-sm font-black text-white dark:text-slate-950 shadow-md transition hover:opacity-90 active:scale-95 disabled:opacity-50"
                 >
@@ -232,26 +220,17 @@ export function SecurityPasswordModal({
               </div>
             ) : (
               <>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-foreground">SMS Verification Code</label>
-                    <button
-                      type="button"
-                      onClick={handleRequestOtp}
-                      disabled={requestOtpMutation.isPending}
-                      className="text-[10px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
-                    >
-                      Resend SMS
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    maxLength={8}
-                    placeholder="123456"
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-foreground">
+                    4-Digit SMS Verification Code
+                  </label>
+                  <OtpCodeInput
                     value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm font-mono text-center text-foreground placeholder:text-muted-foreground/70 tracking-widest focus:border-purple-600 focus:outline-none"
+                    length={4}
+                    resendCooldownSeconds={30}
+                    onChange={setOtp}
+                    onResend={handleRequestOtp}
+                    disabled={setPasswordMutation.isPending}
                   />
                 </div>
                 <div>
@@ -260,6 +239,7 @@ export function SecurityPasswordModal({
                     type="password"
                     required
                     minLength={6}
+                    maxLength={72}
                     placeholder="At least 6 characters"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -272,6 +252,7 @@ export function SecurityPasswordModal({
                     type="password"
                     required
                     minLength={6}
+                    maxLength={72}
                     placeholder="Repeat password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -281,7 +262,7 @@ export function SecurityPasswordModal({
 
                 <button
                   type="submit"
-                  disabled={setPasswordMutation.isPending}
+                  disabled={setPasswordMutation.isPending || otp.length < 4}
                   className="w-full rounded-2xl bg-emerald-600 py-3 text-sm font-black text-white shadow-md transition hover:bg-emerald-500 active:scale-95 disabled:opacity-50"
                 >
                   {setPasswordMutation.isPending ? "Setting..." : "Confirm & Set Password"}

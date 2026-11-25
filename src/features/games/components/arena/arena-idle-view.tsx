@@ -4,10 +4,16 @@ import { Sparkles, Ticket } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 import type { OperationsSnapshot } from "../../games.types";
 
-export function ArenaIdleView({ nextSlots }: { nextSlots?: OperationsSnapshot["nextSlots"] }) {
+export function ArenaIdleView({
+  nextSlots,
+  showBigGamePromo = true,
+}: {
+  nextSlots?: OperationsSnapshot["nextSlots"];
+  showBigGamePromo?: boolean;
+}) {
   const t = useTranslations();
   return (
     <div className="space-y-4 py-2">
@@ -18,17 +24,19 @@ export function ArenaIdleView({ nextSlots }: { nextSlots?: OperationsSnapshot["n
         <div>
           <h3 className="text-lg font-black text-foreground">No Active Round</h3>
           <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-            Waiting for the next round to open. Big Game & scheduled slots appear below.
+            Waiting for the next round to open. Scheduled slots appear below.
           </p>
         </div>
-        <Link
-          href="/play/big-game"
-          onClick={() => haptics.selection()}
-          className="flex items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-black text-amber-600 dark:text-amber-300"
-        >
-          <Ticket className="h-4 w-4" />
-          <span>Open Big Game Hub →</span>
-        </Link>
+        {showBigGamePromo && (
+          <Link
+            href="/play/big-game"
+            onClick={() => haptics.selection()}
+            className="flex items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-black text-amber-600 dark:text-amber-300"
+          >
+            <Ticket className="h-4 w-4" />
+            <span>Open Big Game Hub →</span>
+          </Link>
+        )}
       </div>
 
       {nextSlots && nextSlots.length > 0 && (
@@ -47,11 +55,14 @@ export function ArenaIdleView({ nextSlots }: { nextSlots?: OperationsSnapshot["n
                     {slot.name || `Round #${slot.slotNumber ?? "Next"}`}
                   </p>
                   <p className="text-[10px] tabular-nums text-muted-foreground">
-                    Entry: {slot.entryFee.toLocaleString()} {CURRENCY}
+                    Entry: {formatMoney(slot.entryFee)} {CURRENCY}
+                    {slot.fixedPrizeAmount
+                      ? ` · Prize: ${formatMoney(slot.fixedPrizeAmount)} ${CURRENCY}`
+                      : ""}
                   </p>
                 </div>
-                <span className="rounded-lg border border-border bg-card px-2.5 py-1 text-[10px] font-bold text-muted-foreground">
-                  {slot.category || "STANDARD"}
+                <span className="rounded-lg border border-border bg-card px-2.5 py-1 text-[10px] font-bold uppercase text-muted-foreground">
+                  {(slot.category || "NORMAL").replace(/_/g, " ")}
                 </span>
               </div>
             ))}

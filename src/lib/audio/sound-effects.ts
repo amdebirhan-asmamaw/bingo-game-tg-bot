@@ -13,13 +13,29 @@ export type BingoSoundName =
   | "card_dab"
   | "button_tap";
 
+export interface PlaySoundOptions {
+  forcePreview?: boolean;
+  dedupeKey?: string;
+}
+
+const DEDUPE_TTL_MS = 15_000;
+const DEDUPE_MAX_ENTRIES = 64;
+
+const LOCALE_TO_SPEECH_LANG: Record<string, string> = {
+  en: "en-US",
+  am: "am-ET",
+  om: "om-ET",
+  ti: "ti-ET",
+};
+
 /**
  * Web Audio sound effects engine for Bingo with gesture unlocking,
- * audio context resumption, per-event granular preferences, and synthetic tone fallbacks.
+ * visibility guards, event deduplication, and synthetic tone fallbacks.
  */
 class SoundEffectsManager {
   private audioCtx: AudioContext | null = null;
   private soundBuffers = new Map<string, AudioBuffer>();
+  private recentDedupeKeys = new Map<string, number>();
   private prefs: SoundPreferences = getSoundPreferences();
   private isUnlocked = false;
 
@@ -34,7 +50,6 @@ class SoundEffectsManager {
     const events = ["click", "touchstart", "pointerdown"] as const;
     const unlock = () => {
       this.unlockAudio();
-      // One user gesture is enough; stop listening once the context is running.
       if (this.isUnlocked) {
         events.forEach((name) => window.removeEventListener(name, unlock));
       }
@@ -95,14 +110,30 @@ class SoundEffectsManager {
         return p.countdownTick;
       case "card_dab":
         return p.cardDab;
-      case "bingo_valid":
       case "winner_window":
-        return p.bingoFanfare;
+        return p.winnerWindow;
+      case "bingo_valid":
+        return p.validBingo;
       case "button_tap":
         return p.buttonTap;
       default:
         return true;
     }
+  }
+
+  private shouldSkipDedupe(dedupeKey: string | undefined): boolean {
+    if (!dedupeKey) return false;
+    const now = Date.now();
+    const prev = this.recentDedupeKeys.get(dedupeKey);
+    if (prev !== undefined && now - prev < DEDUPE_TTL_MS) {
+      return true;
+    }
+    this.recentDedupeKeys.set(dedupeKey, now);
+    if (this.recentDedupeKeys.size > DEDUPE_MAX_ENTRIES) {
+      const oldest = this.recentDedupeKeys.keys().next().value;
+      if (oldest !== undefined) this.recentDedupeKeys.delete(oldest);
+    }
+    return false;
   }
 
   private playSynthesizedTone(freq: number, duration: number, type: OscillatorType = "sine") {
@@ -123,9 +154,27 @@ class SoundEffectsManager {
     }
   }
 
-  public async playSound(soundName: BingoSoundName, forcePreview = false) {
+  public async playSound(
+    soundName: BingoSoundName,
+    optionsOrPreview: boolean | PlaySoundOptions = false,
+  ) {
     if (typeof window === "undefined") return;
+    const forcePreview =
+      typeof optionsOrPreview === "boolean"
+        ? optionsOrPreview
+        : Boolean(optionsOrPreview.forcePreview);
+    const dedupeKey =
+      typeof optionsOrPreview === "object" ? optionsOrPreview.dedupeKey : undefined;
+
+    if (
+      !forcePreview &&
+      typeof document !== "undefined" &&
+      document.visibilityState !== "visible"
+    ) {
+      return;
+    }
     if (!forcePreview && !this.isSoundAllowed(soundName)) return;
+    if (!forcePreview && this.shouldSkipDedupe(dedupeKey)) return;
 
     try {
       this.unlockAudio();
@@ -185,8 +234,12 @@ class SoundEffectsManager {
     }
   }
 
-  public announceBall(letter: string, number: number) {
-    void this.playSound("ball_called");
+  public announceBall(letter: string, number: number, dedupeKey?: string, locale?: string) {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    const effectiveKey = dedupeKey ?? `ball:${letter}:${number}`;
+    if (this.shouldSkipDedupe(`announce:${effectiveKey}`)) return;
+
+    void this.playSound("ball_called", { dedupeKey: `sound:${effectiveKey}` });
     const prefs = this.getPreferences();
 
     if (
@@ -196,9 +249,15 @@ class SoundEffectsManager {
       "speechSynthesis" in window
     ) {
       try {
+        window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(`${letter} ${number}`);
-        utterance.rate = 1.1;
-        utterance.volume = 0.8;
+        const docLang =
+          locale ||
+          (typeof document !== "undefined" ? document.documentElement.lang : "en") ||
+          "en";
+        utterance.lang = LOCALE_TO_SPEECH_LANG[docLang.slice(0, 2).toLowerCase()] ?? "en-US";
+        utterance.rate = 1.05;
+        utterance.volume = 0.85;
         window.speechSynthesis.speak(utterance);
       } catch {
         // Ignore speech synthesis errors

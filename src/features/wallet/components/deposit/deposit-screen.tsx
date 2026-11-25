@@ -95,7 +95,12 @@ export function DepositScreen() {
         haptics.selection();
         void flow.checkAgain();
       }}
+      onCancelAttempt={() => {
+        haptics.selection();
+        void flow.cancelAttempt();
+      }}
       onRetry={flow.dismissCard}
+      onDismiss={flow.dismissCard}
     />
   );
 

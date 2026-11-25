@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { CURRENCY, formatMoney } from "@/lib/utils/money.util";
 import type { WithdrawalRecord } from "../../wallet.types";
 import { PROVIDER_LABELS, isPaymentProvider } from "../../wallet.types";
 
@@ -110,7 +110,7 @@ export function WithdrawRequestsTable({
             <li key={w.id} className="flex items-center justify-between gap-3 bg-card px-3 py-2.5">
               <div className="min-w-0">
                 <p className="text-sm font-black tabular-nums text-foreground">
-                  {Number(w.amount).toLocaleString()} {CURRENCY}
+                  {formatMoney(w.amount) ?? `${w.amount} ${CURRENCY}`}
                 </p>
                 <p className="truncate text-[10px] text-muted-foreground tabular-nums">
                   {new Date(w.createdAt).toLocaleString()}

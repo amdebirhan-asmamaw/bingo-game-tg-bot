@@ -44,46 +44,70 @@ export const SOCKET_EVENTS = {
 } as const;
 
 export interface GameStatusChangedPayload {
-  sessionId: string;
+  id?: string;
+  sessionId?: string;
   previousStatus?: string;
   newStatus?: string;
   status?: string;
   reason?: string;
+  winnerWindowEndsAt?: string | null;
+  nextAutoCallAt?: string | null;
+  roundPausedUntil?: string | null;
+  cancelledReason?: string | null;
 }
 
 export interface OperationUpdatedPayload {
   sessionId?: string;
+  slotId?: string;
   operationsState?: string;
   operationsVersion?: number;
+  autoCallEnabled?: boolean;
+  autoCallIntervalMs?: number;
   nextAutoCallAt?: string | null;
+  updatedReason?: string;
+}
+
+export interface SessionCartelaChange {
+  cartelaId: string;
+  cartelaNumber?: number;
+  action: "REGISTERED" | "RESERVED" | "RELEASED" | "EXPIRED" | string;
+  ownerUserId?: string;
+  expiresAt?: string | null;
 }
 
 export interface CartelasUpdatedPayload {
   sessionId: string;
-  registeredCount: number;
-  totalCartelas?: number;
-  prizePool?: number;
-}
-
-export interface BingoClaimResolvedPayload {
-  sessionId: string;
-  cartelaId?: string;
-  gameCartelaId?: string;
-  claimId?: string;
-  claimAttemptId?: string;
-  status?: "VALID" | "INVALID" | "ALREADY_RESOLVED";
-  winnerName?: string;
-  winnerPhone?: string;
-  prizeAmount?: number;
-  patternName?: string;
+  slotId?: string;
+  registeredCartelasCount?: number;
+  registeredCount?: number;
+  prizeAmount?: string | number;
+  changes?: SessionCartelaChange[];
 }
 
 export interface WalletUpdatedPayload {
+  id?: string;
   userId?: string;
-  balance?: number;
-  holdBalance?: number;
-  bonusCartelas?: number;
-  tickets?: number;
+  balance?: string | number;
+  lockedBalance?: string | number;
+  totalBalance?: string | number;
+  bonusCartelaBalance?: number;
+  isFirstTimePlayer?: boolean;
+  bigGameTicketBalance?: number;
+  bigGameTicketSlotId?: string | null;
+  bigGameName?: string | null;
+}
+
+export interface RegistrationCashbackPayload {
+  userId?: string;
+  amount?: string | number;
+  rewardEtb?: string | number;
+  cartelaCount?: number;
+  sessionQualifyingCount?: number;
+  lifetimeQualifyingCount?: number;
+  tierMinCartelas?: number;
+  gameSessionId?: string;
+  balance?: string | number;
+  transactionId?: string;
 }
 
 export interface UserFeatureSettingsPayload {
@@ -93,4 +117,3 @@ export interface UserFeatureSettingsPayload {
   autoBingoEnabled?: boolean;
   featureSettingsVersion?: number;
 }
-

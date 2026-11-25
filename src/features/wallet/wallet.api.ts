@@ -317,10 +317,30 @@ export const walletApi = {
 
   async getRegistrationCashbackConfig(): Promise<RegistrationCashbackConfig | null> {
     try {
-      const { data } = await apiClient.get<RegistrationCashbackConfig>(
+      const { data } = await apiClient.get<Record<string, unknown>>(
         "/games/registration-cashback-config",
       );
-      return data || null;
+      if (!data || typeof data !== "object") return null;
+      const rawTiers = Array.isArray(data.tiers) ? data.tiers : [];
+      const tiers = rawTiers
+        .map((entry) => {
+          const item = (entry ?? {}) as Record<string, unknown>;
+          const minCartelasInSession = Number(
+            item.minCartelasInSession ?? item.minCartelas ?? item.cartelaThreshold ?? 0,
+          );
+          const rewardRaw = item.rewardEtb ?? item.cashbackAmount ?? item.reward ?? "";
+          const rewardEtb = String(rewardRaw).trim();
+          if (!Number.isFinite(minCartelasInSession) || minCartelasInSession <= 0 || !rewardEtb) {
+            return null;
+          }
+          return { minCartelasInSession, rewardEtb };
+        })
+        .filter((t): t is { minCartelasInSession: number; rewardEtb: string } => t !== null)
+        .sort((a, b) => a.minCartelasInSession - b.minCartelasInSession);
+      return {
+        enabled: data.enabled === true && tiers.length > 0,
+        tiers,
+      };
     } catch {
       return null;
     }

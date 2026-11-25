@@ -45,6 +45,11 @@ test("telebirr parser rejects CBE input instead of switching provider", () => {
     parseTelebirrSmartDepositInput("https://mbreciept.cbe.com.et/receipt?id=FT26152ZN0XY").status,
     "wrongProvider",
   );
+  // Telebirr code adjacent to punctuation (e.g. trailing period) must not falsely trigger CBE detection
+  assert.equal(
+    parseTelebirrSmartDepositInput("Ref DFE8V9NO7E. FT12345678").status,
+    "success",
+  );
 });
 
 test("cbe parser rejects telebirr SMS and unsupported prose", () => {
