@@ -4,7 +4,11 @@ import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { OtpCodeInput } from "../otp-code-input";
 import { useRequestPasswordResetOtpMutation, useResetPasswordMutation } from "../../auth.queries";
-import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
+import {
+  INVALID_ETHIO_TELECOM_PHONE_MESSAGE,
+  isValidEthioTelecomPhone,
+  toLocalEthiopianPhone,
+} from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Phone, Lock, ArrowRight, ArrowLeft } from "lucide-react";
@@ -32,8 +36,8 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phoneNumber.trim() || !isValidEthiopianPhone(phoneNumber)) {
-      setPhoneError("Enter a valid Ethiopian phone number");
+    if (!phoneNumber.trim() || !isValidEthioTelecomPhone(phoneNumber)) {
+      setPhoneError(INVALID_ETHIO_TELECOM_PHONE_MESSAGE);
       haptics.notification("error");
       return;
     }
@@ -129,9 +133,9 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
 
           <form onSubmit={handleRequestOtp} className="space-y-3.5">
             <AuthInput
-              label="Ethiopian Phone Number"
+              label="Ethio Telecom Phone Number"
               type="tel"
-              placeholder="09XXXXXXXX or 07XXXXXXXX"
+              placeholder="09XXXXXXXX"
               value={phoneNumber}
               onChange={(e) => {
                 setPhoneNumber(e.target.value);

@@ -8,6 +8,7 @@ import React, {
   useRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
 } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,13 +25,31 @@ import {
   useLogoutMutation,
 } from "./auth.queries";
 import { authPreferences } from "@/lib/auth/auth-preferences";
-import { registerSessionExpiredHandler } from "@/lib/http/api-client";
+import {
+  registerBlockedUserHandler,
+  registerSessionExpiredHandler,
+} from "@/lib/http/api-client";
 import { socketService } from "@/lib/socket/socket-service";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { getWelcomeBonusDeniedMessage } from "./auth-errors";
 import { SessionExpiryCoordinator } from "./session-expiry-guard";
+import { releaseClaimStores } from "@/features/claims/claim-store";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function isTelegramInitDataFreshClient(initData: string, maxAgeSeconds = 86400): boolean {
+  try {
+    const params = new URLSearchParams(initData.trim());
+    const authDateStr = params.get("auth_date");
+    if (!authDateStr) return false;
+    const authDate = Number(authDateStr);
+    if (Number.isNaN(authDate)) return false;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    return authDate <= nowSeconds + 300 && nowSeconds - authDate <= maxAgeSeconds;
+  } catch {
+    return false;
+  }
+}
 
 function notifyWelcomeBonus(
   userId: string,
@@ -69,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authAttemptedRef = useRef(false);
   const hasActiveSessionRef = useRef(false);
   const sessionErrorRef = useRef<string | undefined>(undefined);
+  const isBlockedRef = useRef(false);
   const initDataRef = useRef(initData);
 
   const {
@@ -81,17 +101,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logoutMutation = useLogoutMutation();
   const telegramAuthMutationRef = useRef(telegramAuthMutation);
 
-  useEffect(() => {
-    const isValidSession = Boolean(
-      status === "authenticated" && session?.authenticated && !session?.error,
-    );
+  const isSessionValidNow = Boolean(
+    status === "authenticated" && session?.authenticated && !session?.error,
+  );
+
+  useLayoutEffect(() => {
     const hadValidSession = hasActiveSessionRef.current;
-    hasActiveSessionRef.current = isValidSession;
+    hasActiveSessionRef.current = isSessionValidNow;
     sessionErrorRef.current = session?.error;
-    if (isValidSession && !hadValidSession) {
+    isBlockedRef.current =
+      (fetchedUser?.status ?? session?.user?.status) === "BLOCKED";
+    if (isSessionValidNow && !hadValidSession) {
       expiryCoordinator.reset();
     }
-  }, [status, session, expiryCoordinator]);
+  }, [
+    isSessionValidNow,
+    session?.error,
+    fetchedUser?.status,
+    session?.user?.status,
+    expiryCoordinator,
+  ]);
 
   useEffect(() => {
     initDataRef.current = initData;
@@ -117,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       hasActiveSessionRef.current = false;
       socketService.setAuthContext(false);
+      releaseClaimStores(null);
 
       try {
         await queryClient.cancelQueries();
@@ -124,9 +154,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         queryClient.setQueryData(authKeys.currentUser(), null);
         queryClient.clear();
 
-        // Inside Telegram WebApp, seamlessly re-authenticate instead of popping guest UI
+        // Inside Telegram WebApp, seamlessly re-authenticate only when initData is fresh,
+        // the user has not signed out, and the account is not blocked.
         const currentInitData = initDataRef.current;
-        if (currentInitData && !authPreferences.isSignedOut()) {
+        if (
+          currentInitData &&
+          isTelegramInitDataFreshClient(currentInitData, 86400) &&
+          !authPreferences.isSignedOut() &&
+          !isBlockedRef.current
+        ) {
           try {
             const recovery = await telegramAuthMutationRef.current.mutateAsync(
               currentInitData,
@@ -155,7 +191,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (promptOnGuestFallback) {
-          const sessionExpiredMsg = "Session expired. Please sign in again.";
+          const sessionExpiredMsg =
+            t("sessionExpired") || "Session expired. Please sign in again.";
           toast.info(sessionExpiredMsg, { id: "auth-session-expired" });
           setAuthModalMode("guest_prompt");
           setAuthModalOpen(true);
@@ -164,19 +201,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         expiryCoordinator.finish();
       }
     },
-    [expiryCoordinator, queryClient, updateSession, refetchUser],
+    [expiryCoordinator, queryClient, t, updateSession, refetchUser],
   );
 
-  // Register BFF 401 session expiration handler
+  // Register BFF 401 session expiration & 403 USER_BLOCKED handlers
   useEffect(() => {
     registerSessionExpiredHandler(() => {
       void handleSessionInvalidation(true);
     });
+    registerBlockedUserHandler(() => {
+      isBlockedRef.current = true;
+      void queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
+    });
 
     return () => {
       registerSessionExpiredHandler(null);
+      registerBlockedUserHandler(null);
     };
-  }, [handleSessionInvalidation]);
+  }, [handleSessionInvalidation, queryClient]);
 
   // If NextAuth JWT refresh failed on the server, reset client session cleanly
   useEffect(() => {
@@ -273,7 +315,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const openAuthModal = useCallback(
     (mode: AuthModalMode = "guest_prompt", ticket: string | null = null) => {
-      authPreferences.setSignedOut(false);
       if (ticket) {
         setPendingPhoneTicket(ticket);
       }
@@ -303,6 +344,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     hasActiveSessionRef.current = false;
     socketService.setAuthContext(false);
+    releaseClaimStores(null);
     await queryClient.cancelQueries();
     try {
       await logoutMutation.mutateAsync();

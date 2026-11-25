@@ -57,7 +57,7 @@ export default function ActiveSessionsPage() {
             onClick={() => openAuthModal()}
             className="mt-4 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-950"
           >
-            Sign In
+            {t("signIn")}
           </button>
         </div>
       ) : (

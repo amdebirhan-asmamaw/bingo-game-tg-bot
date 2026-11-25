@@ -34,6 +34,11 @@ export function LanguageSwitcher() {
   const switchLocale = (localeCode: "en" | "am" | "om" | "ti") => {
     haptics.selection();
     setOpen(false);
+    try {
+      localStorage.setItem("fb_locale_selected", localeCode);
+    } catch {
+      // Ignore storage errors
+    }
     if (localeCode !== currentLocale) {
       router.replace(pathname, { locale: localeCode });
     }

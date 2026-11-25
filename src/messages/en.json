@@ -268,7 +268,8 @@
     "withdrawTabPending": "Pending",
     "withdrawTabRejected": "Rejected",
     "withdrawTelebirrOnlyHint": "Payout will be sent by Telebirr only.",
-    "withdrawUseMine": "Use mine"
+    "withdrawUseMine": "Use mine",
+    "depositReferenceInvalid": "Enter a valid transaction reference."
   },
   "arena": {
     "bingo": "BINGO",
@@ -414,7 +415,12 @@
     "thisIsYours": "This cartela is registered to you",
     "drawnShort": "Drawn {count}/75",
     "nextShort": "Next {seconds}s",
-    "gameInfo": "Game info"
+    "gameInfo": "Game info",
+    "tickets": "tickets",
+    "addMoreCartelas": "Add More Cartelas",
+    "joinThisRound": "Join This Round",
+    "allRoundsCount": "All Rounds ({count})",
+    "roundNumber": "Round {round}"
   },
   "bigGameFlow": {
     "title": "Big Game",
@@ -445,5 +451,36 @@
     "registerNextRound": "Register for Round {round}",
     "wonBy": "Won by {names}",
     "noWinner": "No winner"
-  }
+  },
+  "sessionExpired": "Session expired. Please sign in again.",
+  "logout": "Log Out",
+  "signIn": "Sign In",
+  "retry": "Retry",
+  "iUnderstand": "I Understand",
+  "logOutSession": "Log Out Session",
+  "playAndWin": "Play & Win Real {currency}",
+  "greetingPlayer": "Hi, {name}",
+  "officialChannels": "Official Channels",
+  "telegramSupport": "Telegram Support",
+  "hotline": "Hotline",
+  "frequentlyAskedQuestions": "Frequently Asked Questions",
+  "sendToSupport": "Send to Support",
+  "sending": "Sending...",
+  "noGamesPlayedYet": "No Games Played Yet",
+  "noGamesPlayedBody": "Join a live round in the lobby to see your history and ball replays.",
+  "signInToViewHistory": "Sign in to view your game history",
+  "signInToViewNotifications": "Sign in to view notifications",
+  "notificationsPreferences": "Preferences",
+  "periodToday": "Today",
+  "periodThisWeek": "This Week",
+  "periodLastWeek": "Last Week",
+  "periodLast30Days": "30 Days",
+  "periodAllTime": "All Time",
+  "yourStanding": "Your Standing",
+  "noChampionsYet": "No Champions Yet",
+  "noChampionsBody": "Play live rounds to claim the #1 spot!",
+  "leaderboardSubtitle": "Top Bingo players ranked by winning cartelas",
+  "winsShort": "{count} wins",
+  "gamesWonCount": "{count} games won",
+  "cartelasCountLabel": "{count} cartelas"
 }

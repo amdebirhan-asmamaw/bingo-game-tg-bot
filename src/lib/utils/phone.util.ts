@@ -1,6 +1,19 @@
 export const INVALID_PHONE_MESSAGE =
   "Enter a valid Ethiopian phone number (e.g., 0912345678 or 0712345678)";
 
+export const INVALID_ETHIO_TELECOM_PHONE_MESSAGE =
+  "Enter a valid Ethio Telecom number (e.g., 0912345678; 07 numbers are not supported for SMS OTP)";
+
+/**
+ * Checks if a phone number string is an Ethio Telecom mobile number (`2519xxxxxxxx`).
+ * Required by backend OTP endpoints (`/auth/request-register-otp`, `/auth/request-password-reset-otp`, `/auth/telegram/request-otp`).
+ */
+export function isValidEthioTelecomPhone(phone: string): boolean {
+  if (!phone || typeof phone !== "string") return false;
+  const normalized = normalizeEthiopianPhone(phone);
+  return /^2519\d{8}$/.test(normalized);
+}
+
 /**
  * Normalizes Ethiopian mobile numbers to international 2519... / 2517... format.
  * Matches backend `normalizeEthiopianPhone` logic.

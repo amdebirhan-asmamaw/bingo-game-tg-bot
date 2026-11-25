@@ -17,7 +17,7 @@ export default function GameHistoryPage() {
   const [page, setPage] = useState(1);
   const [selectedEntry, setSelectedEntry] = useState<AttendedGameEntry | null>(null);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["history", "my-history", page],
     queryFn: () => historyApi.getMyHistory(page, 20),
     enabled: isAuthenticated,
@@ -52,13 +52,13 @@ export default function GameHistoryPage() {
 
       {!isAuthenticated ? (
         <div className="rounded-3xl border border-border bg-card p-6 text-center shadow-sm">
-          <p className="text-sm font-black text-foreground">Sign in to view your game history</p>
+          <p className="text-sm font-black text-foreground">{t("signInToViewHistory")}</p>
           <button
             type="button"
             onClick={() => openAuthModal()}
             className="mt-4 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-950"
           >
-            Sign In
+            {t("signIn")}
           </button>
         </div>
       ) : isLoading ? (
@@ -70,12 +70,23 @@ export default function GameHistoryPage() {
             />
           ))}
         </div>
+      ) : isError ? (
+        <div className="rounded-3xl border border-rose-500/30 bg-rose-500/10 p-6 text-center">
+          <p className="text-sm font-bold text-rose-500">{t("walletFlow.historyRefresh")}</p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="mt-3 rounded-xl bg-card px-4 py-2 text-xs font-bold text-foreground border border-border"
+          >
+            {t("retry")}
+          </button>
+        </div>
       ) : entries.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
           <Ticket className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
-          <p className="text-sm font-bold text-foreground">No Games Played Yet</p>
+          <p className="text-sm font-bold text-foreground">{t("noGamesPlayedYet")}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Join a live round in the lobby to see your history and ball replays.
+            {t("noGamesPlayedBody")}
           </p>
         </div>
       ) : (

@@ -19,6 +19,7 @@ import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { useAuth } from "@/features/auth/auth-context";
 import { SecurityPasswordModal } from "@/features/auth/components/security-password-modal";
 import { useSupportConfigQuery } from "@/features/settings";
+import { DEFAULT_PUBLIC_SUPPORT_CONFIG } from "@/features/settings/settings.types";
 import { Link, useRouter } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
 
@@ -181,7 +182,7 @@ export function SettingsAccountSection() {
           className="flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 py-3.5 text-xs font-black text-rose-500 hover:bg-rose-500/15 active:scale-[0.99] transition-all"
         >
           <LogOut className="h-4 w-4" />
-          <span>{isLoggingOut ? "Logging out..." : "Log Out Session"}</span>
+          <span>{isLoggingOut ? "..." : t("logOutSession")}</span>
         </button>
       )}
 
@@ -207,7 +208,7 @@ export function SettingsAccountSection() {
             disabled={isLoggingOut}
             className="rounded-2xl bg-rose-600 py-3 text-xs font-black text-white hover:bg-rose-500 disabled:opacity-50"
           >
-            Log Out
+            {t("logout")}
           </button>
         </div>
       </BottomSheet>
@@ -219,35 +220,15 @@ export function SettingsAccountSection() {
         title={t("termsConditions")}
       >
         <div className="space-y-3 text-xs text-muted-foreground">
-          {supportConfig?.termsText ? (
-            <p className="whitespace-pre-line">{supportConfig.termsText}</p>
-          ) : (
-            <>
-              <p className="font-bold text-foreground">1. Fair Draw Guarantee</p>
-              <p>
-                Friends Bingo runs verified server-authoritative draws. BINGO claims must be
-                received within the active winner window; simultaneous valid claims split the prize
-                pool evenly.
-              </p>
-              <p className="font-bold text-foreground">2. Deposits & Withdrawals</p>
-              <p>
-                Deposits and payouts use supported Ethiopian payment channels (Telebirr, CBE and
-                configured providers). Duplicate receipt references and abusive automation are
-                rejected server-side.
-              </p>
-              <p className="font-bold text-foreground">3. Security & Account Conduct</p>
-              <p>
-                Players must protect account passwords and OTP codes. Suspended or blocked accounts
-                cannot place entries or withdraw until reviewed by house support.
-              </p>
-            </>
-          )}
+          <p className="whitespace-pre-line leading-relaxed">
+            {supportConfig?.termsBody || DEFAULT_PUBLIC_SUPPORT_CONFIG.termsBody}
+          </p>
           <button
             type="button"
             onClick={() => setIsTermsOpen(false)}
             className="w-full rounded-2xl bg-[#F5C542] py-2.5 text-xs font-black text-[#2B0A57]"
           >
-            I Understand
+            {t("iUnderstand")}
           </button>
         </div>
       </BottomSheet>

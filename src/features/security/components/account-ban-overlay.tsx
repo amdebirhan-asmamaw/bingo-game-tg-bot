@@ -1,8 +1,16 @@
 "use client";
 
 import React from "react";
+import { LogOut } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/features/auth/use-auth";
+import { useSupportConfigQuery } from "@/features/settings";
+import {
+  DEFAULT_PUBLIC_SUPPORT_CONFIG,
+  toTelegramHandleUrl,
+  toTelHref,
+} from "@/features/settings/settings.types";
 import { useTma } from "@/lib/telegram/tma-provider";
 
 interface AccountBanOverlayProps {
@@ -12,12 +20,18 @@ interface AccountBanOverlayProps {
 
 export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) {
   const t = useTranslations();
+  const { logout } = useAuth();
+  const { data: supportConfig } = useSupportConfigQuery();
   const { openTelegramLink } = useTma();
 
   if (!isBanned) return null;
 
+  const telegramUsername =
+    supportConfig?.telegramUsername || DEFAULT_PUBLIC_SUPPORT_CONFIG.telegramUsername;
+  const hotline = supportConfig?.phoneNumber1 || DEFAULT_PUBLIC_SUPPORT_CONFIG.phoneNumber1;
+
   const handleOpenTelegramSupport = () => {
-    const supportUrl = "https://t.me/FriendsBingoSupport";
+    const supportUrl = toTelegramHandleUrl(telegramUsername);
     if (openTelegramLink) {
       openTelegramLink(supportUrl);
     } else {
@@ -26,7 +40,7 @@ export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) 
   };
 
   const handleCallSupport = () => {
-    window.location.href = "tel:+251911234567";
+    window.location.href = toTelHref(hotline);
   };
 
   return (
@@ -52,7 +66,7 @@ export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) 
             className="w-full rounded-2xl bg-purple-700 dark:bg-amber-500 font-bold text-white dark:text-slate-950 hover:opacity-90 shadow-md flex items-center justify-center gap-2"
           >
             <span>💬</span>
-            <span>Contact Support (@FriendsBingoSupport)</span>
+            <span>Contact Support (@{telegramUsername})</span>
           </Button>
 
           <Button
@@ -62,7 +76,17 @@ export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) 
             className="w-full rounded-2xl border border-border bg-surface-raised font-bold text-foreground hover:border-amber-500/40 flex items-center justify-center gap-2"
           >
             <span>📞</span>
-            <span>Call Hotline (+251 911 234 567)</span>
+            <span>Call Hotline ({hotline})</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => void logout()}
+            className="w-full rounded-2xl border border-rose-500/30 bg-rose-500/10 font-bold text-rose-500 hover:bg-rose-500/20 flex items-center justify-center gap-2"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>{t("logout")}</span>
           </Button>
         </div>
 

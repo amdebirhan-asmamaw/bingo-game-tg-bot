@@ -52,8 +52,28 @@ export function disableClosingConfirmation() {
   }
 }
 
+const backButtonStack: Array<{ id: symbol; onBack: () => void }> = [];
+
+function syncBackButtonStack() {
+  const webApp = getTelegramWebApp();
+  if (!webApp?.BackButton) return;
+  if (backButtonStack.length > 0) {
+    webApp.BackButton.show();
+  } else {
+    webApp.BackButton.hide();
+  }
+}
+
+function handleTopBackButtonClick() {
+  const top = backButtonStack[backButtonStack.length - 1];
+  top?.onBack();
+}
+
+let backButtonListenerAttached = false;
+
 /**
- * Hook to manage native Telegram BackButton with stable callback ref
+ * Stack-managed native Telegram BackButton hook: closing nested screens/modals
+ * restores any parent screen's BackButton handler instead of hiding it prematurely.
  */
 export function useTelegramBackButton(onBack: () => void, visible = true) {
   const onBackRef = useRef(onBack);
@@ -64,20 +84,25 @@ export function useTelegramBackButton(onBack: () => void, visible = true) {
 
   useEffect(() => {
     const webApp = getTelegramWebApp();
-    if (!webApp?.BackButton) return;
+    if (!webApp?.BackButton || !visible) return;
 
-    const handler = () => onBackRef.current();
-
-    if (visible) {
-      webApp.BackButton.show();
-      webApp.BackButton.onClick(handler);
-    } else {
-      webApp.BackButton.hide();
+    if (!backButtonListenerAttached) {
+      backButtonListenerAttached = true;
+      webApp.BackButton.onClick(handleTopBackButtonClick);
     }
 
+    const entry = { id: Symbol("tg-back"), onBack: () => onBackRef.current() };
+    backButtonStack.push(entry);
+    syncBackButtonStack();
+
     return () => {
-      webApp.BackButton.offClick(handler);
-      webApp.BackButton.hide();
+      const idx = backButtonStack.findIndex((item) => item.id === entry.id);
+      if (idx !== -1) backButtonStack.splice(idx, 1);
+      syncBackButtonStack();
+      if (backButtonStack.length === 0 && backButtonListenerAttached) {
+        backButtonListenerAttached = false;
+        webApp.BackButton?.offClick(handleTopBackButtonClick);
+      }
     };
   }, [visible]);
 }

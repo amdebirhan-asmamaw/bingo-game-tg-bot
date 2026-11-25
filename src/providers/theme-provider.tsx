@@ -26,8 +26,20 @@ const THEME_STORAGE_KEY = "fb_theme_mode";
 const TELEGRAM_CHROME: Record<ResolvedTheme, string> = { dark: "#0D0A14", light: "#E8E2D8" };
 
 
+function readSystemTheme(): ResolvedTheme {
+  const webApp = getTelegramWebApp();
+  if (webApp?.colorScheme === "light" || webApp?.colorScheme === "dark") {
+    return webApp.colorScheme;
+  }
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches) {
+    return "light";
+  }
+  return "dark";
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>("system");
+  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>("dark");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -39,20 +51,23 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage errors
     }
+    setSystemTheme(readSystemTheme());
     setMounted(true);
-  }, []);
 
-  const systemTheme: ResolvedTheme = useMemo(() => {
     const webApp = getTelegramWebApp();
-    // 1. Try Telegram WebApp color scheme if running inside Telegram
-    if (webApp?.colorScheme === "light" || webApp?.colorScheme === "dark") {
-      return webApp.colorScheme;
-    }
-    // 2. Fallback to browser media query
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches) {
-      return "light";
-    }
-    return "dark";
+    const syncSystemTheme = () => setSystemTheme(readSystemTheme());
+    webApp?.onEvent?.("themeChanged", syncSystemTheme);
+
+    const media =
+      typeof window !== "undefined"
+        ? window.matchMedia("(prefers-color-scheme: light)")
+        : null;
+    media?.addEventListener?.("change", syncSystemTheme);
+
+    return () => {
+      webApp?.offEvent?.("themeChanged", syncSystemTheme);
+      media?.removeEventListener?.("change", syncSystemTheme);
+    };
   }, []);
 
   const resolvedTheme: ResolvedTheme = useMemo(() => {
@@ -73,11 +88,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       root.classList.remove("dark");
       root.style.colorScheme = "light";
     }
-    // Keep Telegram's header/background in step with the app theme.
+    // Keep Telegram's header/background/bottom bar in step with the app theme.
     const webApp = getTelegramWebApp();
     try {
       webApp?.setHeaderColor?.(TELEGRAM_CHROME[resolvedTheme]);
       webApp?.setBackgroundColor?.(TELEGRAM_CHROME[resolvedTheme]);
+      webApp?.setBottomBarColor?.(TELEGRAM_CHROME[resolvedTheme]);
     } catch {
       // Older Telegram clients
     }

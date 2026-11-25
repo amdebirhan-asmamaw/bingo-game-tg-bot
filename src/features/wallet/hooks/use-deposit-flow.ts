@@ -23,6 +23,7 @@ import { walletApi } from "../wallet.api";
 import { useCreateDepositMutation, useDepositConfigQuery, walletKeys } from "../wallet.queries";
 import { walletStorage } from "../wallet-storage";
 import {
+  isPaymentProvider,
   isPendingDepositVerification,
   type CreateDepositDto,
   type DepositProviderConfig,
@@ -278,11 +279,42 @@ export function useDepositFlow(userId: string | null) {
     [userId],
   );
 
-  /** Restores a saved verification attempt (also backs the "Check Again" button). */
+  /** Restores a saved or cross-device pending verification attempt (also backs "Check Again"). */
   const restorePendingAttempt = useCallback(async () => {
     if (!userId) return;
     const stored = walletStorage.getPendingAttempt(userId);
-    if (!stored) return;
+    if (!stored) {
+      // Cross-device fallback: inspect latest deposits for an active pending submission.
+      try {
+        const recent = await walletApi.getMyDeposits(1, 5);
+        const pendingDeposit = recent.items.find(
+          (item) => item.status === "PENDING" && isPaymentProvider(item.provider),
+        );
+        if (pendingDeposit && isPaymentProvider(pendingDeposit.provider)) {
+          const active = await walletApi
+            .getActiveVerificationAttempt(
+              pendingDeposit.provider,
+              pendingDeposit.transactionRef,
+            )
+            .catch(() => null);
+          if (active) {
+            showPendingAttempt(active);
+          } else {
+            dispatch({
+              type: "setCard",
+              card: {
+                kind: "submitted",
+                depositId: pendingDeposit.id,
+                transactionRef: pendingDeposit.transactionRef,
+              },
+            });
+          }
+        }
+      } catch {
+        // Non-blocking best-effort cross-device sync
+      }
+      return;
+    }
     try {
       const active = await walletApi.getActiveVerificationAttempt(
         stored.provider,

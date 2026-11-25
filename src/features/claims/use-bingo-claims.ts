@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { useAuth } from "@/features/auth/use-auth";
 import { getClaimStore, IDLE_CLAIM, type ClaimResolution, type ClaimSnapshot, type ClaimStore } from "./claim-store";
 
 const EMPTY_SNAPSHOT: ClaimSnapshot = new Map();
@@ -11,7 +12,18 @@ export function useBingoClaims(sessionId: string | null | undefined): {
   store: ClaimStore | null;
   claims: ClaimSnapshot;
 } {
+  const { isAuthenticated } = useAuth();
   const store = sessionId ? getClaimStore(sessionId) : null;
+
+  useEffect(() => {
+    if (!store) return;
+    if (isAuthenticated) {
+      store.resumePersisted();
+    } else {
+      store.pausePendingRechecks();
+    }
+  }, [store, isAuthenticated]);
+
   const claims = useSyncExternalStore(
     store ? store.subscribe : noopSubscribe,
     store ? store.getSnapshot : () => EMPTY_SNAPSHOT,

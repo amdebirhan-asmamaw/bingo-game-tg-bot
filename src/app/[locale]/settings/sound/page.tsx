@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { Play, Volume2, VolumeX, Smartphone } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import {
+  DEFAULT_SOUND_PREFERENCES,
   getSoundPreferences,
+  subscribeSoundPreferences,
   type SoundPreferences,
 } from "@/lib/audio/sound-preferences";
 import { soundEffects, type BingoSoundName } from "@/lib/audio/sound-effects";
@@ -64,13 +66,18 @@ const SOUND_EVENT_ITEMS: SoundToggleItem[] = [
   },
 ];
 
+const getServerSoundPrefs = () => DEFAULT_SOUND_PREFERENCES;
+
 export default function SoundSettingsPage() {
   const t = useTranslations();
-  const [prefs, setPrefs] = useState<SoundPreferences>(() => getSoundPreferences());
+  const prefs = useSyncExternalStore(
+    subscribeSoundPreferences,
+    getSoundPreferences,
+    getServerSoundPrefs,
+  );
 
   const updatePref = (patch: Partial<SoundPreferences>) => {
     const next = soundEffects.updatePreferences(patch);
-    setPrefs(next);
     if (next.hapticsEnabled) {
       haptics.selection();
     }
@@ -146,8 +153,7 @@ export default function SoundSettingsPage() {
             aria-checked={prefs.hapticsEnabled}
             onClick={() => {
               const nextVal = !prefs.hapticsEnabled;
-              const updated = soundEffects.updatePreferences({ hapticsEnabled: nextVal });
-              setPrefs(updated);
+              soundEffects.updatePreferences({ hapticsEnabled: nextVal });
               if (nextVal) {
                 haptics.impact("medium");
               }

@@ -66,13 +66,24 @@ export function BalanceCard() {
       </div>
 
       {/* Cashback Promotion Banner */}
-      {cashback?.enabled && (
-        <div className="flex items-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-          <span className="truncate">
-            {cashback.description ||
-              `${t("cashbackBanner")}: Earn rewards when registering cartelas`}
-          </span>
+      {cashback?.enabled && Array.isArray(cashback.tiers) && cashback.tiers.length > 0 && (
+        <div className="space-y-1 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+            <span>{t("cashbackBanner")}</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pl-5 text-[10px]">
+            {[...cashback.tiers]
+              .sort((a, b) => a.minCartelasInSession - b.minCartelasInSession)
+              .map((tier) => (
+                <span
+                  key={tier.minCartelasInSession}
+                  className="rounded-lg bg-amber-500/15 px-2 py-0.5 font-extrabold"
+                >
+                  {tier.minCartelasInSession}+ → {tier.rewardEtb} {CURRENCY}
+                </span>
+              ))}
+          </div>
         </div>
       )}
 

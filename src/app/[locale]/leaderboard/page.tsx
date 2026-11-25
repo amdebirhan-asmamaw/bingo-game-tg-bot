@@ -2,21 +2,24 @@
 
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { leaderboardApi, type LeaderboardPeriod } from "@/features/leaderboard/leaderboard.api";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
 
-const PERIOD_TABS: ReadonlyArray<{ id: LeaderboardPeriod; label: string }> = [
-  { id: "TODAY", label: "Today" },
-  { id: "WEEK", label: "This Week" },
-  { id: "LAST_30_DAYS", label: "30 Days" },
-  { id: "ALL_TIME", label: "All Time" },
+const PERIOD_TABS: ReadonlyArray<{ id: LeaderboardPeriod; labelKey: string }> = [
+  { id: "TODAY", labelKey: "periodToday" },
+  { id: "WEEK", labelKey: "periodThisWeek" },
+  { id: "LAST_WEEK", labelKey: "periodLastWeek" },
+  { id: "LAST_30_DAYS", labelKey: "periodLast30Days" },
+  { id: "ALL_TIME", labelKey: "periodAllTime" },
 ];
 
 export default function LeaderboardPage() {
+  const t = useTranslations();
   const [period, setPeriod] = useState<LeaderboardPeriod>("TODAY");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["leaderboard", "champions", period],
     queryFn: () => leaderboardApi.getChampions(period),
     staleTime: 1000 * 60 * 2,
@@ -31,13 +34,17 @@ export default function LeaderboardPage() {
   return (
     <div className="space-y-4 pb-24">
       <SubpageHeader
-        title="House Champions"
-        subtitle="Top Bingo players ranked by winning cartelas"
+        title={t("leaderboard")}
+        subtitle={
+          data?.labelStart && data?.labelEnd
+            ? `${data.labelStart} – ${data.labelEnd}`
+            : t("leaderboardSubtitle")
+        }
         fallbackHref="/settings"
       />
 
       {/* Period Chips */}
-      <div className="flex rounded-xl border border-border bg-card p-1 text-xs font-bold">
+      <div className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 text-xs font-bold">
         {PERIOD_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -46,24 +53,35 @@ export default function LeaderboardPage() {
               haptics.selection();
               setPeriod(tab.id);
             }}
-            className={`flex-1 rounded-lg py-1.5 transition ${
+            className={`shrink-0 flex-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 transition ${
               period === tab.id
                 ? "bg-purple-700 font-black text-white shadow-sm dark:bg-amber-500 dark:text-slate-950"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            {tab.label}
+            {t(tab.labelKey)}
           </button>
         ))}
       </div>
 
       {isLoading ? (
         <div className="h-64 animate-pulse rounded-3xl border border-border bg-card" />
+      ) : isError ? (
+        <div className="rounded-3xl border border-rose-500/30 bg-rose-500/10 p-6 text-center">
+          <p className="text-sm font-bold text-rose-500">{t("leaderboard")}</p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="mt-3 rounded-xl border border-border bg-card px-4 py-2 text-xs font-bold text-foreground"
+          >
+            {t("retry")}
+          </button>
+        </div>
       ) : entries.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card p-8 text-center">
           <span className="mb-2 inline-block text-3xl">🏆</span>
-          <p className="text-sm font-bold text-foreground">No Champions Yet</p>
-          <p className="mt-1 text-xs text-muted-foreground">Play live rounds to claim the #1 spot!</p>
+          <p className="text-sm font-bold text-foreground">{t("noChampionsYet")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("noChampionsBody")}</p>
         </div>
       ) : (
         <>
@@ -80,7 +98,7 @@ export default function LeaderboardPage() {
                     {top2.displayName}
                   </p>
                   <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                    {top2.cartelaWins} wins
+                    {t("winsShort", { count: top2.cartelaWins })}
                   </p>
                   <div className="mt-2 flex h-16 w-full items-center justify-center rounded-t-xl border border-border bg-surface-raised text-sm font-black text-muted-foreground">
                     #2
@@ -100,7 +118,7 @@ export default function LeaderboardPage() {
                     {top1.displayName}
                   </p>
                   <p className="text-[11px] font-black text-amber-600 dark:text-amber-400 tabular-nums">
-                    {top1.cartelaWins} wins
+                    {t("winsShort", { count: top1.cartelaWins })}
                   </p>
                   <div className="mt-2 flex h-24 w-full items-center justify-center rounded-t-xl border-x border-t-2 border-border border-t-amber-500/40 bg-gradient-to-t from-amber-500/20 to-amber-500/10 text-lg font-black text-amber-700 dark:text-amber-300">
                     #1
@@ -120,7 +138,7 @@ export default function LeaderboardPage() {
                     {top3.displayName}
                   </p>
                   <p className="text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                    {top3.cartelaWins} wins
+                    {t("winsShort", { count: top3.cartelaWins })}
                   </p>
                   <div className="mt-2 flex h-12 w-full items-center justify-center rounded-t-xl border border-border bg-surface-raised text-sm font-black text-muted-foreground">
                     #3
@@ -145,13 +163,13 @@ export default function LeaderboardPage() {
                     <div>
                       <p className="font-bold text-foreground">{champ.displayName}</p>
                       <p className="text-[10px] text-muted-foreground tabular-nums">
-                        {champ.gamesWon} games won
+                        {t("gamesWonCount", { count: champ.gamesWon })}
                       </p>
                     </div>
                   </div>
 
                   <p className="font-black text-amber-600 dark:text-amber-400 tabular-nums">
-                    {champ.cartelaWins} cartela{champ.cartelaWins === 1 ? "" : "s"}
+                    {t("cartelasCountLabel", { count: champ.cartelaWins })}
                   </p>
                 </div>
               ))}
@@ -169,15 +187,15 @@ export default function LeaderboardPage() {
                 #{data.me.rank}
               </span>
               <div>
-                <p className="font-bold text-foreground">Your Standing</p>
+                <p className="font-bold text-foreground">{t("yourStanding")}</p>
                 <p className="text-[10px] text-muted-foreground tabular-nums">
-                  {data.me.gamesWon} games won
+                  {t("gamesWonCount", { count: data.me.gamesWon })}
                 </p>
               </div>
             </div>
 
             <p className="font-black text-amber-600 dark:text-amber-400 tabular-nums">
-              {data.me.cartelaWins} cartela{data.me.cartelaWins === 1 ? "" : "s"}
+              {t("cartelasCountLabel", { count: data.me.cartelaWins })}
             </p>
           </div>
         </div>

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  extractBackendErrorMessage,
+  fetchWithTimeout,
   getBackendApiUrl,
   unwrapBackendData,
 } from "@/lib/auth/backend-fetch";
@@ -10,6 +12,41 @@ import {
 import { isPublicOptionalAuthGetPath } from "@/lib/auth/bff-public-paths";
 
 const ALLOWED_PATH_PATTERN = /^[a-zA-Z0-9/_-]+$/;
+
+const BLOCKED_DIRECT_AUTH_PATHS = new Set([
+  "auth/login",
+  "auth/register",
+  "auth/refresh",
+  "auth/logout",
+  "auth/telegram/start",
+  "auth/telegram/complete",
+]);
+
+/**
+ * Authenticated endpoints that can legitimately return 401 for domain validation
+ * (e.g. wrong current password or invalid Telegram link payload) while the user's
+ * bearer session itself remains valid.
+ */
+const BUSINESS_401_PATHS = new Set([
+  "auth/change-password",
+  "withdrawals",
+  "auth/telegram/link",
+]);
+
+function isGenericUnauthorizedPayload(payload: unknown): boolean {
+  if (!payload) return true;
+  const msg = extractBackendErrorMessage(payload, "").trim().toLowerCase();
+  return msg === "" || msg === "unauthorized";
+}
+
+function parseJsonSafe(rawText: string): unknown {
+  if (!rawText) return null;
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    return { message: rawText };
+  }
+}
 
 async function handleProxyRequest(
   req: NextRequest,
@@ -30,13 +67,7 @@ async function handleProxyRequest(
   }
 
   // Prevent clients from bypassing NextAuth session management via direct token endpoints
-  if (
-    joinedPath === "auth/login" ||
-    joinedPath === "auth/register" ||
-    joinedPath === "auth/refresh" ||
-    joinedPath === "auth/telegram/start" ||
-    joinedPath === "auth/telegram/complete"
-  ) {
+  if (BLOCKED_DIRECT_AUTH_PATHS.has(joinedPath)) {
     return NextResponse.json(
       { message: "Use NextAuth session endpoints for authentication" },
       { status: 403 },
@@ -122,69 +153,99 @@ async function handleProxyRequest(
     return headers;
   };
 
-  let backendResponse = await fetch(targetUrl.toString(), {
-    method: req.method,
-    headers: buildForwardHeaders(accessToken),
-    body: bodyText,
-    cache: "no-store",
-  });
-
-  // If backend returned 401 and we have an authenticated session, force one server-side refresh & retry
-  if (backendResponse.status === 401 && jwt) {
-    const refreshed = await resolveServerAccessToken(req, {
-      forceRefresh: true,
-      allowTelegramFallback: true,
+  let backendResponse: Response;
+  try {
+    backendResponse = await fetchWithTimeout(targetUrl.toString(), {
+      method: req.method,
+      headers: buildForwardHeaders(accessToken),
+      body: bodyText,
+      cache: "no-store",
     });
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
+    return NextResponse.json(
+      { message: isAbort ? "Upstream request timed out" : "Backend service unavailable" },
+      { status: isAbort ? 504 : 502 },
+    );
+  }
 
-    if (refreshed.accessToken) {
-      accessToken = refreshed.accessToken;
-      updatedJwt = refreshed.updatedJwt;
-      clearCookie = refreshed.clearCookie;
+  let preParsed401Text: string | null = null;
+  let sessionStillValidOn401 = false;
 
-      backendResponse = await fetch(targetUrl.toString(), {
-        method: req.method,
-        headers: buildForwardHeaders(accessToken),
-        body: bodyText,
-        cache: "no-store",
+  // If backend returned 401 and we have an authenticated session, distinguish business-validation
+  // 401s (e.g. wrong password) from token-expiry 401s before refreshing or clearing cookies.
+  if (backendResponse.status === 401 && jwt) {
+    const isBusiness401Candidate =
+      req.method !== "GET" && BUSINESS_401_PATHS.has(joinedPath);
+
+    if (isBusiness401Candidate) {
+      const candidateText = await backendResponse.text();
+      const candidatePayload = parseJsonSafe(candidateText);
+      if (!isGenericUnauthorizedPayload(candidatePayload)) {
+        preParsed401Text = candidateText;
+        sessionStillValidOn401 = true;
+      }
+    }
+
+    if (!sessionStillValidOn401) {
+      const refreshed = await resolveServerAccessToken(req, {
+        forceRefresh: true,
+        allowTelegramFallback: true,
       });
 
-      if (
-        backendResponse.status === 401 &&
-        req.method === "GET" &&
-        isPublicOptionalAuthGetPath(joinedPath)
-      ) {
+      if (refreshed.accessToken) {
+        accessToken = refreshed.accessToken;
+        updatedJwt = refreshed.updatedJwt;
+        clearCookie = refreshed.clearCookie;
+
+        try {
+          backendResponse = await fetchWithTimeout(targetUrl.toString(), {
+            method: req.method,
+            headers: buildForwardHeaders(accessToken),
+            body: bodyText,
+            cache: "no-store",
+          });
+        } catch (err) {
+          const isAbort = err instanceof Error && err.name === "AbortError";
+          const res = NextResponse.json(
+            { message: isAbort ? "Upstream request timed out" : "Backend service unavailable" },
+            { status: isAbort ? 504 : 502 },
+          );
+          await applySessionCookieUpdates(res, updatedJwt, clearCookie, isHttps);
+          return res;
+        }
+
+        if (
+          backendResponse.status === 401 &&
+          req.method === "GET" &&
+          isPublicOptionalAuthGetPath(joinedPath)
+        ) {
+          updatedJwt = null;
+          clearCookie = true;
+          backendResponse = await fetchWithTimeout(targetUrl.toString(), {
+            method: req.method,
+            headers: buildForwardHeaders(null),
+            cache: "no-store",
+          }).catch(() => backendResponse);
+        }
+      } else {
         updatedJwt = null;
         clearCookie = true;
-        backendResponse = await fetch(targetUrl.toString(), {
-          method: req.method,
-          headers: buildForwardHeaders(null),
-          cache: "no-store",
-        });
-      }
-    } else {
-      updatedJwt = null;
-      clearCookie = true;
-      // OptionalJwtAuthGuard rejects invalid Bearer tokens with 401 even for public routes.
-      // Retry anonymously so unauthenticated/expired sessions don't loop 401s on public GETs.
-      if (req.method === "GET" && isPublicOptionalAuthGetPath(joinedPath)) {
-        backendResponse = await fetch(targetUrl.toString(), {
-          method: req.method,
-          headers: buildForwardHeaders(null),
-          cache: "no-store",
-        });
+        // OptionalJwtAuthGuard rejects invalid Bearer tokens with 401 even for public routes.
+        // Retry anonymously so unauthenticated/expired sessions don't loop 401s on public GETs.
+        if (req.method === "GET" && isPublicOptionalAuthGetPath(joinedPath)) {
+          backendResponse = await fetchWithTimeout(targetUrl.toString(), {
+            method: req.method,
+            headers: buildForwardHeaders(null),
+            cache: "no-store",
+          }).catch(() => backendResponse);
+        }
       }
     }
   }
 
-  const rawText = await backendResponse.text();
-  let parsedPayload: unknown = null;
-  if (rawText) {
-    try {
-      parsedPayload = JSON.parse(rawText);
-    } catch {
-      parsedPayload = { message: rawText };
-    }
-  }
+  const rawText = preParsed401Text ?? (await backendResponse.text());
+  const parsedPayload = parseJsonSafe(rawText);
 
   // Unwrap NestJS SuccessResponseInterceptor { success: true, data, meta } on 2xx responses
   let responseBody: unknown = parsedPayload;
@@ -212,6 +273,9 @@ async function handleProxyRequest(
 
   const res = NextResponse.json(responseBody ?? null, {
     status: backendResponse.status,
+    ...(sessionStillValidOn401
+      ? { headers: { "x-auth-session-valid": "true" } }
+      : {}),
   });
 
   await applySessionCookieUpdates(res, updatedJwt, clearCookie, isHttps);

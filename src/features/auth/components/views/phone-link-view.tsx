@@ -11,7 +11,11 @@ import {
 import { getAuthErrorMessage } from "../../auth-errors";
 import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
+import {
+  INVALID_ETHIO_TELECOM_PHONE_MESSAGE,
+  isValidEthioTelecomPhone,
+  toLocalEthiopianPhone,
+} from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Phone, ArrowRight, ArrowLeft, ShieldCheck, RefreshCw } from "lucide-react";
@@ -77,8 +81,8 @@ export function PhoneLinkView({
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phoneNumber.trim() || !isValidEthiopianPhone(phoneNumber)) {
-      setPhoneError("Enter a valid Ethiopian phone number");
+    if (!phoneNumber.trim() || !isValidEthioTelecomPhone(phoneNumber)) {
+      setPhoneError(INVALID_ETHIO_TELECOM_PHONE_MESSAGE);
       haptics.notification("error");
       return;
     }

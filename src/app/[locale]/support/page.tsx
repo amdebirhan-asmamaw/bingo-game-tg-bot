@@ -13,6 +13,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
 import { useSupportConfigQuery } from "@/features/settings";
+import { toTelegramHandleUrl, toTelHref } from "@/features/settings/settings.types";
 import {
   type SupportCategory,
   useCreateSupportMessageMutation,
@@ -122,37 +123,47 @@ export default function SupportPage() {
       />
 
       {/* Official Support Channels */}
-      {(supportConfig?.supportUrl ||
-        supportConfig?.telegramChannelUrl ||
-        supportConfig?.telegramGroupUrl) && (
+      {supportConfig && (
         <div className="rounded-3xl border border-border bg-card p-4 shadow-sm space-y-2.5">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-amber-500" />
             <h2 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
-              Official Channels
+              {t("officialChannels")}
             </h2>
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {supportConfig.supportUrl && (
+            {supportConfig.telegramUsername && (
               <button
                 type="button"
-                onClick={() => handleOpenExternal(supportConfig.supportUrl!)}
+                onClick={() =>
+                  handleOpenExternal(toTelegramHandleUrl(supportConfig.telegramUsername))
+                }
                 className="flex items-center justify-between rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-3 text-left text-xs font-extrabold text-amber-600 dark:text-amber-300"
               >
-                <span>Live Agent Chat</span>
+                <span>{t("telegramSupport")} (@{supportConfig.telegramUsername})</span>
                 <ExternalLink className="h-4 w-4 shrink-0" />
               </button>
             )}
-            {supportConfig.telegramChannelUrl && (
-              <button
-                type="button"
-                onClick={() => handleOpenExternal(supportConfig.telegramChannelUrl!)}
+            {supportConfig.phoneNumber1 && (
+              <a
+                href={toTelHref(supportConfig.phoneNumber1)}
+                onClick={() => haptics.selection()}
                 className="flex items-center justify-between rounded-2xl border border-border bg-surface-raised px-3.5 py-3 text-left text-xs font-bold text-foreground"
               >
-                <span>Announcements Channel</span>
+                <span>{t("hotline")} 1 ({supportConfig.phoneNumber1})</span>
                 <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />
-              </button>
+              </a>
+            )}
+            {supportConfig.phoneNumber2 && (
+              <a
+                href={toTelHref(supportConfig.phoneNumber2)}
+                onClick={() => haptics.selection()}
+                className="flex items-center justify-between rounded-2xl border border-border bg-surface-raised px-3.5 py-3 text-left text-xs font-bold text-foreground sm:col-span-2"
+              >
+                <span>{t("hotline")} 2 ({supportConfig.phoneNumber2})</span>
+                <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </a>
             )}
           </div>
         </div>
@@ -209,7 +220,7 @@ export default function SupportPage() {
           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 py-3 text-xs font-black text-slate-950 shadow-sm hover:bg-amber-400 active:scale-[0.98] disabled:opacity-60"
         >
           <Send className="h-3.5 w-3.5" />
-          <span>{createMutation.isPending ? "Sending..." : "Send to Support"}</span>
+          <span>{createMutation.isPending ? t("sending") : t("sendToSupport")}</span>
         </button>
       </form>
 
@@ -243,7 +254,7 @@ export default function SupportPage() {
               onClick={() => openAuthModal()}
               className="mt-3 rounded-xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950"
             >
-              Sign In
+              {t("signIn")}
             </button>
           </div>
         ) : isLoading ? (
@@ -309,7 +320,7 @@ export default function SupportPage() {
         <div className="flex items-center gap-2 bg-surface-raised/40 px-4 py-2.5">
           <HelpCircle className="h-3.5 w-3.5 text-primary dark:text-gold" />
           <h2 className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
-            Frequently Asked Questions
+            {t("frequentlyAskedQuestions")}
           </h2>
         </div>
 

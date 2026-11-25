@@ -1,15 +1,24 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { soundEffects } from "@/lib/audio/sound-effects";
+import {
+  getSoundPreferences,
+  subscribeSoundPreferences,
+} from "@/lib/audio/sound-preferences";
+
+const getMutedClient = () => !getSoundPreferences().masterEnabled;
+const getMutedServer = () => false;
 
 export function SoundToggle() {
-  const [muted, setMuted] = useState(() => soundEffects.getMuted());
+  const muted = useSyncExternalStore(
+    subscribeSoundPreferences,
+    getMutedClient,
+    getMutedServer,
+  );
 
   const toggle = () => {
-    const next = !muted;
-    setMuted(next);
-    soundEffects.setMuted(next);
+    soundEffects.setMuted(!muted);
   };
 
   return (

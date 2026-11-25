@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { useChangePasswordMutation, useRequestSetPasswordOtpMutation, useSetPasswordMutation } from "../auth.queries";
+import { getAuthErrorMessage } from "../auth-errors";
+import { OtpCodeInput } from "./otp-code-input";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 
@@ -33,7 +35,7 @@ function SecurityPasswordModalForm({
   onClose: () => void;
   hasPassword: boolean;
 }) {
-  const [mode, setMode] = useState<"change" | "set">(hasPassword ? "change" : "set");
+  const mode: "change" | "set" = hasPassword ? "change" : "set";
 
   // Change password fields
   const [currentPassword, setCurrentPassword] = useState("");
@@ -50,8 +52,8 @@ function SecurityPasswordModalForm({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 6) {
-      const errLen = "New password must be at least 6 characters";
+    if (newPassword.length < 6 || newPassword.length > 72) {
+      const errLen = "New password must be 6-72 characters";
       toast.error(errLen);
       return;
     }
@@ -72,9 +74,7 @@ function SecurityPasswordModalForm({
       onClose();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to change password";
+      const msg = getAuthErrorMessage(err, "Failed to change password");
       toast.error(msg);
     }
   };
@@ -88,9 +88,7 @@ function SecurityPasswordModalForm({
       toast.success(otpSentMsg);
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to send OTP";
+      const msg = getAuthErrorMessage(err, "Failed to send OTP");
       toast.error(msg);
     }
   };
@@ -98,12 +96,12 @@ function SecurityPasswordModalForm({
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otp || otp.length < 4) {
-      const errOtp = "Please enter the OTP received on SMS";
+      const errOtp = "Please enter the 4-digit OTP received on SMS";
       toast.error(errOtp);
       return;
     }
-    if (newPassword.length < 6) {
-      const errLen = "New password must be at least 6 characters";
+    if (newPassword.length < 6 || newPassword.length > 72) {
+      const errLen = "New password must be 6-72 characters";
       toast.error(errLen);
       return;
     }
@@ -124,9 +122,7 @@ function SecurityPasswordModalForm({
       onClose();
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        "Failed to set password";
+      const msg = getAuthErrorMessage(err, "Failed to set password");
       toast.error(msg);
     }
   };
@@ -151,40 +147,6 @@ function SecurityPasswordModalForm({
           </button>
         </div>
 
-        {/* Mode Switcher when user already has a password and wants Change vs OTP reset */}
-        {hasPassword && (
-          <div className="flex rounded-xl border border-border bg-surface-raised p-0.5 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => {
-                haptics.selection();
-                setMode("change");
-              }}
-              className={`flex-1 rounded-lg py-1.5 transition ${
-                mode === "change"
-                  ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Change Existing
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                haptics.selection();
-                setMode("set");
-              }}
-              className={`flex-1 rounded-lg py-1.5 transition ${
-                mode === "set"
-                  ? "bg-purple-700 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm font-black"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Set via OTP
-            </button>
-          </div>
-        )}
-
         {mode === "change" ? (
           <form onSubmit={handleChangePassword} className="space-y-3">
             <div>
@@ -192,6 +154,7 @@ function SecurityPasswordModalForm({
               <input
                 type="password"
                 required
+                maxLength={72}
                 placeholder="••••••••"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -204,6 +167,7 @@ function SecurityPasswordModalForm({
                 type="password"
                 required
                 minLength={6}
+                maxLength={72}
                 placeholder="At least 6 characters"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -216,6 +180,7 @@ function SecurityPasswordModalForm({
                 type="password"
                 required
                 minLength={6}
+                maxLength={72}
                 placeholder="Repeat new password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -249,26 +214,16 @@ function SecurityPasswordModalForm({
               </div>
             ) : (
               <>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-foreground">SMS Verification Code</label>
-                    <button
-                      type="button"
-                      onClick={handleRequestOtp}
-                      disabled={requestOtpMutation.isPending}
-                      className="text-[10px] font-bold text-purple-700 dark:text-amber-400 hover:opacity-80"
-                    >
-                      Resend SMS
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    maxLength={8}
-                    placeholder="123456"
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-foreground">
+                    SMS Verification Code (4 digits)
+                  </label>
+                  <OtpCodeInput
+                    length={4}
                     value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-border bg-surface-raised px-3.5 py-2.5 text-sm font-mono text-center text-foreground placeholder:text-muted-foreground/70 tracking-widest focus:border-purple-600 focus:outline-none"
+                    onChange={setOtp}
+                    disabled={setPasswordMutation.isPending}
+                    onResend={handleRequestOtp}
                   />
                 </div>
                 <div>
@@ -277,6 +232,7 @@ function SecurityPasswordModalForm({
                     type="password"
                     required
                     minLength={6}
+                    maxLength={72}
                     placeholder="At least 6 characters"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -289,6 +245,7 @@ function SecurityPasswordModalForm({
                     type="password"
                     required
                     minLength={6}
+                    maxLength={72}
                     placeholder="Repeat password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}

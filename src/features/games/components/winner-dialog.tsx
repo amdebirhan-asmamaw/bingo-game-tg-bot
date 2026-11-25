@@ -120,7 +120,7 @@ export function WinnerDialog({
                 tab === "allRounds" ? "bg-[#F5C542] text-[#2B0A57]" : "text-muted-foreground",
               )}
             >
-              All Rounds ({allRounds.length})
+              {t("allRoundsCount", { count: allRounds.length })}
             </button>
           </div>
         )}
@@ -130,7 +130,7 @@ export function WinnerDialog({
             {allRounds.map((round) => (
               <div key={round.roundIndex} className="rounded-2xl border border-border bg-surface-raised p-2.5 space-y-1">
                 <div className="flex items-center justify-between text-xs font-black">
-                  <span>Round {round.roundIndex}</span>
+                  <span>{t("roundNumber", { round: round.roundIndex })}</span>
                   <span className="text-amber-600 dark:text-[#F5C542] tabular-nums">
                     {round.prizeAmount.toLocaleString()} {CURRENCY}
                   </span>

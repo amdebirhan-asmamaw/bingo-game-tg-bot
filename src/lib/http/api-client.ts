@@ -50,9 +50,14 @@ function isInitDataWithinFreshnessWindow(initData: string, maxAgeSeconds = 7200)
 }
 
 let sessionExpiredHandler: (() => void) | null = null;
+let blockedUserHandler: ((message?: string) => void) | null = null;
 
 export function registerSessionExpiredHandler(handler: (() => void) | null): void {
   sessionExpiredHandler = handler;
+}
+
+export function registerBlockedUserHandler(handler: ((message?: string) => void) | null): void {
+  blockedUserHandler = handler;
 }
 
 function buildRequestUrl(
@@ -199,12 +204,19 @@ async function request<T = unknown>(
     }
 
     if (!response.ok) {
-      if (response.status === 401 && sessionExpiredHandler) {
+      const errorCode = extractErrorCode(parsed);
+      const errorMessage = extractErrorMessage(parsed, response.status);
+      const sessionStillValid = response.headers.get("x-auth-session-valid") === "true";
+
+      if (response.status === 401 && !sessionStillValid && sessionExpiredHandler) {
         sessionExpiredHandler();
+      } else if (response.status === 403 && errorCode === "USER_BLOCKED" && blockedUserHandler) {
+        blockedUserHandler(errorMessage);
       }
+
       throw new ApiError(
         response.status,
-        extractErrorMessage(parsed, response.status),
+        errorMessage,
         parsed,
       );
     }

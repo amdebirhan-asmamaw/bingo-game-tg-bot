@@ -407,7 +407,7 @@ function LiveArenaActiveSession({
               >
                 <span className="flex items-center gap-1.5">
                   <PlusCircle className="h-4 w-4" />
-                  {myCartelas.length > 0 ? "Add More Cartelas" : "Join This Round"}
+                  {myCartelas.length > 0 ? t("addMoreCartelas") : t("joinThisRound")}
                 </span>
                 {manualAddOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
               </button>

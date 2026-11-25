@@ -7,9 +7,11 @@ import { BottomNav } from "@/components/shared/bottom-nav";
 import { useTma } from "@/lib/telegram/tma-provider";
 import dynamic from "next/dynamic";
 import { AuthProvider, useAuth } from "@/features/auth/auth-context";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
+import { authKeys } from "@/features/auth/auth.queries";
 import { AccountBanOverlay } from "@/features/security/components/account-ban-overlay";
 import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notifications";
 import { socketService } from "@/lib/socket/socket-service";
@@ -28,6 +30,7 @@ const AuthModal = dynamic(
 );
 
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const { isReady, user: tgUser, startParam } = useTma();
   const { user: currentUser, isLoading: isAuthLoading, authModalOpen } = useAuth();
   const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(
@@ -45,35 +48,25 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
     realtimeBan?.reason || (isInitialBlocked ? "Account is blocked by administrator." : undefined);
 
   useEffect(() => {
-    const unsubStatus = socketService.on("user:status_changed", (raw: unknown) => {
-      const data = raw as { userId?: string; status?: string; reason?: string };
-      if (currentUserId && (!data.userId || data.userId === currentUserId)) {
-        if (data.status === "BLOCKED" || data.status === "BANNED" || data.status === "SUSPENDED") {
-          setRealtimeBan({ isBanned: true, reason: data.reason });
-        } else if (data.status === "ACTIVE") {
-          setRealtimeBan({ isBanned: false });
-        }
-      }
-    });
-
     const unsubBlocked = socketService.on(SOCKET_EVENTS.USER_BLOCKED, (raw: unknown) => {
       const data = raw as { reason?: string } | null;
       setRealtimeBan({
         isBanned: true,
         reason: data?.reason || "Account suspended by administrator.",
       });
+      void queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
     });
 
     const unsubUnblocked = socketService.on(SOCKET_EVENTS.USER_UNBLOCKED, () => {
       setRealtimeBan({ isBanned: false });
+      void queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
     });
 
     return () => {
-      unsubStatus();
       unsubBlocked();
       unsubUnblocked();
     };
-  }, [currentUserId]);
+  }, [queryClient, currentUserId]);
 
   const handledStartParamRef = useRef<string | null>(null);
 

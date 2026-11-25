@@ -33,7 +33,7 @@ export default function NotificationsPage() {
             onClick={() => haptics.selection()}
             className="rounded-xl border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-primary dark:text-gold hover:bg-surface-raised transition-colors"
           >
-            Preferences
+            {t("notificationsPreferences")}
           </Link>
         }
       />
@@ -43,7 +43,7 @@ export default function NotificationsPage() {
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-raised text-primary dark:text-gold border border-border">
             <Bell className="h-6 w-6" />
           </div>
-          <p className="text-sm font-black text-foreground">Sign in to view notifications</p>
+          <p className="text-sm font-black text-foreground">{t("signInToViewNotifications")}</p>
           <p className="mt-1 text-xs text-muted-foreground">
             Receive broadcast updates, cashback alerts, and round reminders.
           </p>
@@ -52,7 +52,7 @@ export default function NotificationsPage() {
             onClick={() => openAuthModal()}
             className="mt-4 w-full rounded-xl bg-amber-500 py-3 text-xs font-black text-slate-950 shadow-sm hover:bg-amber-400 active:scale-[0.98]"
           >
-            Sign In
+            {t("signIn")}
           </button>
         </div>
       ) : isLoading ? (
@@ -72,7 +72,7 @@ export default function NotificationsPage() {
             onClick={() => refetch()}
             className="mt-2 rounded-xl bg-card px-3 py-1.5 text-xs font-bold text-foreground border border-border"
           >
-            Retry
+            {t("retry")}
           </button>
         </div>
       ) : (

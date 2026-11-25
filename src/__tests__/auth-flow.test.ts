@@ -8,11 +8,16 @@ import {
   getAuthErrorMessage,
   getWelcomeBonusDeniedMessage,
 } from "../features/auth/auth-errors";
+import {
+  extractBackendErrorMessage,
+  refreshBackendSession,
+} from "../lib/auth/backend-fetch";
 import { isPublicOptionalAuthGetPath } from "../lib/auth/bff-public-paths";
 import {
   IS_HTTPS_SESSION,
   PLAIN_SESSION_COOKIE_NAME,
   SECURE_SESSION_COOKIE_NAME,
+  getExpiredSessionCookieHeaders,
   isHttpsSessionRequest,
   resolveSessionCookieName,
   resolveSessionCookieOptions,
@@ -48,9 +53,13 @@ describe("Authentication Flow & BFF Guards", () => {
   });
 
   it("isPublicOptionalAuthGetPath allows public GETs anonymously while keeping private routes protected", () => {
+    assert.equal(isPublicOptionalAuthGetPath("games"), true);
     assert.equal(isPublicOptionalAuthGetPath("games/operations/current"), true);
     assert.equal(isPublicOptionalAuthGetPath("games/display-config"), true);
+    assert.equal(isPublicOptionalAuthGetPath("games/support-config"), true);
+    assert.equal(isPublicOptionalAuthGetPath("games/registration-cashback-config"), true);
     assert.equal(isPublicOptionalAuthGetPath("games/leaderboard/cartela-wins"), true);
+    assert.equal(isPublicOptionalAuthGetPath("games/slots/slot-1"), true);
     assert.equal(isPublicOptionalAuthGetPath("cartelas"), true);
     assert.equal(
       isPublicOptionalAuthGetPath("games/sessions/sess-1/registration-state"),
@@ -61,15 +70,87 @@ describe("Authentication Flow & BFF Guards", () => {
       true,
     );
     assert.equal(
+      isPublicOptionalAuthGetPath("games/sessions/sess-1/winner-result"),
+      true,
+    );
+    assert.equal(
+      isPublicOptionalAuthGetPath("games/sessions/sess-1/winner-results"),
+      true,
+    );
+    assert.equal(
       isPublicOptionalAuthGetPath("games/slots/slot-1/big-game/round-winners"),
       true,
     );
 
+    assert.equal(isPublicOptionalAuthGetPath("games/history"), false);
     assert.equal(isPublicOptionalAuthGetPath("users/me"), false);
     assert.equal(isPublicOptionalAuthGetPath("wallet/me"), false);
     assert.equal(isPublicOptionalAuthGetPath("games/big-game/current"), false);
     assert.equal(isPublicOptionalAuthGetPath("cartelas/c-1/board"), false);
     assert.equal(isPublicOptionalAuthGetPath("auth/sessions"), false);
+  });
+
+  it("getExpiredSessionCookieHeaders expires both HTTP and HTTPS session cookie names", () => {
+    const expired = getExpiredSessionCookieHeaders(true);
+    assert.deepEqual(
+      expired.map((item) => item.name).sort(),
+      [PLAIN_SESSION_COOKIE_NAME, SECURE_SESSION_COOKIE_NAME].sort(),
+    );
+    for (const item of expired) {
+      assert.equal(item.value, "");
+      assert.equal(item.options.maxAge, 0);
+    }
+  });
+
+  it("extractBackendErrorMessage unwraps nested NestJS error envelopes", () => {
+    assert.equal(
+      extractBackendErrorMessage({
+        success: false,
+        error: { message: "Current password is incorrect", code: "UNAUTHORIZED" },
+      }),
+      "Current password is incorrect",
+    );
+    assert.equal(
+      extractBackendErrorMessage({
+        error: { reason: "USER_BLOCKED" },
+      }),
+      "USER_BLOCKED",
+    );
+    assert.equal(
+      extractBackendErrorMessage({ message: ["Phone must be 2519..."] }),
+      "Phone must be 2519...",
+    );
+  });
+
+  it("refreshBackendSession caches rotated tokens briefly so sequential calls do not replay a spent token", async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            accessToken: "new-access-jwt",
+            refreshToken: "new-refresh-jwt",
+            user: { id: "u-1", fullName: "Tester" },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    try {
+      const tokenKey = `spent-rt-${Date.now()}`;
+      const first = await refreshBackendSession(tokenKey, "dev-1");
+      const second = await refreshBackendSession(tokenKey, "dev-1");
+      assert.equal(fetchCalls, 1);
+      assert.equal(first?.accessToken, "new-access-jwt");
+      assert.equal(second?.refreshToken, "new-refresh-jwt");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("isHttpsSessionRequest detects forwarded HTTPS and tunnel hosts regardless of env default", () => {

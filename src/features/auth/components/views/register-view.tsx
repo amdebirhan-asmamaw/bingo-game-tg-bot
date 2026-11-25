@@ -4,7 +4,11 @@ import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { OtpCodeInput } from "../otp-code-input";
 import { useRequestRegisterOtpMutation, useRegisterMutation } from "../../auth.queries";
-import { isValidEthiopianPhone, toLocalEthiopianPhone } from "@/lib/utils/phone.util";
+import {
+  INVALID_ETHIO_TELECOM_PHONE_MESSAGE,
+  isValidEthioTelecomPhone,
+  toLocalEthiopianPhone,
+} from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { User as UserIcon, Phone, Lock, ArrowRight, ArrowLeft } from "lucide-react";
@@ -56,8 +60,8 @@ export function RegisterView({ onSuccess, onNavigate }: RegisterViewProps) {
     if (!phoneNumber.trim()) {
       setPhoneError("Phone number is required");
       isValid = false;
-    } else if (!isValidEthiopianPhone(phoneNumber)) {
-      setPhoneError("Enter a valid Ethiopian phone (e.g. 09XXXXXXXX or 07XXXXXXXX)");
+    } else if (!isValidEthioTelecomPhone(phoneNumber)) {
+      setPhoneError(INVALID_ETHIO_TELECOM_PHONE_MESSAGE);
       isValid = false;
     } else {
       setPhoneError(null);

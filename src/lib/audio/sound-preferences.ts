@@ -31,6 +31,18 @@ export const DEFAULT_SOUND_PREFERENCES: SoundPreferences = {
  */
 let cached: SoundPreferences | null = null;
 let storageListenerAttached = false;
+const subscribers = new Set<() => void>();
+
+function notifySoundSubscribers(): void {
+  subscribers.forEach((listener) => listener());
+}
+
+export function subscribeSoundPreferences(listener: () => void): () => void {
+  subscribers.add(listener);
+  return () => {
+    subscribers.delete(listener);
+  };
+}
 
 function readSoundPreferences(): SoundPreferences {
   try {
@@ -56,6 +68,7 @@ export function getSoundPreferences(): SoundPreferences {
     window.addEventListener("storage", (event) => {
       if (event.key === STORAGE_KEY || event.key === LEGACY_MUTE_KEY || event.key === null) {
         cached = null;
+        notifySoundSubscribers();
       }
     });
   }
@@ -81,5 +94,6 @@ export function saveSoundPreferences(
   }
 
   cached = next;
+  notifySoundSubscribers();
   return next;
 }

@@ -15,6 +15,15 @@ import { normalizeEthiopianPhone } from "@/lib/utils/phone.util";
 
 type StatusMessageResponse = { success?: boolean; message?: string };
 
+async function resolvePostSignInSession() {
+  const session = await getSession();
+  if (!session?.authenticated || session?.error) {
+    throw new Error("Session could not be established. Please enable cookies and try again.");
+  }
+  const user = session.user ?? (await authApi.getMe());
+  return { session, user };
+}
+
 export const authApi = {
   async telegramStart(initData?: string, deviceId?: string): Promise<TelegramStartResponse> {
     const result = await signIn("telegram", {
@@ -39,15 +48,14 @@ export const authApi = {
       throw new Error("Telegram authentication failed");
     }
 
+    const { session, user } = await resolvePostSignInSession();
     authPreferences.setSignedOut(false);
-    const session = await getSession();
-    const user = session?.user ?? (await this.getMe());
 
     return {
       status: "authenticated",
       user,
-      welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
-      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
+      welcomeBonusCartelasAwarded: session.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session.welcomeBonusDeniedReason ?? null,
     };
   },
 
@@ -82,14 +90,13 @@ export const authApi = {
       throw new Error("Invalid OTP code");
     }
 
+    const { session, user } = await resolvePostSignInSession();
     authPreferences.setSignedOut(false);
-    const session = await getSession();
-    const user = session?.user ?? (await this.getMe());
 
     return {
       user,
-      welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
-      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
+      welcomeBonusCartelasAwarded: session.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session.welcomeBonusDeniedReason ?? null,
     };
   },
 
@@ -109,13 +116,12 @@ export const authApi = {
       throw new Error("Invalid phone number or password");
     }
 
+    const { session, user } = await resolvePostSignInSession();
     authPreferences.setSignedOut(false);
-    const session = await getSession();
-    const user = session?.user ?? (await this.getMe());
 
     return {
       user,
-      welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
+      welcomeBonusCartelasAwarded: session.welcomeBonusCartelasAwarded,
     };
   },
 
@@ -145,14 +151,13 @@ export const authApi = {
       throw new Error("Registration failed");
     }
 
+    const { session, user } = await resolvePostSignInSession();
     authPreferences.setSignedOut(false);
-    const session = await getSession();
-    const user = session?.user ?? (await this.getMe());
 
     return {
       user,
-      welcomeBonusCartelasAwarded: session?.welcomeBonusCartelasAwarded,
-      welcomeBonusDeniedReason: session?.welcomeBonusDeniedReason ?? null,
+      welcomeBonusCartelasAwarded: session.welcomeBonusCartelasAwarded,
+      welcomeBonusDeniedReason: session.welcomeBonusDeniedReason ?? null,
     };
   },
 

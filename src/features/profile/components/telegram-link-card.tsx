@@ -4,37 +4,31 @@ import React from "react";
 import { Link2, Unlink, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
-import { useLinkTelegramMutation, useUnlinkTelegramMutation } from "@/features/auth/auth.queries";
+import { useUnlinkTelegramMutation } from "@/features/auth/auth.queries";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { getTelegramInitData } from "@/lib/telegram/telegram-sdk";
 import { haptics } from "@/lib/telegram/haptics";
 
 export function TelegramLinkCard() {
-  const { user } = useAuth();
+  const { user, logout, openAuthModal } = useAuth();
   const { user: tgUser } = useTma();
-  const linkMutation = useLinkTelegramMutation();
   const unlinkMutation = useUnlinkTelegramMutation();
 
   const isLinked = Boolean(user?.telegramId);
   const initData = typeof window !== "undefined" ? getTelegramInitData() : "";
 
-  const handleLink = async () => {
+  const handleLinkInfo = async () => {
     haptics.selection();
     if (!initData) {
-      const noInitMsg = "Open this app inside Telegram to link your Telegram account.";
+      const noInitMsg = "Open Friends Bingo inside Telegram and sign in via Telegram to link your phone account.";
       toast.info(noInitMsg);
       return;
     }
-
-    try {
-      await linkMutation.mutateAsync(initData);
-      haptics.notification("success");
-      const okMsg = "Telegram account linked!";
-      toast.success(okMsg);
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Failed to link Telegram account";
-      toast.error(errMsg);
-    }
+    // Backend POST /auth/telegram/link validates Telegram Login Widget HMAC hashes
+    // rather than WebApp initData signatures; phone-registered accounts link cleanly
+    // through the Telegram Mini App phone-challenge sign-in flow.
+    await logout();
+    openAuthModal("guest_prompt");
   };
 
   const handleUnlink = async () => {
@@ -103,15 +97,19 @@ export function TelegramLinkCard() {
           <span>{unlinkMutation.isPending ? "Unlinking..." : "Unlink Telegram"}</span>
         </button>
       ) : (
-        <button
-          type="button"
-          onClick={() => void handleLink()}
-          disabled={linkMutation.isPending}
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 py-2 text-[11px] font-extrabold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-60"
-        >
-          <Link2 className="h-3.5 w-3.5" />
-          <span>{linkMutation.isPending ? "Linking..." : "Connect Current Telegram"}</span>
-        </button>
+        <div className="space-y-2">
+          <p className="text-[10px] leading-relaxed text-muted-foreground">
+            To link a phone-registered account inside Telegram, sign out and continue with Telegram phone verification.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleLinkInfo()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 py-2 text-[11px] font-extrabold text-sky-600 dark:text-sky-300 hover:bg-sky-500/20"
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            <span>Sign In via Telegram to Link</span>
+          </button>
+        </div>
       )}
     </div>
   );

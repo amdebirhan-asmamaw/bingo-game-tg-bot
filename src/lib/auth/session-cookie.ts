@@ -54,3 +54,22 @@ export function resolveSessionCookieOptions(isHttps: boolean) {
     secure: isHttps,
   };
 }
+
+export function getExpiredSessionCookieHeaders(
+  isHttps: boolean,
+): Array<{ name: string; value: string; options: ReturnType<typeof resolveSessionCookieOptions> & { maxAge: number } }> {
+  const base = resolveSessionCookieOptions(isHttps);
+  return [SECURE_SESSION_COOKIE_NAME, PLAIN_SESSION_COOKIE_NAME].map((name) => {
+    const isSecureName = name === SECURE_SESSION_COOKIE_NAME;
+    return {
+      name,
+      value: "",
+      options: {
+        ...base,
+        secure: isSecureName ? true : base.secure,
+        sameSite: isSecureName ? "none" : base.sameSite,
+        maxAge: 0,
+      },
+    };
+  });
+}

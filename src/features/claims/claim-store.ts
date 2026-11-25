@@ -154,9 +154,9 @@ export class ClaimStore {
     return true;
   }
 
-  /** Re-attach to attempts persisted before a reload; call once after creation. */
+  /** Re-attach to attempts persisted before a reload; call only when authenticated. */
   resumePersisted(): void {
-    if (!this.storage) return;
+    if (!this.storage || this.disposed) return;
     const prefix = `${STORAGE_PREFIX}:${this.sessionId}:`;
     const keys: string[] = [];
     for (let i = 0; i < this.storage.length; i += 1) {
@@ -170,6 +170,12 @@ export class ClaimStore {
       this.set(gameCartelaId, { phase: "checking", claimAttemptId, reasonCode: null, retryAllowed: false });
       this.scheduleRecheck(gameCartelaId, claimAttemptId, 0, 0);
     });
+  }
+
+  /** Pause background recheck polling cleanly (e.g. when user becomes unauthenticated). */
+  pausePendingRechecks(): void {
+    this.timers.forEach((t) => clearTimeout(t));
+    this.timers.clear();
   }
 
   // ---- realtime inputs ----
@@ -292,6 +298,11 @@ export class ClaimStore {
       }
       this.applyOutcome(gameCartelaId, claimAttemptId, outcome, resends);
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        // Session expired / blocked: stop polling and leave persisted state for post-login resume.
+        this.clearTimer(gameCartelaId);
+        return;
+      }
       if (err instanceof ApiError && err.status === 404) {
         // The server never received this attempt: re-send the same id (idempotent).
         if (resends < MAX_RESENDS) {
@@ -376,7 +387,6 @@ export function getClaimStore(sessionId: string): ClaimStore {
   if (!store) {
     store = new ClaimStore(sessionId);
     registry.set(sessionId, store);
-    store.resumePersisted();
   }
   return store;
 }

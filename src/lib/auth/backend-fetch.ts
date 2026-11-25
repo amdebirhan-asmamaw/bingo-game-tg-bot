@@ -32,12 +32,47 @@ export function unwrapBackendData<T = unknown>(payload: unknown): T {
   return payload as T;
 }
 
+const DEFAULT_BACKEND_TIMEOUT_MS = 15_000;
+const REFRESH_REUSE_GRACE_MS = 15_000;
+
+export async function fetchWithTimeout(
+  input: string | URL,
+  init: RequestInit = {},
+  timeoutMs: number = DEFAULT_BACKEND_TIMEOUT_MS,
+): Promise<Response> {
+  if (init.signal || timeoutMs <= 0) {
+    return fetch(input, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function extractBackendErrorMessage(
   payload: unknown,
   fallback = "Authentication request failed",
 ): string {
   if (payload && typeof payload === "object") {
     const record = payload as Record<string, unknown>;
+    if (record.error && typeof record.error === "object") {
+      const nested = record.error as Record<string, unknown>;
+      if (Array.isArray(nested.message) && nested.message.length > 0) {
+        return String(nested.message[0]);
+      }
+      if (typeof nested.message === "string" && nested.message.trim().length > 0) {
+        return nested.message;
+      }
+      if (typeof nested.reason === "string" && nested.reason.trim().length > 0) {
+        return nested.reason;
+      }
+      if (typeof nested.code === "string" && nested.code.trim().length > 0) {
+        return nested.code;
+      }
+    }
     if (Array.isArray(record.message) && record.message.length > 0) {
       return String(record.message[0]);
     }
@@ -92,15 +127,36 @@ export interface BackendAuthPayload {
   welcomeBonusDeniedReason?: string | null;
 }
 
-// In-flight deduplication map so concurrent server requests using the same refreshToken
-// don't trigger refresh token reuse detection on NestJS.
+// In-flight deduplication + short post-rotation grace cache so overlapping or sequential
+// requests sharing the same NextAuth cookie refreshToken reuse the rotated token pair
+// instead of triggering backend refresh-token reuse revocation.
 const inFlightRefreshes = new Map<string, Promise<BackendAuthPayload | null>>();
+const completedRefreshes = new Map<
+  string,
+  { payload: BackendAuthPayload; expiresAt: number }
+>();
+
+function sweepCompletedRefreshes(now = Date.now()): void {
+  for (const [key, entry] of completedRefreshes.entries()) {
+    if (entry.expiresAt <= now) {
+      completedRefreshes.delete(key);
+    }
+  }
+}
 
 export async function refreshBackendSession(
   refreshToken: string,
   deviceId?: string,
 ): Promise<BackendAuthPayload | null> {
   if (!refreshToken) return null;
+
+  const now = Date.now();
+  sweepCompletedRefreshes(now);
+
+  const cached = completedRefreshes.get(refreshToken);
+  if (cached && cached.expiresAt > now) {
+    return cached.payload;
+  }
 
   const existing = inFlightRefreshes.get(refreshToken);
   if (existing) {
@@ -109,17 +165,21 @@ export async function refreshBackendSession(
 
   const task = (async (): Promise<BackendAuthPayload | null> => {
     try {
-      const response = await fetch(`${getBackendApiUrl()}/auth/refresh`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetchWithTimeout(
+        `${getBackendApiUrl()}/auth/refresh`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            refreshToken,
+            ...(deviceId ? { deviceId } : {}),
+          }),
+          cache: "no-store",
         },
-        body: JSON.stringify({
-          refreshToken,
-          ...(deviceId ? { deviceId } : {}),
-        }),
-        cache: "no-store",
-      });
+        10_000,
+      );
 
       const raw = await response.json().catch(() => null);
       if (!response.ok || !raw) {
@@ -130,6 +190,11 @@ export async function refreshBackendSession(
       if (!data?.accessToken || !data?.refreshToken) {
         return null;
       }
+
+      completedRefreshes.set(refreshToken, {
+        payload: data,
+        expiresAt: Date.now() + REFRESH_REUSE_GRACE_MS,
+      });
 
       return data;
     } catch {

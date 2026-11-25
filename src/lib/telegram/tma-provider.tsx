@@ -48,18 +48,21 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const webApp = getTelegramWebApp();
+    const urlParams =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const urlStartParam =
+      urlParams?.get("startapp") || urlParams?.get("tgWebAppStartParam") || null;
     const hasTgInitData = Boolean(webApp && webApp.initData && webApp.initData.length > 0);
 
     if (webApp && hasTgInitData) {
       try {
         webApp.ready();
         webApp.expand();
-
-        // Header/background colors follow the app theme (see ThemeProvider).
+        webApp.disableVerticalSwipes?.();
 
         const tgUser = (webApp.initDataUnsafe?.user as TelegramUser) || null;
         const tgStartParam =
-          (webApp.initDataUnsafe as { start_param?: string })?.start_param || null;
+          (webApp.initDataUnsafe as { start_param?: string })?.start_param || urlStartParam;
 
         setUser(tgUser);
         setInitData(webApp.initData || "");
@@ -70,26 +73,23 @@ export function TmaProvider({ children }: { children: React.ReactNode }) {
         // Telegram WebApp unavailable or partially initialized; continue as browser.
       }
     } else {
-      // Check for dev mock mode in non-production or via URL parameter
       const isDev = process.env.NODE_ENV !== "production";
-      const urlParams =
-        typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-      const forceMock = urlParams?.get("mock_tg") === "true";
 
-      if (isDev || forceMock) {
-        setIsMock(true);
-        setIsTma(false);
-        setUser({
-          id: 999999999,
-          first_name: "Dev Player",
-          username: "dev_player",
-          language_code: "am",
-        });
-        setStartParam(
-          urlParams?.get("startapp") ||
-            urlParams?.get("tgWebAppStartParam") ||
-            null,
-        );
+      if (isDev) {
+        const forceMock = urlParams?.get("mock_tg") === "true";
+        if (forceMock) {
+          setIsMock(true);
+          setIsTma(false);
+          setUser({
+            id: 999999999,
+            first_name: "Dev Player",
+            username: "dev_player",
+            language_code: "am",
+          });
+        }
+      }
+      if (urlStartParam) {
+        setStartParam(urlStartParam);
       }
     }
 

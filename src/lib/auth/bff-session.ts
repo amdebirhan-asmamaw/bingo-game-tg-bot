@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { encode, getToken, type JWT } from "next-auth/jwt";
 import type { User } from "@/features/auth/auth.types";
 import {
+  fetchWithTimeout,
   getBackendApiUrl,
   isTelegramInitDataFresh,
   parseJwtExpiryMs,
@@ -11,6 +12,7 @@ import {
 } from "./backend-fetch";
 import { getNextAuthSecret } from "./next-auth";
 import {
+  getExpiredSessionCookieHeaders,
   isHttpsSessionRequest,
   PLAIN_SESSION_COOKIE_NAME,
   resolveSessionCookieName,
@@ -52,16 +54,20 @@ async function tryBoundedTelegramReauth(
 
   const telegramPayload = parseTelegramInitDataPayload(initData);
   try {
-    const response = await fetch(`${getBackendApiUrl()}/auth/telegram/start`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        initData,
-        ...(telegramPayload ? { telegram: telegramPayload } : {}),
-        ...(deviceId ? { deviceId } : {}),
-      }),
-      cache: "no-store",
-    });
+    const response = await fetchWithTimeout(
+      `${getBackendApiUrl()}/auth/telegram/start`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initData,
+          ...(telegramPayload ? { telegram: telegramPayload } : {}),
+          ...(deviceId ? { deviceId } : {}),
+        }),
+        cache: "no-store",
+      },
+      10_000,
+    );
 
     if (!response.ok) return null;
     const raw = await response.json().catch(() => null);
@@ -197,14 +203,8 @@ export async function applySessionCookieUpdates(
   const cookieOpts = resolveSessionCookieOptions(isHttps);
 
   if (clearCookie) {
-    for (const cookieName of [SECURE_SESSION_COOKIE_NAME, PLAIN_SESSION_COOKIE_NAME]) {
-      const isSecureName = cookieName === SECURE_SESSION_COOKIE_NAME;
-      res.cookies.set(cookieName, "", {
-        ...cookieOpts,
-        secure: isSecureName ? true : cookieOpts.secure,
-        sameSite: isSecureName ? "none" : cookieOpts.sameSite,
-        maxAge: 0,
-      });
+    for (const expired of getExpiredSessionCookieHeaders(isHttps)) {
+      res.cookies.set(expired.name, expired.value, expired.options);
     }
     return;
   }
@@ -215,9 +215,21 @@ export async function applySessionCookieUpdates(
       secret: getNextAuthSecret(),
       maxAge: SESSION_MAX_AGE_SECONDS,
     });
-    res.cookies.set(resolveSessionCookieName(isHttps), encoded, {
+    const activeCookieName = resolveSessionCookieName(isHttps);
+    const staleCookieName = isHttps
+      ? PLAIN_SESSION_COOKIE_NAME
+      : SECURE_SESSION_COOKIE_NAME;
+
+    res.cookies.set(activeCookieName, encoded, {
       ...cookieOpts,
       maxAge: SESSION_MAX_AGE_SECONDS,
     });
+
+    const staleExpired = getExpiredSessionCookieHeaders(isHttps).find(
+      (entry) => entry.name === staleCookieName,
+    );
+    if (staleExpired) {
+      res.cookies.set(staleExpired.name, staleExpired.value, staleExpired.options);
+    }
   }
 }

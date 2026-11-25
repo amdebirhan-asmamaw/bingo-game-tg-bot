@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React from "react";
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
-import { getTelegramWebApp } from "@/lib/telegram/telegram-sdk";
+import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
 import { haptics } from "@/lib/telegram/haptics";
 
 interface TelegramBackButtonProps {
@@ -30,18 +30,7 @@ export function SubpageHeader({
     }
   }, [fallbackHref, router]);
 
-  useEffect(() => {
-    const webApp = getTelegramWebApp();
-    if (!webApp?.BackButton) return;
-
-    webApp.BackButton.show();
-    webApp.BackButton.onClick(handleBack);
-
-    return () => {
-      webApp.BackButton.offClick(handleBack);
-      webApp.BackButton.hide();
-    };
-  }, [handleBack]);
+  useTelegramBackButton(handleBack, true);
 
   return (
     <div className="flex items-center justify-between gap-3 pb-1">

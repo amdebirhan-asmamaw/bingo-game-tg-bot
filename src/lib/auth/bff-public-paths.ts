@@ -1,16 +1,17 @@
 const PUBLIC_OPTIONAL_AUTH_EXACT_PATHS = new Set([
+  "games",
   "games/operations/current",
   "games/time-config",
   "games/display-config",
   "games/support-config",
   "games/registration-cashback-config",
   "games/leaderboard/cartela-wins",
-  "games/history",
   "cartelas",
 ]);
 
 const PUBLIC_OPTIONAL_AUTH_PREFIX_REGEXES = [
-  /^games\/sessions\/[^/]+\/(called-numbers|registration-state|winner-results|chain-rounds|round-winners)$/,
+  /^games\/slots\/[^/]+$/,
+  /^games\/sessions\/[^/]+\/(called-numbers|registration-state|winner-results|winner-result|chain-rounds|round-winners)$/,
   /^games\/slots\/[^/]+\/big-game\/round-winners$/,
 ];
 
