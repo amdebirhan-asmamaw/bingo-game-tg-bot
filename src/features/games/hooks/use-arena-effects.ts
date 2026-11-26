@@ -27,13 +27,24 @@ export function useArenaFeatureFlags(): { autoMark: boolean; autoBingo: boolean 
   };
 }
 
-/** Lifecycle sounds, each played once per session; closing confirmation + wake lock while live. */
-export function useArenaLifecycleEffects(sessionId: string | undefined, status: GameStatus | undefined): void {
+/** Key shared with the socket handler so each winner window (one per chain round) sounds once. */
+export function winnerWindowSoundKey(sessionId: string, winnerWindowEndsAt: string | null | undefined): string {
+  return `${sessionId}:${winnerWindowEndsAt ?? ""}`;
+}
+
+/** Lifecycle sounds (start once per session, each winner window once); closing confirmation + wake lock while live. */
+export function useArenaLifecycleEffects(
+  sessionId: string | undefined,
+  status: GameStatus | undefined,
+  winnerWindowEndsAt?: string | null,
+): void {
   useEffect(() => {
     if (!sessionId || !status) return;
     if (status === "PLAYING") soundEffects.playOnce("game_start", sessionId);
-    if (status === "WINNER_WINDOW") soundEffects.playOnce("winner_window", sessionId);
-  }, [sessionId, status]);
+    if (status === "WINNER_WINDOW") {
+      soundEffects.playOnce("winner_window", winnerWindowSoundKey(sessionId, winnerWindowEndsAt));
+    }
+  }, [sessionId, status, winnerWindowEndsAt]);
 
   const isLive = status === "PLAYING" || status === "CHECKING" || status === "WINNER_WINDOW";
   useEffect(() => {

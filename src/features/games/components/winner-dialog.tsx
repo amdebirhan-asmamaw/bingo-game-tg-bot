@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Award, ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
@@ -24,6 +24,10 @@ interface WinnerDialogProps {
   isBigGame?: boolean;
   /** Open straight on one round's winning card(s) (chain / big game). */
   initialRound?: number | null;
+  /** Overrides the sheet title (e.g. "Round 2 winners"). */
+  title?: string;
+  /** Close automatically at this time (auto-shown round winners). */
+  autoCloseAt?: string | null;
   onClose: () => void;
 }
 
@@ -169,8 +173,22 @@ export function WinnerDialog({
   isChainGame = false,
   isBigGame = false,
   initialRound = null,
+  title,
+  autoCloseAt = null,
   onClose,
 }: WinnerDialogProps) {
+  // Parents re-render on every ball; keep the timer keyed on the deadline only.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  useEffect(() => {
+    if (!autoCloseAt) return;
+    const ms = new Date(autoCloseAt).getTime() - Date.now();
+    const id = setTimeout(() => onCloseRef.current(), Math.max(0, Number.isFinite(ms) ? ms : 0));
+    return () => clearTimeout(id);
+  }, [autoCloseAt]);
+
   const t = useTranslations("arena");
   const [tab, setTab] = useState<"round" | "allRounds">(
     initialRound != null || results.length === 0 ? "allRounds" : "round",
@@ -211,7 +229,7 @@ export function WinnerDialog({
     <BottomSheet
       open
       onClose={onClose}
-      title={iWon ? t("youWon") : t("roundWinners")}
+      title={title ?? (iWon ? t("youWon") : t("roundWinners"))}
       subtitle={!showAllRounds && results.length > 1 ? t("splitWin", { count: results.length }) : undefined}
     >
       <div className="space-y-3">

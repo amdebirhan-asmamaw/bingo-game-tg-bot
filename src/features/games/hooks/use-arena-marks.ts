@@ -220,10 +220,20 @@ export function useArenaMarks<C extends MarkableCartela>(
           calledNumbers,
           rule,
         );
+        const cardMarks = marks[cartela.id] ?? EMPTY_MARKS;
+        const evalResult = evaluateCached(cartela.id, cardMarks, rule);
         return {
           cartela,
-          marks: marks[cartela.id] ?? EMPTY_MARKS,
-          evalResult: evaluateCached(cartela.id, marks[cartela.id] ?? EMPTY_MARKS, rule),
+          marks: cardMarks,
+          evalResult,
+          // Sorting follows the player's dabs; BINGO readiness (`progress`) follows called numbers.
+          sort: {
+            hasLocalPatternComplete: evalResult.hasLocalPatternComplete,
+            isOneAway: evalResult.isOneAway,
+            missingCellCount: evalResult.missingCellCount,
+            completedClassicLineCount: evalResult.completedClassicLineCount,
+            markedCount: cardMarks.filter((i) => i !== FREE_CELL_INDEX).length + 1,
+          },
           progress: {
             ...progress,
             markedCount: (calledKey ? calledKey.split(",").length : 0) + 1,

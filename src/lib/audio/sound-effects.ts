@@ -20,6 +20,9 @@ export type BingoSoundName =
 class SoundEffectsManager {
   private audioCtx: AudioContext | null = null;
   private soundBuffers = new Map<string, AudioBuffer>();
+  /** In-flight decodes, so concurrent plays never fetch the same file twice. */
+  private soundLoads = new Map<string, Promise<AudioBuffer | null>>();
+  private preloaded = false;
   private prefs: SoundPreferences = getSoundPreferences();
   private isUnlocked = false;
 
@@ -57,6 +60,7 @@ class SoundEffectsManager {
           void this.audioCtx.resume();
         }
         this.isUnlocked = true;
+        this.preloadGameSounds();
       }
     } catch {
       // Audio context unlock blocked
@@ -116,11 +120,48 @@ class SoundEffectsManager {
       gain.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + duration);
       osc.connect(gain);
       gain.connect(this.audioCtx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start();
       osc.stop(this.audioCtx.currentTime + duration);
     } catch {
       // Audio playback blocked
     }
+  }
+
+  /** Fetch + decode a sound once; concurrent callers share the same load. */
+  private loadBuffer(soundName: string): Promise<AudioBuffer | null> {
+    const cached = this.soundBuffers.get(soundName);
+    if (cached) return Promise.resolve(cached);
+    const inFlight = this.soundLoads.get(soundName);
+    if (inFlight) return inFlight;
+    const ctx = this.audioCtx;
+    if (!ctx) return Promise.resolve(null);
+    const load = fetch(`/sounds/${soundName}.mp3`)
+      .then((response) => {
+        if (!response.ok) throw new Error("Sound fetch failed");
+        return response.arrayBuffer();
+      })
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => {
+        this.soundBuffers.set(soundName, buffer);
+        return buffer;
+      })
+      .catch(() => null)
+      .finally(() => this.soundLoads.delete(soundName));
+    this.soundLoads.set(soundName, load);
+    return load;
+  }
+
+  /** Decode the live-game sounds right after audio unlocks, so ball 1 isn't late. */
+  private preloadGameSounds() {
+    if (this.preloaded || !this.audioCtx) return;
+    this.preloaded = true;
+    (["ball_called", "winner_window", "bingo_valid", "game_start"] as const).forEach(
+      (name) => void this.loadBuffer(name),
+    );
   }
 
   public async playSound(soundName: BingoSoundName, forcePreview = false) {
@@ -157,13 +198,8 @@ class SoundEffectsManager {
       }
 
       if (!this.soundBuffers.has(soundName)) {
-        try {
-          const response = await fetch(`/sounds/${soundName}.mp3`);
-          if (!response.ok) throw new Error("Sound fetch failed");
-          const arrayBuffer = await response.arrayBuffer();
-          const decodedBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);
-          this.soundBuffers.set(soundName, decodedBuffer);
-        } catch {
+        const loaded = await this.loadBuffer(soundName);
+        if (!loaded) {
           if (soundName === "ball_called") this.playSynthesizedTone(587.33, 0.2);
           else if (soundName === "game_start") this.playSynthesizedTone(440.0, 0.35);
           else if (soundName === "bingo_valid") this.playSynthesizedTone(880.0, 0.4);
@@ -178,6 +214,7 @@ class SoundEffectsManager {
         const source = this.audioCtx.createBufferSource();
         source.buffer = buffer;
         source.connect(this.audioCtx.destination);
+        source.onended = () => source.disconnect();
         source.start(0);
       }
     } catch {

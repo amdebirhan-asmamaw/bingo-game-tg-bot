@@ -16,16 +16,38 @@ export function resolveNextSession(
   return null;
 }
 
+/**
+ * When each session was first seen in a terminal state (server clock). The review
+ * hold must never start from `updatedAt` or from when the screen mounted: both can
+ * be minutes old, which made the post-game review skip straight to the next game.
+ */
+const terminalSeenAt = new Map<string, number>();
+
+export function markTerminalSeen(sessionId: string, nowMs: number): number {
+  const seen = terminalSeenAt.get(sessionId);
+  if (seen != null) return seen;
+  if (terminalSeenAt.size > 50) terminalSeenAt.clear();
+  terminalSeenAt.set(sessionId, nowMs);
+  return nowMs;
+}
+
+/** When the game ended: the server's `finishedAt`, else when this client first saw it end. */
+export function resolveGameEndAnchorMs(
+  session: Pick<GameSession, "finishedAt">,
+  terminalSeenMs: number,
+): number {
+  const parsed = session.finishedAt ? new Date(session.finishedAt).getTime() : NaN;
+  return Number.isFinite(parsed) ? parsed : terminalSeenMs;
+}
+
 /** Server-clock deadline after which the finished game gives way to the next one. */
 export function resolveAdvanceDeadline(
   session: GameSession,
   displaySeconds: number,
-  fallbackAnchorMs: number,
+  terminalSeenMs: number,
 ): string | null {
   if (!isTerminalStatus(session.status)) return null;
-  const anchorIso = session.finishedAt ?? session.updatedAt ?? null;
-  const parsed = anchorIso ? new Date(anchorIso).getTime() : NaN;
-  const anchorMs = Number.isFinite(parsed) ? parsed : fallbackAnchorMs;
+  const anchorMs = resolveGameEndAnchorMs(session, terminalSeenMs);
   const holdSeconds = session.status === "CANCELLED" ? CANCELLED_ADVANCE_SECONDS : displaySeconds;
   return new Date(anchorMs + holdSeconds * 1000).toISOString();
 }

@@ -9,8 +9,11 @@ import type { RegistrationCost } from "../registration-rules";
 interface RegistrationActionDockProps {
   selectMode: boolean;
   selectedCount: number;
+  /** Selection cap (per-player allowance / what the wallet covers); null when unlimited. */
+  maxSelectable?: number | null;
   cost: RegistrationCost;
-  cashBalance: number;
+  /** null while the wallet is loading: no "deposit" prompt until it is known. */
+  cashBalance: number | null;
   isBusy: boolean;
   onClear: () => void;
   onExitSelectMode: () => void;
@@ -24,6 +27,7 @@ interface RegistrationActionDockProps {
 export function RegistrationActionDock({
   selectMode,
   selectedCount,
+  maxSelectable = null,
   cost,
   cashBalance,
   isBusy,
@@ -34,13 +38,16 @@ export function RegistrationActionDock({
   const t = useTranslations("arena");
   if (!selectMode) return null;
 
-  const insufficient = selectedCount > 0 && cost.cashCost > cashBalance;
+  const insufficient = selectedCount > 0 && cashBalance != null && cost.cashCost > cashBalance;
 
   return (
     <div className="sticky bottom-16 z-20 flex items-center justify-between gap-2 rounded-2xl border border-live-cluster-border bg-card/95 px-3 py-2 shadow-lg backdrop-blur-md animate-in slide-in-from-bottom-2 duration-150">
       <div className="min-w-0">
         <p className="truncate text-xs font-black tabular-nums text-foreground">
           {t("selectedCount", { count: selectedCount })}
+          {maxSelectable != null && (
+            <span className="ml-1 font-bold text-muted-foreground">· {t("upToCount", { count: maxSelectable })}</span>
+          )}
         </p>
         {selectedCount > 0 && (
           <p className="truncate text-[10px] font-bold tabular-nums text-muted-foreground">

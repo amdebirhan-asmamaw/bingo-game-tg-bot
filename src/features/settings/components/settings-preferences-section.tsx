@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import {
   Bell,
   ChevronRight,
@@ -11,16 +11,10 @@ import {
   Sparkles,
   Sun,
   Volume2,
-  Zap,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
-import {
-  persistArenaSortMode,
-  readArenaSortMode,
-} from "@/features/games/components/arena/arena-cartela-list";
-import type { ArenaSortMode } from "@/features/games/components/called-ball-strip";
 import {
   useFeatureSettingsQuery,
   useUpdateFeatureSettingsMutation,
@@ -42,14 +36,6 @@ export function SettingsPreferencesSection() {
   const { user, isAuthenticated, openAuthModal } = useAuth();
   const { data: featureSettings } = useFeatureSettingsQuery();
   const updateFeatureMutation = useUpdateFeatureSettingsMutation();
-
-  const [sortMode, setSortMode] = useState<ArenaSortMode>(readArenaSortMode);
-
-  const handleSortModeChange = (mode: ArenaSortMode) => {
-    haptics.selection();
-    setSortMode(mode);
-    persistArenaSortMode(mode);
-  };
 
   const handleLanguageChange = (newLocale: string) => {
     haptics.selection();
@@ -181,37 +167,6 @@ export function SettingsPreferencesSection() {
           </button>
         </div>
 
-        <div className="px-4 py-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Zap className="h-3.5 w-3.5 text-primary dark:text-gold" />
-              <span className="text-xs font-extrabold text-foreground">{t("cartelaSortMode")}</span>
-            </div>
-            <span className="text-[10px] text-muted-foreground">Live 2-Column Grid</span>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { id: "smart", label: t("arena.sort.smart") },
-                { id: "lines", label: t("arena.sort.lines") },
-                { id: "manual", label: t("arena.sort.manual") },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handleSortModeChange(opt.id)}
-                className={`rounded-xl border py-2 text-[11px] font-bold transition-colors ${
-                  sortMode === opt.id
-                    ? "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-[#F5C542]"
-                    : "border-border bg-surface-raised text-muted-foreground"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
 
       {/* Audio, Alerts & Appearance */}

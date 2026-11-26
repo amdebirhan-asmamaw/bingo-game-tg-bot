@@ -9,38 +9,22 @@ import { IDLE_CLAIM, type ClaimSnapshot } from "@/features/claims/claim-store";
 import type { CardClaimState } from "@/features/claims/claims.types";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
-import { sortArenaEntries, type ArenaSortMode } from "../../arena-sort";
+import { sortArenaEntries, type SortableArenaEntry } from "../../arena-sort";
 import type { CartelaPatternEvaluation } from "../../cartela-pattern-evaluator";
 import type { CalledProgress } from "../../hooks/use-arena-marks";
 
 export const LIVE_CARTELA_GRID_CLASS = "grid grid-cols-2 gap-1.5 items-start";
 
-const SORT_STORAGE_KEY = "fb_cartela_sort_mode";
 const KNOWN_REASONS = new Set(["INVALID_PATTERN", "INVALID_LATE_CLAIM", "ALREADY_BLOCKED", "ALREADY_WINNER"]);
-
-export function readArenaSortMode(): ArenaSortMode {
-  try {
-    const saved = typeof window !== "undefined" ? window.localStorage.getItem(SORT_STORAGE_KEY) : null;
-    return saved === "smart" || saved === "lines" || saved === "manual" ? saved : "smart";
-  } catch {
-    return "smart";
-  }
-}
-
-export function persistArenaSortMode(mode: ArenaSortMode): void {
-  try {
-    if (typeof window !== "undefined") window.localStorage.setItem(SORT_STORAGE_KEY, mode);
-  } catch {
-    // ignore storage errors
-  }
-}
 
 export interface ArenaCartelaEntry {
   cartela: Cartela;
   marks: readonly number[];
   evalResult: CartelaPatternEvaluation;
-  /** Progress against called numbers: drives SMART sort and the BINGO pill. */
+  /** Progress against called numbers: drives the BINGO pill. */
   progress: CalledProgress;
+  /** Progress against the player's marks: drives the remains-first sort. */
+  sort: SortableArenaEntry["sort"];
 }
 
 interface ArenaCartelaItemProps {
@@ -53,6 +37,8 @@ interface ArenaCartelaItemProps {
   lastCalledOnCard: number | null;
   claim: CardClaimState;
   claimsOpen: boolean;
+  /** Post-game review: no BINGO / dabbing; game-end blocks shown as plain finished cards. */
+  reviewMode: boolean;
   onToggleMark: (cartelaId: string, cellIndex: number) => void;
   onClaim: (gameCartelaId: string) => void;
 }
@@ -66,6 +52,7 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
   lastCalledOnCard,
   claim,
   claimsOpen,
+  reviewMode,
   onToggleMark,
   onClaim,
 }: ArenaCartelaItemProps) {
@@ -86,9 +73,15 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
   const handleToggle = useCallback((cellIndex: number) => onToggleMark(cartela.id, cellIndex), [cartela.id, onToggleMark]);
   const handleClaim = useCallback(() => onClaim(cartela.id), [cartela.id, onClaim]);
 
-  const status =
+  const claimStatus =
     claim.phase === "valid" ? "WINNER" : claim.phase === "invalid" ? "BLOCKED" : cartela.status;
-  const cardClaimable = status === "REGISTERED";
+  // A finished game blocks every non-winning card (no reason attached): that is the
+  // game ending, not a rejected claim — show it as a plain finished card.
+  const status =
+    reviewMode && claimStatus === "BLOCKED" && claim.phase !== "invalid" && !cartela.blockReason
+      ? "REGISTERED"
+      : claimStatus;
+  const cardClaimable = status === "REGISTERED" && !reviewMode;
 
   const blockInfo = useMemo<CartelaBlockInfo | null>(() => {
     if (status === "BLOCKED") {
@@ -121,6 +114,7 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
       status={status}
       lastCalledNumber={lastCalledOnCard}
       showDabberPicker={cardClaimable}
+      isInteractive={!reviewMode}
       blockInfo={blockInfo}
       headerAction={
         cardClaimable ? (
@@ -142,7 +136,6 @@ interface ArenaCartelaListProps {
   lastCalledNumber: number | null;
   claims: ClaimSnapshot;
   claimsOpen: boolean;
-  sortMode?: ArenaSortMode;
   /** Post-game review: SMART puts winning cards first. */
   reviewMode?: boolean;
   onToggleMark: (cartelaId: string, cellIndex: number) => void;
@@ -159,7 +152,6 @@ export function ArenaCartelaList({
   lastCalledNumber,
   claims,
   claimsOpen,
-  sortMode = "smart",
   reviewMode = false,
   onToggleMark,
   onClaim,
@@ -174,10 +166,10 @@ export function ArenaCartelaList({
         phase === "valid" ? "WINNER" : phase === "invalid" ? "BLOCKED" : entry.cartela.status;
       return status === entry.cartela.status ? entry : { ...entry, cartela: { ...entry.cartela, status } };
     });
-    const order = sortArenaEntries(withStatus, sortMode, reviewMode).map((e) => e.cartela.id);
+    const order = sortArenaEntries(withStatus, reviewMode).map((e) => e.cartela.id);
     const byId = new Map(entries.map((e) => [e.cartela.id, e]));
     return order.map((id) => byId.get(id)!);
-  }, [entries, sortMode, reviewMode, claims]);
+  }, [entries, reviewMode, claims]);
 
   const handleToggleMark = useCallback(
     (cartelaId: string, cellIndex: number) => {
@@ -210,6 +202,7 @@ export function ArenaCartelaList({
               lastCalledOnCard={lastOnCard}
               claim={claims.get(cartela.id) ?? IDLE_CLAIM}
               claimsOpen={claimsOpen}
+              reviewMode={reviewMode}
               onToggleMark={handleToggleMark}
               onClaim={onClaim}
             />

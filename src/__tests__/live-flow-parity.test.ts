@@ -17,19 +17,19 @@ type Entry = SortableArenaEntry & { id: string };
 function entry(
   id: string,
   cartelaNumber: number,
-  progress: Partial<Entry["progress"]>,
+  sort: Partial<Entry["sort"]>,
   status = "REGISTERED",
 ): Entry {
   return {
     id,
     cartela: { cartelaNumber, status },
-    progress: {
+    sort: {
       hasLocalPatternComplete: false,
       isOneAway: false,
       missingCellCount: 10,
       completedClassicLineCount: 0,
       markedCount: 1,
-      ...progress,
+      ...sort,
     },
   };
 }
@@ -44,7 +44,7 @@ test("SMART sort: complete, one away, then fewest remaining; far cards keep orde
     entry("two", 6, { missingCellCount: 2 }),
   ];
   assert.deepEqual(
-    sortArenaEntries(list, "smart").map((e) => e.id),
+    sortArenaEntries(list).map((e) => e.id),
     ["done", "one", "two", "three", "far-a", "far-b"],
   );
 });
@@ -55,7 +55,7 @@ test("SMART sort: ties break on marked count then cartela number", () => {
     entry("a", 10, { missingCellCount: 2, markedCount: 5 }),
     entry("c", 30, { missingCellCount: 2, markedCount: 8 }),
   ];
-  assert.deepEqual(sortArenaEntries(list, "smart").map((e) => e.id), ["c", "a", "b"]);
+  assert.deepEqual(sortArenaEntries(list).map((e) => e.id), ["c", "a", "b"]);
 });
 
 test("SMART sort: settled cards sink while live, winners lead in review", () => {
@@ -64,8 +64,8 @@ test("SMART sort: settled cards sink while live, winners lead in review", () => 
     entry("winner", 2, { hasLocalPatternComplete: true }, "WINNER"),
     entry("live", 3, { missingCellCount: 3 }),
   ];
-  assert.deepEqual(sortArenaEntries(list, "smart").map((e) => e.id), ["live", "winner", "blocked"]);
-  assert.deepEqual(sortArenaEntries(list, "smart", true).map((e) => e.id), ["winner", "live", "blocked"]);
+  assert.deepEqual(sortArenaEntries(list).map((e) => e.id), ["live", "winner", "blocked"]);
+  assert.deepEqual(sortArenaEntries(list, true).map((e) => e.id), ["winner", "live", "blocked"]);
 });
 
 test("chain round arming: round 1 and non-chain games are always armed", () => {
@@ -174,4 +174,149 @@ test("advance deadline: finished uses the display hold, cancelled moves on fast"
     new Date(Date.parse(finishedAt) + CANCELLED_ADVANCE_SECONDS * 1000).toISOString(),
   );
   assert.equal(resolveAdvanceDeadline(session("c", "PLAYING"), 60, 0), null);
+});
+
+import { chainInterRoundResults, normalizeChainPlayableCartelas } from "../features/games/chain-round-results";
+import {
+  affordableCartelaCount,
+  buildPickerBatch,
+  PICKER_BATCH_SIZE,
+} from "../features/cartelas/registration-rules";
+import type { SessionWinnerResult } from "../features/games/games.types";
+
+function winner(gameCartelaId: string, cartelaNumber: number): SessionWinnerResult {
+  return {
+    gameCartelaId,
+    cartelaId: `c-${cartelaNumber}`,
+    cartelaNumber,
+    isMine: false,
+    amount: 100,
+    matrix: [],
+    winningCellIndices: [],
+    winningBallCellIndex: null,
+    lastCalledNumber: null,
+  };
+}
+
+test("inter-round results keep only the finished round's winners", () => {
+  const rows = [winner("g1", 69), winner("g2", 12)];
+  assert.deepEqual(
+    chainInterRoundResults(rows, { winners: [{ cartelaId: "g1", cartelaNumber: 69 }] }).map((r) => r.cartelaNumber),
+    [69],
+  );
+  assert.deepEqual(
+    chainInterRoundResults(rows, { winners: [{ cartelaNumber: 12 }] }).map((r) => r.gameCartelaId),
+    ["g2"],
+  );
+  assert.equal(chainInterRoundResults(rows, null).length, 2);
+});
+
+test("earlier chain-round winners become playable again; blocked stays blocked", () => {
+  const cards = [{ status: "WINNER" as const }, { status: "BLOCKED" as const }, { status: "REGISTERED" as const }];
+  const playing = { isChainGame: true, status: "PLAYING" as const, roundIndex: 2 };
+  assert.deepEqual(
+    normalizeChainPlayableCartelas(cards, playing).map((c) => c.status),
+    ["REGISTERED", "BLOCKED", "REGISTERED"],
+  );
+  // Round 1, or a live winner window, keeps WINNER.
+  assert.equal(normalizeChainPlayableCartelas(cards, { ...playing, roundIndex: 1 })[0].status, "WINNER");
+  assert.equal(normalizeChainPlayableCartelas(cards, { ...playing, status: "WINNER_WINDOW" })[0].status, "WINNER");
+  assert.equal(normalizeChainPlayableCartelas(cards, { ...playing, isChainGame: false })[0].status, "WINNER");
+});
+
+test("affordable cartelas: wallet / fee plus bonus, tickets for Big Game, unlimited when free", () => {
+  const base = {
+    walletBalance: 250,
+    entryFee: 100,
+    category: "NORMAL",
+    isFreeGame: false,
+    bonusCartelas: 1,
+    isBigGame: false,
+    payWithTickets: false,
+    tickets: 0,
+  };
+  assert.equal(affordableCartelaCount(base), 3);
+  assert.equal(affordableCartelaCount({ ...base, category: "CHAIN_GAME" }), 2);
+  assert.equal(affordableCartelaCount({ ...base, isBigGame: true, payWithTickets: true, tickets: 4 }), 4);
+  assert.equal(affordableCartelaCount({ ...base, isFreeGame: true }), Number.POSITIVE_INFINITY);
+  assert.equal(affordableCartelaCount({ ...base, walletBalance: null }), Number.POSITIVE_INFINITY);
+});
+
+test("picker shows 300 at a time and search spans the whole catalog", () => {
+  const items = Array.from({ length: 1000 }, (_, i) => ({ id: `c${i + 1}`, cartelaNumber: i + 1 }));
+  const shuffled = [...items].reverse().map((i) => i.id);
+  const first = buildPickerBatch(items, shuffled, "", PICKER_BATCH_SIZE);
+  assert.equal(first.visible.length, 300);
+  assert.equal(first.visible[0].cartelaNumber, 1000);
+  assert.equal(first.hasMore, true);
+  const all = buildPickerBatch(items, shuffled, "", 1200);
+  assert.equal(all.visible.length, 1000);
+  assert.equal(all.hasMore, false);
+  const search = buildPickerBatch(items, shuffled, "99", PICKER_BATCH_SIZE);
+  assert.deepEqual(search.visible.slice(0, 3).map((i) => i.cartelaNumber), [99, 990, 991]);
+  assert.equal(search.hasMore, false);
+});
+
+import { resolveSocketUrl } from "../config/app-config";
+
+test("socket URL follows the page's security level and falls back to the API URL", () => {
+  assert.equal(resolveSocketUrl("http://api.example.com", undefined, "https:"), "https://api.example.com");
+  assert.equal(resolveSocketUrl("ws://api.example.com", undefined, "https:"), "wss://api.example.com");
+  assert.equal(resolveSocketUrl(undefined, "https://api.example.com", "https:"), "https://api.example.com");
+  assert.equal(resolveSocketUrl("http://localhost:4000", undefined, "http:"), "http://localhost:4000");
+});
+
+import { markTerminalSeen, resolveGameEndAnchorMs } from "../features/games/next-game-advance";
+import { resolveClosingStall } from "../features/games/hooks/use-closing-reconcile";
+import { parseNumberCalled } from "../lib/socket/socket-payloads";
+
+test("review hold anchors on finishedAt, else when the end was first seen — never on stale updatedAt", () => {
+  const seen = markTerminalSeen("end-1", 5_000_000);
+  assert.equal(markTerminalSeen("end-1", 9_999_999), seen, "first sighting is kept");
+  assert.equal(resolveGameEndAnchorMs({ finishedAt: null }, seen), 5_000_000);
+  assert.equal(
+    resolveGameEndAnchorMs({ finishedAt: "2026-01-01T00:00:00.000Z" }, seen),
+    Date.parse("2026-01-01T00:00:00.000Z"),
+  );
+  const stale = session("end-2", "CANCELLED", { updatedAt: "2020-01-01T00:00:00.000Z" });
+  const deadline = resolveAdvanceDeadline(stale, 60, 7_000_000);
+  assert.equal(deadline, new Date(7_000_000 + CANCELLED_ADVANCE_SECONDS * 1000).toISOString());
+});
+
+test("closing stall: expired winner window, expired final grace, ended chain pause", () => {
+  const now = Date.parse("2026-01-01T00:01:00.000Z");
+  const past = "2026-01-01T00:00:30.000Z";
+  const future = "2026-01-01T00:02:00.000Z";
+  const base = { isChainGame: false, roundPausedUntil: null, noWinnerGraceEndsAt: null, nextAutoCallAt: null };
+  assert.equal(resolveClosingStall({ ...base, status: "WINNER_WINDOW" }, past, now), "winnerWindow");
+  assert.equal(resolveClosingStall({ ...base, status: "WINNER_WINDOW" }, future, now), null);
+  assert.equal(resolveClosingStall({ ...base, status: "PLAYING", noWinnerGraceEndsAt: past }, null, now), "noWinnerGrace");
+  assert.equal(
+    resolveClosingStall({ ...base, status: "PLAYING", isChainGame: true, roundPausedUntil: past }, null, now),
+    "chainPause",
+  );
+  assert.equal(
+    resolveClosingStall(
+      { ...base, status: "PLAYING", isChainGame: true, roundPausedUntil: past, nextAutoCallAt: future },
+      null,
+      now,
+    ),
+    null,
+    "calling resumed",
+  );
+  assert.equal(resolveClosingStall({ ...base, status: "FINISHED" }, past, now), null);
+});
+
+test("ball 75 carries the final claim grace", () => {
+  const ev = parseNumberCalled({
+    sessionId: "s1",
+    letter: "O",
+    number: 75,
+    order: 75,
+    nextAutoCallAt: null,
+    noWinnerGraceEndsAt: "2026-01-01T00:00:10.000Z",
+    noWinnerReason: "ALL_NUMBERS_CALLED",
+  });
+  assert.equal(ev?.noWinnerGraceEndsAt, "2026-01-01T00:00:10.000Z");
+  assert.equal(ev?.noWinnerReason, "ALL_NUMBERS_CALLED");
 });

@@ -70,7 +70,6 @@
   "themeSystem": "System",
   "soundSettings": "Sound & Haptics",
   "notificationPreferences": "Notification Preferences",
-  "cartelaSortMode": "Cartela Sort Mode",
   "termsConditions": "Terms & Conditions",
   "privacyPolicy": "Privacy & Account",
   "bigGame": "Big Game",
@@ -280,11 +279,6 @@
     "oneAway": "1 away",
     "free": "FREE",
     "myCartelas": "My cartelas ({count})",
-    "sort": {
-      "smart": "Smart",
-      "lines": "Lines",
-      "manual": "Number"
-    },
     "blockReason": {
       "INVALID_PATTERN": "Blocked: the pattern was not complete when you claimed.",
       "INVALID_LATE_CLAIM": "Blocked: claim on the ball that completes your pattern. This claim came too late.",
@@ -431,7 +425,17 @@
     "finalClaimBody": "All 75 numbers drawn — claim a completed BINGO now.",
     "awaitingRoundBall": "BINGO opens after the first ball of this round.",
     "viewWinningCard": "View winning card",
-    "roundRule": "Pattern"
+    "roundRule": "Pattern",
+    "back": "Back",
+    "roundWinnersTitle": "Round {round} winners",
+    "showMoreCartelas": "Show more ({shown} of {total})",
+    "maxCartelasReached": "Maximum cartelas reached for this game.",
+    "insufficientForMore": "Not enough balance for another cartela.",
+    "partialRegistered": "{ok} registered, {failed} could not be registered.",
+    "upToCount": "up to {count}",
+    "removeCartela": "Remove cartela #{number}",
+    "ticketShortfall": "You need {needed} tickets to pay all with tickets (you have {have}). Remove {remove} card(s) or switch to wallet balance.",
+    "backToGames": "Back to games"
   },
   "bigGameFlow": {
     "title": "Big Game",

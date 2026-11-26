@@ -1,5 +1,5 @@
 import { io, Socket } from "socket.io-client";
-import { appConfig } from "@/config/app-config";
+import { resolveSocketUrl } from "@/config/app-config";
 import { apiClient } from "@/lib/http/api-client";
 import { SocketTokenCache } from "./socket-token-cache";
 
@@ -111,7 +111,19 @@ class SocketService {
       return;
     }
 
-    const socket = io(`${appConfig.socketUrl}/realtime`, {
+    const socketUrl = resolveSocketUrl(
+      process.env.NEXT_PUBLIC_SOCKET_URL,
+      process.env.NEXT_PUBLIC_API_URL,
+      window.location.protocol,
+    );
+    if (/\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(socketUrl) && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+      // A phone can never reach the developer's localhost: realtime would silently
+      // degrade to the 2s polling fallback and balls would arrive late.
+      console.error(
+        "[socket] NEXT_PUBLIC_SOCKET_URL points to localhost but the app is served from another host; set it to the public backend URL.",
+      );
+    }
+    const socket = io(`${socketUrl}/realtime`, {
       path: "/socket.io",
       // Fresh server-minted access token from the HTTP-only session on every (re)connect.
       auth: (cb) => {
@@ -164,7 +176,7 @@ class SocketService {
       this.hasConnectedOnce = true;
     });
     socket.on("connect_error", (error: Error) => {
-      console.warn("[socket] connect_error:", error.message);
+      console.warn("[socket] connect_error:", error.message, "url:", socketUrl);
       if (!/unauthori[sz]ed/i.test(error.message) || !this.connectedWithToken) return;
       // Token rejected (expired/revoked): drop it so the next attempt fetches a fresh one.
       this.tokenCache.clear();

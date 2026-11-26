@@ -20,6 +20,7 @@ import {
   type ChainRoundEvent,
 } from "@/lib/socket/socket-payloads";
 import { soundEffects } from "@/lib/audio/sound-effects";
+import { winnerWindowSoundKey } from "./use-arena-effects";
 import { cartelaKeys } from "@/features/cartelas/cartelas.queries";
 import { getClaimStore } from "@/features/claims/claim-store";
 import { gamesApi } from "../games.api";
@@ -240,6 +241,7 @@ export function useArenaSocketSync({
           status: prev.status === "READY" ? "PLAYING" : prev.status,
           nextAutoCallAt: event.nextAutoCallAt,
           calledNumbersCount: Math.max(prev.calledNumbersCount ?? 0, event.ball.order),
+          noWinnerGraceEndsAt: event.noWinnerGraceEndsAt ?? prev.noWinnerGraceEndsAt ?? null,
         });
         patchSession(queryClient, sessionId, applyCalledPatch);
         patchOperationsSession(queryClient, sessionId, applyCalledPatch);
@@ -323,6 +325,7 @@ export function useArenaSocketSync({
           const event = parseClaimEvent(payload);
           if (!event || event.sessionId !== sessionId) return;
           if (event.winnerWindowEndsAt) {
+            soundEffects.playOnce("winner_window", winnerWindowSoundKey(sessionId, event.winnerWindowEndsAt));
             dispatch({ type: "WINNER_WINDOW", endsAt: event.winnerWindowEndsAt });
             patchSession(queryClient, sessionId, (prev) => ({
               ...prev,
@@ -342,6 +345,7 @@ export function useArenaSocketSync({
         const next = parseSessionPayload(payload);
         if (!next || next.id !== sessionId) return;
         upsertSession(queryClient, next);
+        patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, next) ?? prev);
         if (next.winnerResults) queryClient.setQueryData(gameKeys.winnerResults(sessionId), next.winnerResults);
         else invalidate(gameKeys.winnerResults(sessionId));
         onRoundEnded();
@@ -350,12 +354,15 @@ export function useArenaSocketSync({
       socketService.on(SOCKET_EVENTS.GAME_CANCELLED, (payload) => {
         const event = parseGameCancelled(payload);
         if (!event || event.sessionId !== sessionId) return;
-        patchSession(queryClient, sessionId, (prev) => ({
+        const applyCancel = (prev: GameSession): GameSession => ({
           ...prev,
           status: "CANCELLED",
           cancelledReason: event.reason ?? prev.cancelledReason ?? null,
           finishedAt: prev.finishedAt ?? new Date(serverClock.getSyncedNow()).toISOString(),
-        }));
+        });
+        // Guests have no session detail cache: patch the operations entry too.
+        patchSession(queryClient, sessionId, applyCancel);
+        patchOperationsSession(queryClient, sessionId, applyCancel);
         onRoundEnded();
       }),
 
@@ -378,6 +385,7 @@ export function useArenaSocketSync({
           gameKeys.chainRounds(sessionId),
           gameKeys.chainRoundWinners(sessionId),
           gameKeys.winnerResults(sessionId),
+          cartelaKeys.myCartelas(sessionId),
         );
       }),
 

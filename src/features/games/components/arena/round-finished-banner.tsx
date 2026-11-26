@@ -17,6 +17,7 @@ interface RoundFinishedBannerProps {
   nextGameLabel?: string;
   /** Skip the remaining review hold and move to the next game now. */
   onContinue?: () => void;
+  continueLabel?: string;
 }
 
 /**
@@ -29,6 +30,7 @@ export function RoundFinishedBanner({
   onOpenBoards,
   nextGameLabel,
   onContinue,
+  continueLabel,
 }: RoundFinishedBannerProps) {
   const t = useTranslations("arena");
   const iWon = results.some((r) => r.isMine);
@@ -111,7 +113,7 @@ export function RoundFinishedBanner({
             iWon ? "bg-white/15 text-white" : "bg-emerald-600 text-white",
           )}
         >
-          {t("continue")}
+          {continueLabel ?? t("continue")}
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       )}

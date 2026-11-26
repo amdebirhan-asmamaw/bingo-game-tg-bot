@@ -32,6 +32,8 @@ export interface NumberCalledEvent {
   ball: CalledBall;
   serverNow: string | null;
   nextAutoCallAt: string | null;
+  noWinnerGraceEndsAt: string | null;
+  noWinnerReason: string | null;
 }
 
 export function parseNumberCalled(payload: unknown): NumberCalledEvent | null {
@@ -43,6 +45,9 @@ export function parseNumberCalled(payload: unknown): NumberCalledEvent | null {
     ball,
     serverNow: str(raw.serverNow),
     nextAutoCallAt: str(raw.nextAutoCallAt),
+    // Ball 75 opens the final claim grace; the next ball never comes.
+    noWinnerGraceEndsAt: str(raw.noWinnerGraceEndsAt),
+    noWinnerReason: str(raw.noWinnerReason),
   };
 }
 
@@ -136,7 +141,8 @@ export function parseChainRound(payload: unknown): ChainRoundEvent | null {
   const winners: ChainRoundWinnerEvent[] = rawWinners
     .filter((item) => item && typeof item === "object")
     .map((item) => ({
-      cartelaId: str(item.cartelaId) ?? undefined,
+      // Backend sends `gameCartelaId`; older payloads used `cartelaId`.
+      cartelaId: str(item.gameCartelaId) ?? str(item.cartelaId) ?? undefined,
       cartelaNumber: toNumber(item.cartelaNumber),
       amount:
         typeof item.amount === "string" || typeof item.amount === "number" ? item.amount : undefined,

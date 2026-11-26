@@ -92,3 +92,74 @@ export function sampleWithoutReplacement<T>(items: readonly T[], count: number, 
 }
 
 export type PickerCellState = "available" | "mine" | "taken" | "held" | "heldByMe";
+
+export interface AffordableInput {
+  /** Cash wallet balance; null/undefined when unknown (guest) — no cap applied. */
+  walletBalance: number | null | undefined;
+  entryFee: number;
+  category?: string | null;
+  isFreeGame: boolean;
+  bonusCartelas: number;
+  isBigGame: boolean;
+  payWithTickets: boolean;
+  tickets: number;
+}
+
+/**
+ * How many cartelas the player can pay for right now (mobile
+ * `minCartelaSelectionCap` affordable side). Infinity when unknown or free.
+ */
+export function affordableCartelaCount(input: AffordableInput): number {
+  if (input.isFreeGame || input.category === "BONUS") return Number.POSITIVE_INFINITY;
+  const bigGame = input.isBigGame || input.category === "BIG_GAME";
+  if (bigGame && input.payWithTickets) return Math.max(0, input.tickets);
+  if (input.walletBalance == null) return Number.POSITIVE_INFINITY;
+  const bonus = canUseBonusCartelas(input.category) ? Math.max(0, input.bonusCartelas) : 0;
+  const fee = Math.max(0, input.entryFee);
+  const paid = fee > 0 ? Math.floor(Math.max(0, input.walletBalance) / fee) : Number.POSITIVE_INFINITY;
+  return paid + bonus;
+}
+
+/** Registration picker renders this many cartelas at a time; "Show more" adds another batch. */
+export const PICKER_BATCH_SIZE = 300;
+
+export interface PickerBatch<T> {
+  visible: T[];
+  /** Cards matching the current view before batching. */
+  total: number;
+  hasMore: boolean;
+}
+
+/**
+ * Cards to render: a number search spans the whole catalog (sorted by number);
+ * otherwise the shuffled order is cut to `visibleCount`.
+ */
+export function buildPickerBatch<T extends { id: string; cartelaNumber: number }>(
+  items: readonly T[],
+  shuffledIds: readonly string[] | null | undefined,
+  query: string,
+  visibleCount: number,
+): PickerBatch<T> {
+  const q = query.trim();
+  if (q) {
+    const matches = items
+      .filter((i) => String(i.cartelaNumber).startsWith(q))
+      .sort((a, b) => a.cartelaNumber - b.cartelaNumber);
+    return { visible: matches, total: matches.length, hasMore: false };
+  }
+  let ordered: T[] = [...items];
+  if (shuffledIds && shuffledIds.length > 0) {
+    const byId = new Map(items.map((i) => [i.id, i]));
+    ordered = [];
+    for (const id of shuffledIds) {
+      const found = byId.get(id);
+      if (found) {
+        ordered.push(found);
+        byId.delete(id);
+      }
+    }
+    byId.forEach((rest) => ordered.push(rest));
+  }
+  const count = Math.max(0, visibleCount);
+  return { visible: ordered.slice(0, count), total: ordered.length, hasMore: ordered.length > count };
+}

@@ -1,12 +1,12 @@
 "use client";
 
-import { memo, useDeferredValue, useMemo } from "react";
-import { Check } from "lucide-react";
+import { memo, useDeferredValue, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSecondsUntil } from "@/features/games/hooks/use-server-now";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
-import type { PickerCellState } from "../registration-rules";
+import { buildPickerBatch, PICKER_BATCH_SIZE, type PickerCellState } from "../registration-rules";
 
 export interface PickerItem {
   id: string;
@@ -68,7 +68,7 @@ export function resolveChipVisual(
     return {
       primaryText: String(item.cartelaNumber),
       isTextStatus: false,
-      interactive: !disabled,
+      interactive: true,
       showCheckBadge: false,
       showHoldTimer: Boolean(item.expiresAt),
     };
@@ -92,6 +92,8 @@ function HoldTimerBadge({ expiresAt }: { expiresAt: string }) {
   );
 }
 
+const LONG_PRESS_MS = 450;
+
 const PickerCell = memo(function PickerCell({
   item,
   selected,
@@ -101,6 +103,8 @@ const PickerCell = memo(function PickerCell({
   onSelectTap,
   onSinglePreviewTap,
   onOwnedTap,
+  onLongPress,
+  dimmed = false,
 }: {
   item: PickerItem;
   selected: boolean;
@@ -110,10 +114,34 @@ const PickerCell = memo(function PickerCell({
   onSelectTap: (id: string) => void;
   onSinglePreviewTap: (item: PickerItem) => void;
   onOwnedTap?: (item: PickerItem) => void;
+  /** Mobile: long-press an available card to start multi-select with it. */
+  onLongPress?: (item: PickerItem) => void;
+  dimmed?: boolean;
 }) {
   const spec = resolveChipVisual(item, selected, selectMode, disabled, labels);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressed = useRef(false);
+
+  const cancelPress = () => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+  const startPress = () => {
+    longPressed.current = false;
+    if (!onLongPress || selectMode || item.state !== "available" || disabled) return;
+    cancelPress();
+    pressTimer.current = setTimeout(() => {
+      longPressed.current = true;
+      haptics.impact("medium");
+      onLongPress(item);
+    }, LONG_PRESS_MS);
+  };
 
   const handleClick = () => {
+    if (longPressed.current) {
+      longPressed.current = false;
+      return;
+    }
     haptics.selection();
     if (item.state === "mine") {
       onOwnedTap?.(item);
@@ -136,8 +164,14 @@ const PickerCell = memo(function PickerCell({
       disabled={!spec.interactive}
       aria-pressed={selected}
       onClick={handleClick}
+      onPointerDown={startPress}
+      onPointerUp={cancelPress}
+      onPointerLeave={cancelPress}
+      onPointerCancel={cancelPress}
+      onContextMenu={(e) => e.preventDefault()}
       className={cn(
         "relative flex aspect-[1.2/1] w-full items-center justify-center rounded-[10px] border px-0.5 transition active:scale-95",
+        dimmed && "opacity-40",
         spec.isTextStatus ? "text-[9px] font-extrabold tracking-tight" : "text-[11px] font-black tabular-nums",
         selected
           ? "border-[#F5C542] bg-[#F5C542] text-[#2B0A57] shadow-sm ring-1 ring-[#F5C542]/70"
@@ -172,6 +206,9 @@ interface CartelaPickerGridProps {
   onToggleSelect: (id: string) => void;
   onHoldPreview: (item: PickerItem) => void;
   onOwnedPreview?: (item: PickerItem) => void;
+  onLongPressSelect?: (item: PickerItem) => void;
+  /** Selection cap reached: unselected available cards are dimmed (tapping explains why). */
+  capReached?: boolean;
   isLoading?: boolean;
   disabled?: boolean;
 }
@@ -189,9 +226,14 @@ export function CartelaPickerGrid({
   onToggleSelect,
   onHoldPreview,
   onOwnedPreview,
+  onLongPressSelect,
+  capReached = false,
   isLoading = false,
   disabled = false,
 }: CartelaPickerGridProps) {
+  // A batch of 300 at a time; a reshuffle starts again from the first batch.
+  const [batch, setBatch] = useState({ key: shuffledIds, count: PICKER_BATCH_SIZE });
+  if (batch.key !== shuffledIds) setBatch({ key: shuffledIds, count: PICKER_BATCH_SIZE });
   const t = useTranslations("arena");
   const deferredQuery = useDeferredValue(searchQuery.trim());
 
@@ -204,27 +246,10 @@ export function CartelaPickerGrid({
     [t],
   );
 
-  const visible = useMemo(() => {
-    if (deferredQuery) {
-      return items
-        .filter((i) => String(i.cartelaNumber).startsWith(deferredQuery))
-        .sort((a, b) => a.cartelaNumber - b.cartelaNumber);
-    }
-    if (shuffledIds && shuffledIds.length > 0) {
-      const byId = new Map(items.map((i) => [i.id, i]));
-      const ordered: PickerItem[] = [];
-      for (const id of shuffledIds) {
-        const found = byId.get(id);
-        if (found) {
-          ordered.push(found);
-          byId.delete(id);
-        }
-      }
-      byId.forEach((rest) => ordered.push(rest));
-      return ordered;
-    }
-    return items;
-  }, [items, deferredQuery, shuffledIds]);
+  const { visible, total, hasMore } = useMemo(
+    () => buildPickerBatch(items, shuffledIds, deferredQuery, batch.count),
+    [items, shuffledIds, deferredQuery, batch.count],
+  );
 
   if (isLoading) {
     return (
@@ -245,10 +270,8 @@ export function CartelaPickerGrid({
   }
 
   return (
-    <div
-      data-testid="registration-cartela-grid"
-      className="grid max-h-[54dvh] grid-cols-8 gap-1 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-1.5 shadow-sm"
-    >
+    <div className="max-h-[54dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-1.5 shadow-sm">
+    <div data-testid="registration-cartela-grid" className="grid grid-cols-8 gap-1">
       {visible.map((item) => (
         <PickerCell
           key={item.id}
@@ -260,8 +283,24 @@ export function CartelaPickerGrid({
           onSelectTap={onToggleSelect}
           onSinglePreviewTap={onHoldPreview}
           onOwnedTap={onOwnedPreview}
+          onLongPress={onLongPressSelect}
+          dimmed={capReached && selectMode && !selectedIds.has(item.id) && item.state === "available"}
         />
       ))}
+    </div>
+      {hasMore && (
+        <button
+          type="button"
+          onClick={() => {
+            haptics.selection();
+            setBatch((b) => ({ ...b, count: b.count + PICKER_BATCH_SIZE }));
+          }}
+          className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-xl border border-border bg-surface-raised py-2 text-[11px] font-black text-foreground active:scale-[0.98]"
+        >
+          <ChevronDown className="h-3.5 w-3.5" />
+          {t("showMoreCartelas", { shown: visible.length, total })}
+        </button>
+      )}
     </div>
   );
 }

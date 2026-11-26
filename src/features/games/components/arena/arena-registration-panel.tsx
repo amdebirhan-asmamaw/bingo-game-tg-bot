@@ -9,12 +9,12 @@ import {
   CartelaPickerGrid,
   RegistrationActionDock,
   RegistrationToolbar,
+  affordableCartelaCount,
   canUseBonusCartelas,
   registrationCost,
   remainingCartelaSlots,
   sampleWithoutReplacement,
   useBulkRegisterMutation,
-  useBulkReserveMutation,
   useCartelaCatalog,
   useMyCartelas,
   useRegisterCartelaMutation,
@@ -52,6 +52,12 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
+/**
+ * Registration picker (mobile `live_game_registration.dart`):
+ * - tap a card → single-card sheet (server hold → confirm)
+ * - long-press, or the Select toggle → multi-select; the selection is local only
+ * - Review → one bulk registration; cards taken meanwhile come back as failures
+ */
 export function ArenaRegistrationPanel({
   session,
   wallet,
@@ -59,13 +65,12 @@ export function ArenaRegistrationPanel({
 }: ArenaRegistrationPanelProps) {
   const t = useTranslations("arena");
   const sessionId = session.id;
-  const { requireAuth } = useAuth();
+  const { requireAuth, isAuthenticated } = useAuth();
   const { data: myCartelas = [] } = useMyCartelas(sessionId);
   const { data: catalog = [], isLoading: catalogLoading } = useCartelaCatalog();
   const { data: registration } = useRegistrationStateQuery(sessionId);
 
   const bulkMutation = useBulkRegisterMutation();
-  const bulkReserveMutation = useBulkReserveMutation();
   const singleMutation = useRegisterCartelaMutation();
   const reserveMutation = useReserveCartelaMutation();
   const confirmMutation = useConfirmReservationMutation();
@@ -73,58 +78,110 @@ export function ArenaRegistrationPanel({
 
   const [selectMode, setSelectMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [shuffledIds, setShuffledIds] = useState<string[] | null>(null);
+  const [shuffleSeed, setShuffleSeed] = useState(0);
   const [payWithTickets, setPayWithTickets] = useState(true);
   const [reservation, setReservation] = useState<CartelaReservationResult | null>(null);
-  const [bulkReservations, setBulkReservations] = useState<CartelaReservationResult[]>([]);
-  const [isConfirmingBulk, setIsConfirmingBulk] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(false);
   const [previewOwnedCard, setPreviewOwnedCard] = useState<Cartela | null>(null);
+
+  // One random order per catalog load; the reshuffle button draws a new one.
+  const shuffledIds = useMemo(
+    () => (catalog.length > 0 ? sampleWithoutReplacement(catalog, catalog.length).map((c) => c.id) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- shuffleSeed forces a new draw
+    [catalog, shuffleSeed],
+  );
 
   const items = useMemo(
     () => buildPickerItems(catalog, registration, myCartelas),
     [catalog, registration, myCartelas],
   );
   const ownedCount = useMemo(() => items.filter((i) => i.state === "mine").length, [items]);
+  const heldCount = useMemo(() => items.filter((i) => i.state === "heldByMe").length, [items]);
+  // Held cards are on their way to being bought: they use up the per-player allowance.
   const remaining = remainingCartelaSlots(
     session.maxCartelasPerPlayer ?? registration?.maxCartelasPerPlayer,
-    ownedCount,
+    ownedCount + heldCount,
     {
       category: session.category,
       remainingFreeCartelas: registration?.remainingFreeCartelas,
     },
   );
-  const { selectedIds, toggle, remove, clear } = useRegistrationSelection(items, remaining);
 
   const canUseTickets = Boolean(session.isBigGame && (wallet?.bigGameTicketBalance ?? 0) > 0);
+  const usingTickets = canUseTickets && payWithTickets;
   const bonusBalance = canUseBonusCartelas(session.category) ? (wallet?.bonusCartelas ?? 0) : 0;
-
-  const cost = registrationCost({
-    count: selectedIds.size,
+  const affordable = affordableCartelaCount({
+    walletBalance: isAuthenticated ? (wallet?.balance ?? null) : null,
     entryFee: session.entryFee,
     category: session.category,
     isFreeGame: Boolean(session.isBonus),
     bonusCartelas: bonusBalance,
     isBigGame: Boolean(session.isBigGame),
-    payWithTickets: canUseTickets && payWithTickets,
+    payWithTickets: usingTickets,
     tickets: wallet?.bigGameTicketBalance ?? 0,
   });
-  const paymentSource = canUseTickets && payWithTickets ? "BIG_GAME_TICKET" : "MONEY_WALLET";
+  // Mobile `minCartelaSelectionCap`: per-player allowance and what the wallet covers.
+  const selectionCap = Math.min(remaining, affordable);
+  const { selectedIds, toggle, remove, clear } = useRegistrationSelection(items, selectionCap);
+
+  const costFor = (count: number, withTickets: boolean) =>
+    registrationCost({
+      count,
+      entryFee: session.entryFee,
+      category: session.category,
+      isFreeGame: Boolean(session.isBonus),
+      bonusCartelas: bonusBalance,
+      isBigGame: Boolean(session.isBigGame),
+      payWithTickets: withTickets,
+      tickets: wallet?.bigGameTicketBalance ?? 0,
+    });
+  const cost = costFor(selectedIds.size, usingTickets);
+  const paymentSource = usingTickets ? "BIG_GAME_TICKET" : "MONEY_WALLET";
+
+  const handleToggle = useCallback(
+    (id: string) => {
+      const outcome = toggle(id);
+      if (outcome === "capped") {
+        haptics.notification("warning");
+        toast.error(selectedIds.size >= remaining ? t("maxCartelasReached") : t("insufficientForMore"));
+      }
+      return outcome;
+    },
+    [toggle, selectedIds.size, remaining, t],
+  );
 
   const handleSelectModeChange = useCallback(
     (enabled: boolean) => {
       setSelectMode(enabled);
-      if (!enabled) clear();
+      if (!enabled) {
+        clear();
+        setReviewOpen(false);
+      }
     },
     [clear],
   );
 
+  const handleLongPressSelect = useCallback(
+    (item: PickerItem) => {
+      setSelectMode(true);
+      if (!selectedIds.has(item.id)) handleToggle(item.id);
+    },
+    [selectedIds, handleToggle],
+  );
+
   const handleShuffle = useCallback(() => {
-    if (catalog.length === 0) return;
-    setShuffledIds(sampleWithoutReplacement(catalog, catalog.length).map((c) => c.id));
-  }, [catalog]);
+    if (catalog.length > 0) setShuffleSeed((s) => s + 1);
+  }, [catalog.length]);
 
   const holdSingle = useCallback(
     async (item: PickerItem) => {
+      // Re-tapping the card already held here: its sheet is open, never re-reserve.
+      if (item.state === "heldByMe" && reservation?.cartelaId === item.id) return;
+      if (item.state === "available" && selectionCap <= 0) {
+        toast.error(remaining <= 0 ? t("maxCartelasReached") : t("insufficientForMore"));
+        return;
+      }
       try {
         const res = await reserveMutation.mutateAsync({
           sessionId,
@@ -134,19 +191,22 @@ export function ArenaRegistrationPanel({
         });
         haptics.selection();
         setPreviewOwnedCard(null);
-        setBulkReservations([]);
         setReservation(res);
       } catch (err) {
         toast.error(errorMessage(err, t("holdFailed")));
       }
     },
-    [reserveMutation, sessionId, session.slotId, t],
+    [reservation, selectionCap, remaining, reserveMutation, sessionId, session.slotId, t],
   );
 
-  const registerDirect = useCallback(
+  /** One bulk registration; registered cards leave the selection, failed ones stay. */
+  const registerSelected = useCallback(
     async (ids: string[]) => {
       if (ids.length === 0) return;
       const numberOf = new Map(items.map((i) => [i.id, i.cartelaNumber]));
+      setIsRegistering(true);
+      let okIds: string[] = [];
+      let failed: Array<{ reason?: string }> = [];
       try {
         if (session.slotId) {
           const result = await bulkMutation.mutateAsync({
@@ -155,61 +215,62 @@ export function ArenaRegistrationPanel({
             cartelas: ids.map((id) => ({ cartelaId: id, cartelaNumber: numberOf.get(id) ?? 0 })),
             paymentSource,
           });
-          remove(ids);
-          if (result.registered.length > 0) {
-            haptics.notification("success");
-            toast.success(t("registeredCount", { count: result.registered.length }));
-            setSelectMode(false);
+          okIds = result.registered.map((c) => c.cartelaId);
+          failed = result.failures;
+        } else {
+          for (const id of ids) {
+            try {
+              await singleMutation.mutateAsync({ sessionId, cartelaId: id, paymentSource });
+              okIds.push(id);
+            } catch (err) {
+              failed.push({ reason: errorMessage(err, t("registerFailed")) });
+            }
           }
-          if (result.failures.length > 0) {
-            toast.error(result.failures[0].reason || t("someCartelasFailed", { count: result.failures.length }));
-          }
-          return;
         }
-        for (const id of ids) await singleMutation.mutateAsync({ sessionId, cartelaId: id, paymentSource });
-        remove(ids);
-        setSelectMode(false);
-        haptics.notification("success");
-        toast.success(t("registeredCount", { count: ids.length }));
       } catch (err) {
         toast.error(errorMessage(err, t("registerFailed")));
+        return;
+      } finally {
+        setIsRegistering(false);
+      }
+
+      remove(okIds);
+      if (okIds.length > 0) haptics.notification("success");
+      if (failed.length === 0) {
+        toast.success(t("registeredCount", { count: okIds.length }));
+        setReviewOpen(false);
+        setSelectMode(false);
+      } else if (okIds.length > 0) {
+        toast.warning(t("partialRegistered", { ok: okIds.length, failed: failed.length }));
+      } else {
+        toast.error(failed[0]?.reason || t("someCartelasFailed", { count: failed.length }));
       }
     },
     [items, session.slotId, sessionId, paymentSource, bulkMutation, singleMutation, remove, t],
   );
 
-  const openBulkReview = useCallback(async () => {
-    const pickedItems = items.filter((i) => selectedIds.has(i.id) && i.state === "available");
-    if (pickedItems.length === 0) return;
+  const reviewItems = useMemo(
+    () =>
+      items
+        .filter((i) => selectedIds.has(i.id))
+        .map((i) => ({ cartelaId: i.id, cartelaNumber: i.cartelaNumber })),
+    [items, selectedIds],
+  );
+
+  const openReview = useCallback(() => {
+    if (reviewItems.length === 0) return;
     if (inPlayMode) {
-      await registerDirect(pickedItems.map((i) => i.id));
+      void registerSelected(reviewItems.map((i) => i.cartelaId));
       return;
     }
-    const numberById = new Map(pickedItems.map((i) => [i.id, i.cartelaNumber]));
-    try {
-      const res = await bulkReserveMutation.mutateAsync({
-        sessionId,
-        slotId: session.slotId,
-        cartelaIds: pickedItems.map((i) => i.id),
-        numberById,
-      });
-      if (res.reservations.length > 0) {
-        haptics.selection();
-        setReservation(null);
-        setPreviewOwnedCard(null);
-        setBulkReservations(res.reservations);
-        remove(res.reservations.map((r) => r.cartelaId));
-      }
-      if (res.failures.length > 0) {
-        toast.error(res.failures[0].reason || t("someCartelasFailed", { count: res.failures.length }));
-      }
-    } catch (err) {
-      toast.error(errorMessage(err, t("holdFailed")));
-    }
-  }, [items, selectedIds, inPlayMode, registerDirect, bulkReserveMutation, sessionId, session.slotId, remove, t]);
+    haptics.selection();
+    setReservation(null);
+    setPreviewOwnedCard(null);
+    setReviewOpen(true);
+  }, [reviewItems, inPlayMode, registerSelected]);
 
   const handleHoldSingle = (item: PickerItem) => requireAuth(() => void holdSingle(item), "guest_prompt");
-  const handleReviewBulk = () => requireAuth(() => void openBulkReview(), "guest_prompt");
+  const handleReview = () => requireAuth(openReview, "guest_prompt");
 
   const handleOwnedGridTap = useCallback(
     (item: PickerItem) => {
@@ -222,12 +283,7 @@ export function ArenaRegistrationPanel({
   const handleConfirmSingle = (reservationId: string) => {
     if (session.isBigGame && reservation && reservation.id === reservationId) {
       singleMutation.mutate(
-        {
-          sessionId,
-          slotId: session.slotId,
-          cartelaId: reservation.cartelaId,
-          paymentSource,
-        },
+        { sessionId, slotId: session.slotId, cartelaId: reservation.cartelaId, paymentSource },
         {
           onSuccess: () => {
             setReservation(null);
@@ -239,7 +295,6 @@ export function ArenaRegistrationPanel({
       );
       return;
     }
-
     confirmMutation.mutate(
       { reservationId, sessionId },
       {
@@ -261,142 +316,10 @@ export function ArenaRegistrationPanel({
     [cancelMutation, sessionId],
   );
 
-  const handleRemoveOneBulk = useCallback(
-    (reservationId: string) => {
-      setBulkReservations((curr) => curr.filter((r) => r.id !== reservationId));
-      cancelMutation.mutate({ reservationId, sessionId });
-    },
-    [cancelMutation, sessionId],
-  );
-
-  const handleCancelAllBulk = useCallback(() => {
-    const toCancel = [...bulkReservations];
-    setBulkReservations([]);
-    toCancel.forEach((r) => cancelMutation.mutate({ reservationId: r.id, sessionId }));
-  }, [bulkReservations, cancelMutation, sessionId]);
-
-  const handleConfirmAllBulk = useCallback(async () => {
-    if (bulkReservations.length === 0) return;
-    setIsConfirmingBulk(true);
-    try {
-      if (session.isBigGame) {
-        if (session.slotId) {
-          const result = await bulkMutation.mutateAsync({
-            sessionId,
-            slotId: session.slotId,
-            cartelas: bulkReservations.map((r) => ({
-              cartelaId: r.cartelaId,
-              cartelaNumber: r.cartelaNumber ?? 0,
-            })),
-            paymentSource,
-          });
-          const confirmedIds = new Set(result.registered.map((c) => c.cartelaId));
-          if (result.registered.length > 0) {
-            haptics.notification("success");
-            toast.success(t("registeredCount", { count: result.registered.length }));
-            setSelectMode(false);
-          }
-          if (result.failures.length > 0) {
-            toast.error(
-              result.failures[0].reason ||
-                t("someCartelasFailed", { count: result.failures.length }),
-            );
-          }
-          setBulkReservations((curr) => curr.filter((r) => !confirmedIds.has(r.cartelaId)));
-          clear();
-          return;
-        }
-
-        let confirmed = 0;
-        const failedIds = new Set<string>();
-        for (const r of bulkReservations) {
-          try {
-            await singleMutation.mutateAsync({
-              sessionId,
-              cartelaId: r.cartelaId,
-              paymentSource,
-            });
-            confirmed += 1;
-          } catch (err) {
-            failedIds.add(r.id);
-            toast.error(errorMessage(err, t("registerFailed")));
-          }
-        }
-        if (confirmed > 0) {
-          haptics.notification("success");
-          toast.success(t("registeredCount", { count: confirmed }));
-          setSelectMode(false);
-        }
-        setBulkReservations((curr) => curr.filter((r) => failedIds.has(r.id)));
-        clear();
-        return;
-      }
-
-      let confirmed = 0;
-      const failedIds = new Set<string>();
-      for (const r of bulkReservations) {
-        try {
-          await confirmMutation.mutateAsync({ reservationId: r.id, sessionId });
-          confirmed += 1;
-        } catch (err) {
-          failedIds.add(r.id);
-          toast.error(errorMessage(err, t("registerFailed")));
-        }
-      }
-      if (confirmed > 0) {
-        haptics.notification("success");
-        toast.success(t("registeredCount", { count: confirmed }));
-        setSelectMode(false);
-      }
-      setBulkReservations((curr) => curr.filter((r) => failedIds.has(r.id)));
-      clear();
-    } catch (err) {
-      toast.error(errorMessage(err, t("registerFailed")));
-    } finally {
-      setIsConfirmingBulk(false);
-    }
-  }, [
-    bulkReservations,
-    session.isBigGame,
-    session.slotId,
-    sessionId,
-    paymentSource,
-    bulkMutation,
-    singleMutation,
-    confirmMutation,
-    clear,
-    t,
-  ]);
-
-  const singlePrice = registrationCost({
-    count: 1,
-    entryFee: session.entryFee,
-    category: session.category,
-    isFreeGame: Boolean(session.isBonus),
-    bonusCartelas: bonusBalance,
-    isBigGame: Boolean(session.isBigGame),
-    payWithTickets: false,
-    tickets: wallet?.bigGameTicketBalance ?? 0,
-  }).cashCost;
-
-  const bulkCost = registrationCost({
-    count: bulkReservations.length,
-    entryFee: session.entryFee,
-    category: session.category,
-    isFreeGame: Boolean(session.isBonus),
-    bonusCartelas: bonusBalance,
-    isBigGame: Boolean(session.isBigGame),
-    payWithTickets: canUseTickets && payWithTickets,
-    tickets: wallet?.bigGameTicketBalance ?? 0,
-  });
-
+  const singlePrice = costFor(1, false).cashCost;
   const walletBalance = wallet?.balance ?? null;
   const remainingBalance = walletBalance != null ? walletBalance - cost.cashCost : null;
-  const isBusy =
-    reserveMutation.isPending ||
-    bulkReserveMutation.isPending ||
-    bulkMutation.isPending ||
-    singleMutation.isPending;
+  const isBusy = reserveMutation.isPending || isRegistering;
 
   return (
     <div className="space-y-1.5">
@@ -411,22 +334,25 @@ export function ArenaRegistrationPanel({
         onPayWithTicketsChange={setPayWithTickets}
         selectMode={selectMode}
         onSelectModeChange={handleSelectModeChange}
-        canSelectMore={remaining > 0}
+        canSelectMore={selectionCap > 0}
+        onSelectBlocked={() =>
+          toast.error(remaining <= 0 ? t("maxCartelasReached") : t("insufficientForMore"))
+        }
         searchQuery={searchQuery}
         onSearchQueryChange={setSearchQuery}
-        isShuffled={shuffledIds != null}
+        isShuffled={shuffleSeed > 0}
         onShuffle={handleShuffle}
         ownedCards={myCartelas}
         onPreviewOwned={setPreviewOwnedCard}
       />
 
-      {!selectMode && remaining > 0 && (
+      {!selectMode && selectionCap > 0 && (
         <p className="px-1 text-[10px] font-semibold text-muted-foreground">{t("tapToPreviewHint")}</p>
       )}
 
       {remaining <= 0 && (
         <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-          Maximum cartelas reached for this session.
+          {t("maxCartelasReached")}
         </p>
       )}
 
@@ -436,22 +362,25 @@ export function ArenaRegistrationPanel({
         selectMode={selectMode}
         searchQuery={searchQuery}
         shuffledIds={shuffledIds}
-        onToggleSelect={toggle}
+        onToggleSelect={handleToggle}
         onHoldPreview={handleHoldSingle}
         onOwnedPreview={handleOwnedGridTap}
+        onLongPressSelect={selectionCap > 0 ? handleLongPressSelect : undefined}
+        capReached={selectedIds.size >= selectionCap}
         isLoading={catalogLoading}
-        disabled={isBusy || (remaining <= 0 && !items.some((i) => i.state === "heldByMe"))}
+        disabled={isBusy || remaining <= 0}
       />
 
       <RegistrationActionDock
         selectMode={selectMode}
         selectedCount={selectedIds.size}
+        maxSelectable={Number.isFinite(selectionCap) ? selectionCap : null}
         cost={cost}
-        cashBalance={wallet?.balance ?? 0}
+        cashBalance={wallet ? wallet.balance : null}
         isBusy={isBusy}
         onClear={clear}
         onExitSelectMode={() => handleSelectModeChange(false)}
-        onReview={handleReviewBulk}
+        onReview={handleReview}
       />
 
       {(reservation || previewOwnedCard) && (
@@ -471,24 +400,24 @@ export function ArenaRegistrationPanel({
         />
       )}
 
-      {bulkReservations.length > 0 && (
+      {reviewOpen && reviewItems.length > 0 && (
         <BulkCartelaReviewSheet
           sessionId={sessionId}
-          reservations={bulkReservations}
+          items={reviewItems}
           totalCostLabel={
-            bulkCost.ticketsUsed > 0
-              ? `${bulkCost.ticketsUsed} ${t("tickets")}`
-              : `${bulkCost.cashCost.toLocaleString()} ${CURRENCY}`
+            cost.ticketsUsed > 0
+              ? `${cost.ticketsUsed} ${t("tickets")}`
+              : `${cost.cashCost.toLocaleString()} ${CURRENCY}`
           }
           canUseTickets={canUseTickets}
           ticketBalance={wallet?.bigGameTicketBalance ?? 0}
           payWithTickets={payWithTickets}
-          ticketShortfall={bulkCost.ticketShortfall}
+          ticketShortfall={cost.ticketShortfall}
           onPayWithTicketsChange={setPayWithTickets}
-          isConfirming={isConfirmingBulk}
-          onRemoveOne={handleRemoveOneBulk}
-          onCancelAll={handleCancelAllBulk}
-          onConfirmAll={() => void handleConfirmAllBulk()}
+          isConfirming={isRegistering}
+          onRemoveOne={(cartelaId) => remove([cartelaId])}
+          onClose={() => setReviewOpen(false)}
+          onConfirmAll={() => void registerSelected(reviewItems.map((i) => i.cartelaId))}
         />
       )}
     </div>

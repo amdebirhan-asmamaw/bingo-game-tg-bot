@@ -70,7 +70,6 @@
   "themeSystem": "ስርዓት",
   "soundSettings": "ድምጽን ምንቅጥቃጥን",
   "notificationPreferences": "ምርጫ መፍለጢ",
-  "cartelaSortMode": "ኣሰራርዓ ካርተላ",
   "termsConditions": "ውዕላትን ቅድመ-ኩነታትን",
   "privacyPolicy": "ብሕታውነትን ሕሳብን",
   "bigGame": "ዓቢ ጸወታ",
@@ -280,11 +279,6 @@
     "oneAway": "1 ተሪፉ",
     "free": "ናጻ",
     "myCartelas": "ናተይ ካርቴላታት ({count})",
-    "sort": {
-      "smart": "ብልሒ",
-      "lines": "መስመራት",
-      "manual": "ቁጽሪ"
-    },
     "blockReason": {
       "INVALID_PATTERN": "ተኣጊዱ፦ ቢንጎ ክትብሉ ከለኹም እቲ ቅርጺ ኣይተማልአን ነይሩ።",
       "INVALID_LATE_CLAIM": "ተኣጊዱ፦ ብእቲ ቅርጽኹም ዘማልአ ኩዕሶ ቢንጎ ክትብሉ ኣለኩም። እዚ ሕቶ ደንጉዩ።",
@@ -431,7 +425,17 @@
     "finalClaimBody": "ኩሎም 75 ቁጽርታት ወጺኦም — ዝተማልአ ቢንጎ ሕጂ ሕተት።",
     "awaitingRoundBall": "ቢንጎ ድሕሪ ናይዚ ዙር ቀዳማይ ኳዕሶ ይኽፈት።",
     "viewWinningCard": "ዝተዓወተ ካርቴላ ርአ",
-    "roundRule": "ትእዛዝ"
+    "roundRule": "ትእዛዝ",
+    "back": "ተመለስ",
+    "roundWinnersTitle": "ተዓወትቲ ዙር {round}",
+    "showMoreCartelas": "ተወሳኺ ኣርኢ ({shown} ካብ {total})",
+    "maxCartelasReached": "ንዚ ጸወታ ዝለዓለ ብዝሒ ካርቴላ በጺሕኩም።",
+    "insufficientForMore": "ንተወሳኺ ካርቴላ እኹል ሒሳብ የለን።",
+    "partialRegistered": "{ok} ተመዝጊቦም፣ {failed} ክምዝገቡ ኣይተኻእለን።",
+    "upToCount": "ክሳብ {count}",
+    "removeCartela": "ካርቴላ #{number} ኣልግስ",
+    "ticketShortfall": "ኩሉ ብቲኬት ንምኽፋል {needed} ቲኬታት የድልየኩም ({have} ኣለኩም)። {remove} ካርቴላ ኣልግሱ ወይ ብሒሳብ ክፈሉ።",
+    "backToGames": "ናብ ጸወታታት ተመለስ"
   },
   "bigGameFlow": {
     "title": "ዓቢ ጸወታ",

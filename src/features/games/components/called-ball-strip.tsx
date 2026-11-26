@@ -11,9 +11,6 @@ import type { CalledBall } from "../live-state-engine";
 import { InlineCallerBoard } from "./inline-caller-board";
 import { BingoBall } from "./ui/bingo-ball";
 
-import type { ArenaSortMode } from "../arena-sort";
-export type { ArenaSortMode };
-const SORT_MODES: readonly ArenaSortMode[] = ["smart", "lines", "manual"];
 
 export interface StripClaimSummary {
   checkingNumbers: readonly number[];
@@ -31,9 +28,6 @@ interface CalledBallStripProps {
   onResync?: () => void;
   gameInfoExpanded?: boolean;
   onToggleGameInfo?: () => void;
-  sortMode?: ArenaSortMode;
-  onSortModeChange?: (mode: ArenaSortMode) => void;
-  showSortControls?: boolean;
   claimSummary?: StripClaimSummary;
 }
 
@@ -62,9 +56,6 @@ export const CalledBallStrip = memo(function CalledBallStrip({
   onResync,
   gameInfoExpanded = false,
   onToggleGameInfo,
-  sortMode = "smart",
-  onSortModeChange,
-  showSortControls = false,
   claimSummary,
 }: CalledBallStripProps) {
   const t = useTranslations("arena");
@@ -139,28 +130,6 @@ export const CalledBallStrip = memo(function CalledBallStrip({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {showSortControls && onSortModeChange && (
-            <div className="flex items-center rounded-lg border border-border bg-card p-0.5">
-              {SORT_MODES.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => {
-                    haptics.selection();
-                    onSortModeChange(mode);
-                  }}
-                  className={cn(
-                    "rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase transition",
-                    sortMode === mode
-                      ? "bg-[#4C1D95] text-white dark:bg-[#F5C542] dark:text-[#0D0A14]"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {mode === "manual" ? "#" : t(`sort.${mode}`)}
-                </button>
-              ))}
-            </div>
-          )}
 
           <button
             type="button"

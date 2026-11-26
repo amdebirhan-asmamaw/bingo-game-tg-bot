@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowRight, ChevronDown, ChevronUp, Hourglass, LogIn, PlusCircle, Radio, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -13,13 +13,16 @@ import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
 import { haptics } from "@/lib/telegram/haptics";
 import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
 import { isChainRoundArmed } from "../chain-round-armed";
+import { chainInterRoundResults, normalizeChainPlayableCartelas } from "../chain-round-results";
 import { useChainRoundsQuery, useWinnerResultsQuery } from "../games.queries";
 import type { GameSession } from "../games.types";
 import { dismissFinishedSession, useActiveSession } from "../hooks/use-active-session";
 import { useArenaFeatureFlags, useArenaLifecycleEffects, useClaimFeedback } from "../hooks/use-arena-effects";
 import { useArenaMarks } from "../hooks/use-arena-marks";
 import { useArenaSocketSync } from "../hooks/use-arena-socket-sync";
+import { useClosingReconcile } from "../hooks/use-closing-reconcile";
 import { useNextGameCountdown } from "../hooks/use-next-game-countdown";
+import { useRerenderAt } from "../hooks/use-server-now";
 import {
   isChainRoundPauseActive,
   resolveLivePresentationPhase,
@@ -30,8 +33,6 @@ import { initialLiveState, liveGameReducer } from "../live-state-engine";
 import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
 import {
   ArenaCartelaList,
-  persistArenaSortMode,
-  readArenaSortMode,
 } from "./arena/arena-cartela-list";
 import { ArenaIdleView } from "./arena/arena-idle-view";
 import { ArenaRegistrationPanel } from "./arena/arena-registration-panel";
@@ -39,7 +40,7 @@ import { MissedLiveGamePreview } from "./arena/missed-live-game-preview";
 import { RoundFinishedBanner } from "./arena/round-finished-banner";
 import { BigGameAnnouncementBanner } from "./big-game-announcement-banner";
 import { BigGameLivePromptBanner } from "./big-game-live-prompt-banner";
-import { CalledBallStrip, type ArenaSortMode, type StripClaimSummary } from "./called-ball-strip";
+import { CalledBallStrip, type StripClaimSummary } from "./called-ball-strip";
 import { CollapsibleLiveTopSection } from "./top-bar/collapsible-live-top-section";
 import { RegistrationOpenCluster } from "./top-bar/registration-open-cluster";
 import { PhaseBanner } from "./ui/phase-banner";
@@ -55,6 +56,15 @@ const BALL_PHASES = new Set([
   "interRoundPause",
   "review",
 ]);
+
+/** Auto-shown round winners close after this, or when the pause ends if sooner. */
+const ROUND_WINNERS_AUTO_CLOSE_MS = 8_000;
+
+function autoCloseAtFor(pausedUntil: string | null | undefined): string {
+  const byTimer = Date.now() + ROUND_WINNERS_AUTO_CLOSE_MS;
+  const byPause = pausedUntil ? new Date(pausedUntil).getTime() : NaN;
+  return new Date(Number.isFinite(byPause) ? Math.min(byTimer, byPause) : byTimer).toISOString();
+}
 
 interface LiveArenaViewProps {
   sessionIdProp?: string;
@@ -150,9 +160,21 @@ function LiveArenaActiveSession({
   const { autoMark, autoBingo } = useArenaFeatureFlags();
 
   const { data: allMyCartelas = [], isLoading: cartelasLoading } = useMyCartelas(sessionId);
+  // Earlier chain-round winners are playable again (mobile `normalizeChainPlayableCartelas`).
+  // Keyed on primitives: the session object is replaced on every ball.
+  const { isChainGame: sessionIsChain, status: sessionStatus, roundIndex: sessionRoundIndex, currentRound: sessionCurrentRound } = session;
   const myCartelas = useMemo(
-    () => allMyCartelas.filter((c) => c.sessionId === sessionId && c.status !== "CANCELLED"),
-    [allMyCartelas, sessionId],
+    () =>
+      normalizeChainPlayableCartelas(
+        allMyCartelas.filter((c) => c.sessionId === sessionId && c.status !== "CANCELLED"),
+        {
+          isChainGame: sessionIsChain,
+          status: sessionStatus,
+          roundIndex: sessionRoundIndex,
+          currentRound: sessionCurrentRound,
+        },
+      ),
+    [allMyCartelas, sessionId, sessionIsChain, sessionStatus, sessionRoundIndex, sessionCurrentRound],
   );
   const myCartelaIds = useMemo(() => new Set(myCartelas.map((c) => c.id)), [myCartelas]);
 
@@ -178,7 +200,7 @@ function LiveArenaActiveSession({
   );
   const marksPersistenceKey = `${user?.id ?? "guest"}:${sessionId}`;
 
-  const { evaluations, cellsById, calledOnCardKeys, toggleMark } = useArenaMarks(
+  const { evaluations, calledOnCardKeys, toggleMark } = useArenaMarks(
     myCartelas,
     liveState.calledNumbersSet,
     rule,
@@ -190,17 +212,10 @@ function LiveArenaActiveSession({
   const [spectateOverride, setSpectateOverride] = useState(false);
   const [manualAddOpen, setManualAddOpen] = useState(false);
   const [gameInfoExpanded, setGameInfoExpanded] = useState(false);
-  const [sortMode, setSortMode] = useState<ArenaSortMode>(readArenaSortMode);
-  const [boardsSheetOpen, setBoardsSheetOpen] = useState(false);
-  const [boardsRound, setBoardsRound] = useState<number | null>(null);
+  /** `round`: a specific chain round in All Rounds; `interRound`: the just-finished round's winners. */
+  const [boards, setBoards] = useState<{ round: number | null; interRound: boolean; autoCloseAt: string | null } | null>(null);
   const openBoards = useCallback((roundIndex: number | null = null) => {
-    setBoardsRound(roundIndex);
-    setBoardsSheetOpen(true);
-  }, []);
-
-  const handleSortModeChange = useCallback((mode: ArenaSortMode) => {
-    setSortMode(mode);
-    persistArenaSortMode(mode);
+    setBoards({ round: roundIndex, interRound: false, autoCloseAt: null });
   }, []);
 
   const isAutoCalling =
@@ -224,11 +239,21 @@ function LiveArenaActiveSession({
   }, [sessionId]);
 
   const { store: claimStore, claims } = useBingoClaims(sessionId);
+  // New chain round (event missed or not): every card may claim again.
+  const claimRoundRef = useRef(currentRound);
+  useEffect(() => {
+    if (currentRound > claimRoundRef.current) claimStore?.resetRound();
+    claimRoundRef.current = currentRound;
+  }, [currentRound, claimStore]);
   useEffect(() => {
     myCartelas.forEach((c) => claimStore?.syncCardStatus(c.id, c.status));
   }, [myCartelas, claimStore]);
 
-  useArenaLifecycleEffects(sessionId, session.status);
+  useArenaLifecycleEffects(
+    sessionId,
+    session.status,
+    liveState.winnerWindowEndsAt ?? session.winnerWindowEndsAt ?? null,
+  );
   useClaimFeedback(sessionId);
   useTelegramBackButton(() => router.replace("/play"), showBackButton);
 
@@ -236,6 +261,9 @@ function LiveArenaActiveSession({
   const phase = resolveLivePresentationPhase({ game: session, calledNumbersCount: calledCount, nowMs });
   const isChainPause = isChainRoundPauseActive(session, nowMs);
   const winnerWindowEndsAt = liveState.winnerWindowEndsAt ?? session.winnerWindowEndsAt ?? null;
+  // The socket may announce the window before the session query: re-evaluate at its end too.
+  const socketDeadlineNow = useRerenderAt([liveState.winnerWindowEndsAt]);
+  const claimNowMs = Math.max(nowMs, socketDeadlineNow);
 
   // Chain rounds share one ball draw: BINGO arms only after this round's first new ball.
   const roundArmed = isChainRoundArmed({
@@ -252,17 +280,19 @@ function LiveArenaActiveSession({
       cardStatus: "REGISTERED",
       claimPhase: "idle",
       calledCount,
-      nowMs,
+      nowMs: claimNowMs,
       winnerWindowEndsAt,
       isChainPause,
       roundArmed,
     }) === null;
 
-  const { secondsLeft: advanceSeconds, nextSession } = useNextGameCountdown(session, operations, onAdvance);
-  const nextGameLabel = nextSession
-    ? t("nextGameIn", { seconds: advanceSeconds })
-    : t("waitingNextGame");
-  const handleContinue = nextSession && onAdvance ? () => onAdvance(session.id) : undefined;
+  // Overdue closing transition (missed socket event): pull server state with backoff.
+  useClosingReconcile({
+    session,
+    winnerWindowEndsAt,
+    claimChecking: liveState.checking != null,
+    resyncBalls: resync,
+  });
 
   const handleClaim = useCallback(
     (gameCartelaId: string) => {
@@ -272,21 +302,61 @@ function LiveArenaActiveSession({
     [claimStore],
   );
 
+  const readyCartelaIds = useMemo(
+    () => new Set(evaluations.filter((e) => e.progress.hasLocalPatternComplete).map((e) => e.cartela.id)),
+    [evaluations],
+  );
   useAutoBingo({
     enabled: autoBingo,
     sessionId,
     cartelas: myCartelas,
-    cellsById,
-    calledNumbers: liveState.calledNumbersSet,
+    readyCartelaIds,
     highestOrder: liveState.highestOrder,
-    rule,
     claimsOpen,
   });
 
-  const resultsReady = session.status === "FINISHED" || session.status === "WINNER_WINDOW";
-  const { data: fetchedResults } = useWinnerResultsQuery(sessionId, resultsReady && !session.winnerResults?.length);
+  const isInterRoundPause = phase === "interRoundPause";
+  const resultsReady =
+    session.status === "FINISHED" || session.status === "WINNER_WINDOW" || isInterRoundPause;
+  const { data: fetchedResults } = useWinnerResultsQuery(
+    sessionId,
+    resultsReady && (isInterRoundPause || !session.winnerResults?.length),
+  );
   const winnerResults = session.winnerResults?.length ? session.winnerResults : (fetchedResults ?? []);
 
+  // Chain inter-round pause: show the finished round's winners right away (mobile
+  // `_maybeAutoShowChainInterRoundWinnerDialog`), once per round.
+  const finishedRound = lastFinishedChainRound?.finishedRoundIndex ?? Math.max(1, currentRound - 1);
+  const interRoundResults = useMemo(
+    () => (isInterRoundPause ? chainInterRoundResults(fetchedResults ?? [], lastFinishedChainRound) : []),
+    [isInterRoundPause, fetchedResults, lastFinishedChainRound],
+  );
+  const autoShownPauseRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isInterRoundPause || interRoundResults.length === 0) return;
+    const pauseKey = `${sessionId}:${finishedRound}`;
+    if (autoShownPauseRef.current === pauseKey) return;
+    autoShownPauseRef.current = pauseKey;
+    setBoards({ round: null, interRound: true, autoCloseAt: autoCloseAtFor(session.roundPausedUntil) });
+  }, [isInterRoundPause, interRoundResults.length, sessionId, finishedRound, session.roundPausedUntil]);
+  // The round winners popup belongs to the pause: hidden once the next round starts.
+  const visibleBoards = boards?.interRound && !isInterRoundPause ? null : boards;
+
+  // Post-game hold; never moves on while the player is looking at the winning boards.
+  const { secondsLeft: advanceSeconds, nextSession } = useNextGameCountdown(
+    session,
+    operations,
+    onAdvance,
+    visibleBoards != null,
+  );
+  const nextGameLabel = nextSession
+    ? t("nextGameIn", { seconds: advanceSeconds })
+    : t("waitingNextGame");
+  // With no next game yet, the same action returns to the games list.
+  const handleContinue = onAdvance ? () => onAdvance(session.id) : undefined;
+  const continueLabel = nextSession ? t("continue") : t("backToGames");
+
+  const isReviewPhase = phase === "review";
   const claimSummary = useMemo<StripClaimSummary>(() => {
     const checkingNumbers: number[] = [];
     const winnerNumbers: number[] = [];
@@ -295,7 +365,8 @@ function LiveArenaActiveSession({
       const cs = claims.get(c.id);
       if (cs?.phase === "submitting" || cs?.phase === "checking") checkingNumbers.push(c.cartelaNumber);
       else if (cs?.phase === "valid" || c.status === "WINNER") winnerNumbers.push(c.cartelaNumber);
-      else if (cs?.phase === "invalid" || c.status === "BLOCKED") blockedNumbers.push(c.cartelaNumber);
+      else if (cs?.phase === "invalid" || (c.status === "BLOCKED" && (!isReviewPhase || c.blockReason)))
+        blockedNumbers.push(c.cartelaNumber);
     }
     return {
       checkingNumbers,
@@ -304,7 +375,7 @@ function LiveArenaActiveSession({
       externalCheckingNumber:
         liveState.checking && !liveState.checking.isMine ? (liveState.checking.cartelaNumber ?? null) : null,
     };
-  }, [myCartelas, claims, liveState.checking]);
+  }, [myCartelas, claims, liveState.checking, isReviewPhase]);
 
   const nextRegistration =
     operations?.registrationOpenGame && operations.registrationOpenGame.id !== session.id
@@ -417,9 +488,13 @@ function LiveArenaActiveSession({
             <WinnerWindowBanner
               endsAt={phase === "interRoundPause" ? session.roundPausedUntil : winnerWindowEndsAt}
               isChainPause={phase === "interRoundPause"}
+              winners={phase === "interRoundPause" ? (lastFinishedChainRound?.winners ?? null) : null}
               onView={
                 phase === "interRoundPause"
-                  ? () => openBoards(lastFinishedChainRound?.finishedRoundIndex ?? Math.max(1, currentRound - 1))
+                  ? () =>
+                      interRoundResults.length > 0
+                        ? setBoards({ round: null, interRound: true, autoCloseAt: null })
+                        : openBoards(finishedRound)
                   : undefined
               }
             />
@@ -440,6 +515,7 @@ function LiveArenaActiveSession({
               onOpenBoards={winnerResults.length > 0 || isChainGame ? () => openBoards() : undefined}
               nextGameLabel={nextGameLabel}
               onContinue={handleContinue}
+              continueLabel={continueLabel}
             />
           )}
           {(phase === "cancelled" || phase === "noPlayersJoined") && (
@@ -458,7 +534,7 @@ function LiveArenaActiveSession({
                     }}
                     className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-rose-600 px-2.5 py-1.5 text-[11px] font-black text-white active:scale-95"
                   >
-                    {t("continue")}
+                    {continueLabel}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 ) : undefined
@@ -476,9 +552,6 @@ function LiveArenaActiveSession({
               onResync={() => void resync(true)}
               gameInfoExpanded={gameInfoExpanded}
               onToggleGameInfo={() => setGameInfoExpanded((v) => !v)}
-              sortMode={sortMode}
-              onSortModeChange={handleSortModeChange}
-              showSortControls={evaluations.length > 1}
               claimSummary={claimSummary}
             />
           )}
@@ -542,7 +615,6 @@ function LiveArenaActiveSession({
             lastCalledNumber={lastBall?.number ?? null}
             claims={claims}
             claimsOpen={claimsOpen}
-            sortMode={sortMode}
             reviewMode={phase === "review"}
             onToggleMark={toggleMark}
             onClaim={handleClaim}
@@ -550,15 +622,17 @@ function LiveArenaActiveSession({
         </>
       )}
 
-      {boardsSheetOpen && (
+      {visibleBoards && (
         <WinnerDialog
-          results={phase === "review" ? winnerResults : []}
+          results={visibleBoards.interRound ? interRoundResults : phase === "review" ? winnerResults : []}
           sessionId={sessionId}
           slotId={session.slotId}
           isChainGame={isChainGame}
           isBigGame={session.isBigGame}
-          initialRound={boardsRound}
-          onClose={() => setBoardsSheetOpen(false)}
+          initialRound={visibleBoards.round}
+          title={visibleBoards.interRound ? t("roundWinnersTitle", { round: finishedRound }) : undefined}
+          autoCloseAt={visibleBoards.autoCloseAt}
+          onClose={() => setBoards(null)}
         />
       )}
     </div>

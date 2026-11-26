@@ -35,43 +35,53 @@ export function buildPickerItems(
   }));
 }
 
+export type ToggleOutcome = "added" | "removed" | "capped" | "unavailable";
+
 /**
- * Selection of cartelas to register, capped at what the player may still buy.
- * Cards that stop being available (taken by someone else) drop out automatically.
+ * Local selection of cartelas to register (mobile: no server hold until Register),
+ * capped at `cap` = min(per-player remaining, affordable). Cards that stop being
+ * available drop out, and stale ids never count against the cap.
  */
-export function useRegistrationSelection(items: readonly PickerItem[], remaining: number) {
+export function useRegistrationSelection(items: readonly PickerItem[], cap: number) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
 
-  const available = useMemo(() => items.filter((i) => i.state === "available"), [items]);
+  const availableIds = useMemo(
+    () => new Set(items.filter((i) => i.state === "available").map((i) => i.id)),
+    [items],
+  );
   const selectedIds = useMemo(() => {
-    const availableIds = new Set(available.map((i) => i.id));
     const next = new Set<string>();
     picked.forEach((id) => {
-      if (availableIds.has(id) && next.size < remaining) next.add(id);
+      if (availableIds.has(id) && next.size < cap) next.add(id);
     });
     return next as ReadonlySet<string>;
-  }, [picked, available, remaining]);
+  }, [picked, availableIds, cap]);
 
+  /** Toggle from the cleaned selection; reports why an add was refused. */
   const toggle = useCallback(
-    (id: string) =>
-      setPicked((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else if (next.size < remaining) next.add(id);
-        return next;
-      }),
-    [remaining],
+    (id: string): ToggleOutcome => {
+      if (selectedIds.has(id)) {
+        const next = new Set(selectedIds);
+        next.delete(id);
+        setPicked(next);
+        return "removed";
+      }
+      if (!availableIds.has(id)) return "unavailable";
+      if (selectedIds.size >= cap) return "capped";
+      setPicked(new Set([...selectedIds, id]));
+      return "added";
+    },
+    [selectedIds, availableIds, cap],
   );
 
   const quickPick = useCallback(
-    (count: number) =>
-      setPicked((prev) => {
-        const room = Math.max(0, remaining - prev.size);
-        const pool = available.filter((i) => !prev.has(i.id));
-        const additions = sampleWithoutReplacement(pool, Math.min(count, room)).map((i) => i.id);
-        return new Set([...prev, ...additions]);
-      }),
-    [available, remaining],
+    (count: number) => {
+      const room = Math.max(0, cap - selectedIds.size);
+      const pool = items.filter((i) => i.state === "available" && !selectedIds.has(i.id));
+      const additions = sampleWithoutReplacement(pool, Math.min(count, room)).map((i) => i.id);
+      setPicked(new Set([...selectedIds, ...additions]));
+    },
+    [items, selectedIds, cap],
   );
 
   const remove = useCallback(

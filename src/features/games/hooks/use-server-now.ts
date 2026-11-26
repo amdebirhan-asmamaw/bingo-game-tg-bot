@@ -40,12 +40,21 @@ export function useServerNow(resolutionMs = 1000): number {
   );
 }
 
-/** Whole seconds left until `iso` on the server clock (0 when past or missing). */
+const noopSubscribe = () => () => {};
+
+/**
+ * Whole seconds left until `iso` on the server clock (0 when past or missing).
+ * The snapshot IS the seconds value, so a subscriber re-renders once per second
+ * (not on every 250ms tick), and not at all without a deadline.
+ */
 export function useSecondsUntil(iso: string | null | undefined): number {
-  const now = useServerNow(iso ? 250 : 60_000);
-  if (!iso) return 0;
-  const target = new Date(iso).getTime();
-  return Number.isFinite(target) ? Math.max(0, Math.ceil((target - now) / 1000)) : 0;
+  const target = iso ? new Date(iso).getTime() : NaN;
+  const hasTarget = Number.isFinite(target);
+  return useSyncExternalStore(
+    hasTarget ? subscribe : noopSubscribe,
+    () => (hasTarget ? Math.max(0, Math.ceil((target - current) / 1000)) : 0),
+    () => 0,
+  );
 }
 
 /**

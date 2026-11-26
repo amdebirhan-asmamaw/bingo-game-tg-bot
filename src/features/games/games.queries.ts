@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/use-auth";
 import { getLocalNotificationPreferences } from "@/features/notifications/notification-preferences";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
+import { parseOperationUpdated } from "@/lib/socket/socket-payloads";
 import { useInSessionRoom, useSocketConnected } from "@/lib/socket/socket-provider";
 import { cartelaKeys, commitRegisteredCartelas } from "@/features/cartelas/cartelas.queries";
 import { gamesApi } from "./games.api";
 import { serverClock } from "./live-state-engine";
 import { TIME_CONFIG_DEFAULTS } from "./games.mappers";
+import type { GameSession, OperationsSnapshot } from "./games.types";
 
 export const gameKeys = {
   all: ["games"] as const,
@@ -30,6 +32,32 @@ export const gameKeys = {
     [...gameKeys.all, "big-game", "slot-winners", slotId] as const,
 };
 
+/** One operations refetch per burst of lobby events. */
+const REFRESH_COALESCE_MS = 250;
+
+/** Operation updates that only move ball timing: no snapshot refetch needed. */
+const CHEAP_OPERATION_REASONS = new Set(["auto_call_changed", "number_called"]);
+
+function patchOperationsTiming(
+  queryClient: QueryClient,
+  sessionId: string,
+  nextAutoCallAt: string | null,
+): void {
+  queryClient.setQueryData<OperationsSnapshot>(gameKeys.operations(), (ops) => {
+    if (!ops) return ops;
+    const patch = (game: GameSession | null): GameSession | null =>
+      game && game.id === sessionId && game.nextAutoCallAt !== nextAutoCallAt ? { ...game, nextAutoCallAt } : game;
+    const liveGame = patch(ops.liveGame);
+    const checkingGame = patch(ops.checkingGame);
+    const registrationOpenGame = patch(ops.registrationOpenGame);
+    return liveGame === ops.liveGame &&
+      checkingGame === ops.checkingGame &&
+      registrationOpenGame === ops.registrationOpenGame
+      ? ops
+      : { ...ops, liveGame, checkingGame, registrationOpenGame };
+  });
+}
+
 /**
  * Mount once in the app shell: keeps the operations snapshot fresh on lobby-level
  * events. Session-level events are handled by the arena (`useArenaSocketSync`).
@@ -40,10 +68,24 @@ export function GamesRealtimeSync(): null {
   const notifiedRoundRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const refreshOps = () => {
-      void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
-      void queryClient.invalidateQueries({ queryKey: gameKeys.bigGame() });
+    // Transitions arrive as bursts (status_changed + finished + operation_updated): one
+    // refetch per burst. `invalidateQueries` cancels and restarts an in-flight fetch, so
+    // calling it per event wastes requests on slow mobile links.
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshBigGame = false;
+    const scheduleRefresh = (includeBigGame: boolean) => {
+      refreshBigGame ||= includeBigGame;
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
+        if (refreshBigGame) void queryClient.invalidateQueries({ queryKey: gameKeys.bigGame() });
+        refreshBigGame = false;
+      }, REFRESH_COALESCE_MS);
     };
+    // Listeners get the event payload as their argument: never forward it as a flag.
+    const refreshOps = () => scheduleRefresh(true);
+    const refreshOpsOnly = () => scheduleRefresh(false);
     const onStatusChanged = (raw: unknown) => {
       refreshOps();
       const payload = (raw && typeof raw === "object" ? raw : null) as {
@@ -67,27 +109,41 @@ export function GamesRealtimeSync(): null {
         toast.info(msg);
       }
     };
+    // The backend emits `game:operation_updated` (reason `auto_call_changed`) after
+    // EVERY ball. Refetching the operations snapshot for it cost one or two HTTP
+    // round trips per ball through the BFF; patch the timing in place instead.
+    const onOperationUpdated = (raw: unknown) => {
+      const event = parseOperationUpdated(raw);
+      if (event && CHEAP_OPERATION_REASONS.has(event.reason ?? "")) {
+        if (event.sessionId) patchOperationsTiming(queryClient, event.sessionId, event.nextAutoCallAt);
+        return;
+      }
+      refreshOps();
+    };
     const unsubs = [
-      socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, refreshOps),
+      socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, onOperationUpdated),
       socketService.on(SOCKET_EVENTS.GAME_STATUS_CHANGED, onStatusChanged),
       socketService.on(SOCKET_EVENTS.GAME_CANCELLED, refreshOps),
       socketService.on(SOCKET_EVENTS.GAME_FINISHED, refreshOps),
       socketService.on(SOCKET_EVENTS.SESSION_UPDATED, refreshOps),
-      socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, refreshOps),
+      socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, refreshOpsOnly),
       socketService.on(SOCKET_EVENTS.SLOT_CREATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_UPDATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_STATUS_CHANGED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_ENTRY_FEE_UPDATED, refreshOps),
-      socketService.on(SOCKET_EVENTS.CHAIN_ROUND_STARTED, refreshOps),
-      socketService.on(SOCKET_EVENTS.CHAIN_ROUND_FINISHED, refreshOps),
-      socketService.on(SOCKET_EVENTS.MY_CARTELA_REGISTERED, refreshOps),
+      socketService.on(SOCKET_EVENTS.CHAIN_ROUND_STARTED, refreshOpsOnly),
+      socketService.on(SOCKET_EVENTS.CHAIN_ROUND_FINISHED, refreshOpsOnly),
+      socketService.on(SOCKET_EVENTS.MY_CARTELA_REGISTERED, refreshOpsOnly),
       // Events may have been missed while offline: resync every game query.
       socketService.onReconnect(() => {
         void queryClient.invalidateQueries({ queryKey: gameKeys.all });
         void queryClient.invalidateQueries({ queryKey: cartelaKeys.all });
       }),
     ];
-    return () => unsubs.forEach((unsub) => unsub());
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      unsubs.forEach((unsub) => unsub());
+    };
   }, [queryClient, t]);
 
   return null;

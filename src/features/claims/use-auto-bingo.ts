@@ -1,20 +1,17 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { FREE_CELL_INDEX } from "@/features/cartelas/cartela-evaluator";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
-import { evaluateCartelaRule, type GameRuleType } from "@/features/games/cartela-pattern-evaluator";
 import { getClaimStore } from "./claim-store";
 
 interface AutoBingoOptions {
   enabled: boolean;
   sessionId: string | null | undefined;
   cartelas: readonly Cartela[];
-  cellsById: ReadonlyMap<string, readonly (number | null)[]>;
-  calledNumbers: ReadonlySet<number>;
+  /** Cards whose pattern is complete on called numbers (evaluated once per ball by the arena). */
+  readyCartelaIds: ReadonlySet<string>;
   /** Order of the latest ball: each card is tried at most once per ball. */
   highestOrder: number;
-  rule: GameRuleType;
   claimsOpen: boolean;
 }
 
@@ -28,10 +25,8 @@ export function useAutoBingo({
   enabled,
   sessionId,
   cartelas,
-  cellsById,
-  calledNumbers,
+  readyCartelaIds,
   highestOrder,
-  rule,
   claimsOpen,
 }: AutoBingoOptions): void {
   const attemptedRef = useRef(new Set<string>());
@@ -50,15 +45,10 @@ export function useAutoBingo({
       const phase = store.get(cartela.id).phase;
       if (phase !== "idle" && phase !== "failed") continue;
 
-      const cells = cellsById.get(cartela.id) ?? [];
-      const calledIndices = new Set<number>([FREE_CELL_INDEX]);
-      cells.forEach((n, idx) => {
-        if (n !== null && calledNumbers.has(n)) calledIndices.add(idx);
-      });
-      if (!evaluateCartelaRule(cartela.id, calledIndices, rule).isClaimReady) continue;
+      if (!readyCartelaIds.has(cartela.id)) continue;
 
       attemptedRef.current.add(key);
       store.claim(cartela.id, "AUTO");
     }
-  }, [enabled, sessionId, cartelas, cellsById, calledNumbers, highestOrder, rule, claimsOpen]);
+  }, [enabled, sessionId, cartelas, readyCartelaIds, highestOrder, claimsOpen]);
 }

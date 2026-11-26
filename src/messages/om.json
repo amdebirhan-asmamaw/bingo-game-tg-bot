@@ -70,7 +70,6 @@
   "themeSystem": "Sirna",
   "soundSettings": "Sagalee fi Hurgufama",
   "notificationPreferences": "Filannoo Beeksisa",
-  "cartelaSortMode": "Tartiiba Kaartelaa",
   "termsConditions": "Haalaawwanii fi Dambiiwwan",
   "privacyPolicy": "Iccitii fi Herrega",
   "bigGame": "Tapha Guddaa",
@@ -280,11 +279,6 @@
     "oneAway": "1 hafe",
     "free": "BILISA",
     "myCartelas": "Kartelaawwan koo ({count})",
-    "sort": {
-      "smart": "Ogeessa",
-      "lines": "Sarara",
-      "manual": "Lakkoofsa"
-    },
     "blockReason": {
       "INVALID_PATTERN": "Dhorkameera: yeroo BINGO jettan bifni guutuu hin turre.",
       "INVALID_LATE_CLAIM": "Dhorkameera: kubbaa bifa keessan guutuun BINGO jechuu qabdu. Gaaffiin kun tureera.",
@@ -431,7 +425,17 @@
     "finalClaimBody": "Lakkoofsonni 75n hundi bahaniiru — BINGO guutuu amma gaafadhu.",
     "awaitingRoundBall": "BINGO kubbaa jalqabaa marsaa kanaa booda bana.",
     "viewWinningCard": "Kaartellaa mo’ate ilaali",
-    "roundRule": "Akkaataa"
+    "roundRule": "Akkaataa",
+    "back": "Deebi’i",
+    "roundWinnersTitle": "Mo’attoota marsaa {round}",
+    "showMoreCartelas": "Dabalata agarsiisi ({shown} keessaa {total})",
+    "maxCartelasReached": "Lakkoofsa kaartellaa olaanaa tapha kanaaf geesseetta.",
+    "insufficientForMore": "Kaartellaa biraaf haftee gahaa hin qabdu.",
+    "partialRegistered": "{ok} galmeeffaman, {failed} galmeessuun hin danda’amne.",
+    "upToCount": "hanga {count}",
+    "removeCartela": "Kaartellaa #{number} haqi",
+    "ticketShortfall": "Hunda tikkeetiin kaffaluuf tikkeetii {needed} si barbaachisa ({have} qabda). Kaartellaa {remove} haqi ykn haftee qarshiitiin kaffali.",
+    "backToGames": "Gara taphootaatti deebi’i"
   },
   "bigGameFlow": {
     "title": "Tapha Guddaa",

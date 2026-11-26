@@ -20,6 +20,8 @@ interface RegistrationToolbarProps {
   selectMode: boolean;
   onSelectModeChange: (enabled: boolean) => void;
   canSelectMore: boolean;
+  /** Tapped Select while nothing more can be selected (cap / balance): explain why. */
+  onSelectBlocked?: () => void;
   searchQuery: string;
   onSearchQueryChange: (q: string) => void;
   isShuffled: boolean;
@@ -51,6 +53,7 @@ export function RegistrationToolbar({
   selectMode,
   onSelectModeChange,
   canSelectMore,
+  onSelectBlocked,
   searchQuery,
   onSearchQueryChange,
   isShuffled,
@@ -132,14 +135,19 @@ export function RegistrationToolbar({
 
         <button
           type="button"
-          disabled={!canSelectMore && !selectMode}
+          aria-disabled={!canSelectMore && !selectMode}
           onClick={() => {
+            if (!canSelectMore && !selectMode) {
+              haptics.notification("warning");
+              onSelectBlocked?.();
+              return;
+            }
             haptics.selection();
             onSelectModeChange(!selectMode);
           }}
           aria-pressed={selectMode}
           className={cn(
-            "inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-black transition active:scale-95 disabled:opacity-45",
+            "inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-black transition active:scale-95 aria-disabled:opacity-45",
             selectMode
               ? "border-[#F5C542] bg-[#4C1D95] text-white shadow-sm dark:bg-[#F5C542] dark:text-[#0D0A14]"
               : "border-border bg-card text-foreground",

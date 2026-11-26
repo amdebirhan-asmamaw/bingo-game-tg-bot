@@ -70,7 +70,6 @@
   "themeSystem": "የስርዓት",
   "soundSettings": "ድምፅ እና ንዝረት",
   "notificationPreferences": "የማሳወቂያ ምርጫዎች",
-  "cartelaSortMode": "የካርቴላ አደራደር",
   "termsConditions": "ውሎች እና ሁኔታዎች",
   "privacyPolicy": "ግላዊነት እና መለያ",
   "bigGame": "ትልቁ ጨዋታ",
@@ -280,11 +279,6 @@
     "oneAway": "1 ቀረው",
     "free": "ነጻ",
     "myCartelas": "የእኔ ካርቴላዎች ({count})",
-    "sort": {
-      "smart": "ብልህ",
-      "lines": "መስመሮች",
-      "manual": "ቁጥር"
-    },
     "blockReason": {
       "INVALID_PATTERN": "ታግዷል፦ ቢንጎ ሲሉ ቅርጹ አልተሟላም ነበር።",
       "INVALID_LATE_CLAIM": "ታግዷል፦ ቅርጹን ባሟላው ኳስ ላይ ቢንጎ ማለት አለብዎት። ጥያቄው ዘግይቷል።",
@@ -431,7 +425,17 @@
     "finalClaimBody": "75ቱም ቁጥሮች ወጥተዋል — የተሟላ ቢንጎ አሁን ይጠይቁ።",
     "awaitingRoundBall": "ቢንጎ የዚህ ዙር የመጀመሪያ ቁጥር ከወጣ በኋላ ይበራል።",
     "viewWinningCard": "አሸናፊውን ካርቴላ እይ",
-    "roundRule": "ትዕዛዝ"
+    "roundRule": "ትዕዛዝ",
+    "back": "ተመለስ",
+    "roundWinnersTitle": "የዙር {round} አሸናፊዎች",
+    "showMoreCartelas": "ተጨማሪ አሳይ ({shown} ከ{total})",
+    "maxCartelasReached": "ለዚህ ጨዋታ ከፍተኛው የካርቴላ ብዛት ደርሰዋል።",
+    "insufficientForMore": "ለተጨማሪ ካርቴላ በቂ ቀሪ ሂሳብ የለም።",
+    "partialRegistered": "{ok} ተመዝግበዋል፣ {failed} መመዝገብ አልተቻለም።",
+    "upToCount": "እስከ {count}",
+    "removeCartela": "ካርቴላ #{number} አስወግድ",
+    "ticketShortfall": "ሁሉንም በቲኬት ለመክፈል {needed} ቲኬቶች ያስፈልጋሉ ({have} አለዎት)። {remove} ካርቴላ ያስወግዱ ወይም በሂሳብ ይክፈሉ።",
+    "backToGames": "ወደ ጨዋታዎች ተመለስ"
   },
   "bigGameFlow": {
     "title": "ትልቅ ጨዋታ",

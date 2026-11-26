@@ -1,21 +1,22 @@
 import type { CartelaPatternEvaluation } from "./cartela-pattern-evaluator";
 
-export type ArenaSortMode = "smart" | "lines" | "manual";
-
 /** Cards further than this from winning share one rank (mobile `maxRemainsToSort`). */
 export const MAX_REMAINS_TO_SORT = 4;
 const FAR_RANK = 999;
 
 export interface SortableArenaEntry {
   cartela: { cartelaNumber: number; status: string };
-  /** Evaluation against called numbers (not manual taps) — stable while the player dabs. */
-  progress: Pick<
+  /**
+   * Progress on the player's marks (mobile `CartelaMarkedPatternEvaluator`): dabbing a
+   * card moves it up as it gets close (≤ 4 left). With auto-mark, marks = called numbers.
+   */
+  sort: Pick<
     CartelaPatternEvaluation,
     "hasLocalPatternComplete" | "isOneAway" | "missingCellCount" | "completedClassicLineCount"
   > & { markedCount: number };
 }
 
-function remainingRank(p: SortableArenaEntry["progress"]): number {
+function remainingRank(p: SortableArenaEntry["sort"]): number {
   if (p.hasLocalPatternComplete) return 0;
   if (p.isOneAway) return 1;
   return p.missingCellCount <= MAX_REMAINS_TO_SORT ? p.missingCellCount : FAR_RANK;
@@ -36,27 +37,18 @@ function settledRank(status: string, reviewMode: boolean): number {
 export function compareSmart(a: SortableArenaEntry, b: SortableArenaEntry, reviewMode = false): number {
   const settled = settledRank(a.cartela.status, reviewMode) - settledRank(b.cartela.status, reviewMode);
   if (settled !== 0) return settled;
-  const ra = remainingRank(a.progress);
-  const rb = remainingRank(b.progress);
+  const ra = remainingRank(a.sort);
+  const rb = remainingRank(b.sort);
   if (ra !== rb) return ra - rb;
   if (ra === FAR_RANK) return 0;
-  if (a.progress.markedCount !== b.progress.markedCount) return b.progress.markedCount - a.progress.markedCount;
+  if (a.sort.markedCount !== b.sort.markedCount) return b.sort.markedCount - a.sort.markedCount;
   return a.cartela.cartelaNumber - b.cartela.cartelaNumber;
 }
 
-/** Stable sort for every arena mode. */
-export function sortArenaEntries<T extends SortableArenaEntry>(
-  entries: readonly T[],
-  mode: ArenaSortMode,
-  reviewMode = false,
-): T[] {
-  const indexed = entries.map((entry, index) => ({ entry, index }));
-  const cmp =
-    mode === "smart"
-      ? (a: T, b: T) => compareSmart(a, b, reviewMode)
-      : mode === "lines"
-        ? (a: T, b: T) => b.progress.completedClassicLineCount - a.progress.completedClassicLineCount
-        : (a: T, b: T) => a.cartela.cartelaNumber - b.cartela.cartelaNumber;
-  indexed.sort((x, y) => cmp(x.entry, y.entry) || x.index - y.index);
-  return indexed.map((x) => x.entry);
+/** Stable SMART sort (the only mode — mobile default "sort by remains"). */
+export function sortArenaEntries<T extends SortableArenaEntry>(entries: readonly T[], reviewMode = false): T[] {
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((x, y) => compareSmart(x.entry, y.entry, reviewMode) || x.index - y.index)
+    .map((x) => x.entry);
 }
