@@ -15,6 +15,7 @@ import {
 } from "../games.queries";
 import type { SessionWinnerResult } from "../games.types";
 import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
+import { resolveWinnerPatternCells, type WinnerPatternContext } from "../winner-pattern-cells";
 
 interface WinnerDialogProps {
   results: SessionWinnerResult[];
@@ -28,13 +29,21 @@ interface WinnerDialogProps {
   title?: string;
   /** Close automatically at this time (auto-shown round winners). */
   autoCloseAt?: string | null;
+  /** Rule of `results`' round: used to rebuild the pattern if the server sent none. */
+  ruleKey?: string | null;
+  /** Session called balls: the pattern fallback uses those up to the winning ball. */
+  calledBalls?: WinnerPatternContext["calledBalls"];
   onClose: () => void;
 }
 
-function WinnerBoard({ result }: { result: SessionWinnerResult }) {
+function WinnerBoard({ result, context }: { result: SessionWinnerResult; context: WinnerPatternContext }) {
   const t = useTranslations("arena");
   const cells = useMemo(() => flattenCartelaMatrix(result.matrix), [result.matrix]);
-  const pattern = useMemo(() => new Set(result.winningCellIndices), [result.winningCellIndices]);
+  const { ruleKey, calledBalls } = context;
+  const pattern = useMemo(
+    () => new Set(resolveWinnerPatternCells(result, { ruleKey, calledBalls })),
+    [result, ruleKey, calledBalls],
+  );
   return (
     <div className="mx-auto w-full max-w-[230px]">
       <div className="mb-1 grid grid-cols-5 gap-[3px]">
@@ -76,7 +85,13 @@ function WinnerBoard({ result }: { result: SessionWinnerResult }) {
 }
 
 /** Swipeable winning card(s) of one round, mine first. */
-function WinnerBoardsPager({ results }: { results: readonly SessionWinnerResult[] }) {
+function WinnerBoardsPager({
+  results,
+  context = {},
+}: {
+  results: readonly SessionWinnerResult[];
+  context?: WinnerPatternContext;
+}) {
   const t = useTranslations("arena");
   const ordered = useMemo(() => [...results].sort((a, b) => Number(b.isMine) - Number(a.isMine)), [results]);
   const [index, setIndex] = useState(0);
@@ -97,7 +112,7 @@ function WinnerBoardsPager({ results }: { results: readonly SessionWinnerResult[
             {current.amount.toLocaleString()} {CURRENCY}
           </span>
         </div>
-        <WinnerBoard result={current} />
+        <WinnerBoard result={current} context={context} />
         {current.lastCalledNumber && (
           <p className="text-[11px] text-muted-foreground">
             {t("winningBall")}:{" "}
@@ -175,6 +190,8 @@ export function WinnerDialog({
   initialRound = null,
   title,
   autoCloseAt = null,
+  ruleKey = null,
+  calledBalls = null,
   onClose,
 }: WinnerDialogProps) {
   // Parents re-render on every ball; keep the timer keyed on the deadline only.
@@ -278,7 +295,11 @@ export function WinnerDialog({
                   {selectedRound.prizeAmount.toLocaleString()} {CURRENCY}
                 </span>
               </div>
-              <WinnerBoardsPager key={selectedRound.roundIndex} results={selectedRound.winnerResults} />
+              <WinnerBoardsPager
+                key={selectedRound.roundIndex}
+                results={selectedRound.winnerResults}
+                context={{ ruleKey: selectedRound.gameRuleKey, calledBalls }}
+              />
             </div>
           ) : (
             <div className="space-y-2">
@@ -332,7 +353,7 @@ export function WinnerDialog({
             </div>
           )
         ) : (
-          <WinnerBoardsPager results={results} />
+          <WinnerBoardsPager key={results.length} results={results} context={{ ruleKey, calledBalls }} />
         )}
       </div>
     </BottomSheet>

@@ -170,7 +170,7 @@ const PickerCell = memo(function PickerCell({
       onPointerCancel={cancelPress}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        "relative flex aspect-[1.2/1] w-full items-center justify-center rounded-[10px] border px-0.5 transition active:scale-95",
+        "relative flex aspect-[1.2/1] w-full touch-manipulation select-none items-center justify-center rounded-[10px] border px-0.5 transition [-webkit-touch-callout:none] active:scale-95",
         dimmed && "opacity-40",
         spec.isTextStatus ? "text-[9px] font-extrabold tracking-tight" : "text-[11px] font-black tabular-nums",
         selected

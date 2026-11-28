@@ -369,7 +369,7 @@ export function useArenaSocketSync({
       socketService.on(SOCKET_EVENTS.CHAIN_ROUND_FINISHED, (payload) => {
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
-        dispatch({ type: "CHAIN_ROUND_BOUNDARY" });
+        dispatch({ type: "CHAIN_ROUND_BOUNDARY", round: event.roundIndex });
         const patchChainFinish = (prev: GameSession): GameSession => ({
           ...prev,
           roundIndex: event.roundIndex ?? prev.roundIndex,
@@ -395,7 +395,7 @@ export function useArenaSocketSync({
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
         claims.resetRound();
-        dispatch({ type: "CHAIN_ROUND_BOUNDARY" });
+        dispatch({ type: "CHAIN_ROUND_BOUNDARY", round: event.roundIndex });
         dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: null });
         dispatch({ type: "WINNER_WINDOW", endsAt: null });
         const patchChainStart = (prev: GameSession): GameSession => ({

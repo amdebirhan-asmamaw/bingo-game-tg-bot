@@ -34,6 +34,8 @@ export interface LiveGameState {
   winnerWindowEndsAt: string | null;
   /** Chain games: highest ball order when the last round ended (claims arm after it). */
   roundStartOrder: number | null;
+  /** The round `roundStartOrder` belongs to (null when not tied to a round). */
+  roundStartRound: number | null;
 }
 
 export type LiveGameAction =
@@ -43,7 +45,10 @@ export type LiveGameAction =
   | { type: "CLAIM_CHECKING"; claim: CheckingClaim }
   | { type: "CLAIM_RESOLVED"; gameCartelaId: string | null }
   | { type: "WINNER_WINDOW"; endsAt: string | null }
-  | { type: "CHAIN_ROUND_BOUNDARY" }
+  /** A chain round ended/started: record where `round` begins (first record per round wins). */
+  | { type: "CHAIN_ROUND_BOUNDARY"; round?: number | null }
+  /** Restore a round start known from elsewhere (reload): only when none is recorded for `round`. */
+  | { type: "SEED_ROUND_START"; round: number; order: number }
   | { type: "RESET_ROUND" }
   | { type: "RESET_SESSION" };
 
@@ -60,6 +65,7 @@ export const initialLiveState: LiveGameState = {
   checking: null,
   winnerWindowEndsAt: null,
   roundStartOrder: null,
+  roundStartRound: null,
 };
 
 function withBalls(state: LiveGameState, balls: CalledBall[]): LiveGameState {
@@ -135,10 +141,18 @@ export function liveGameReducer(state: LiveGameState, action: LiveGameAction): L
     case "WINNER_WINDOW":
       return { ...state, winnerWindowEndsAt: action.endsAt, checking: null };
 
-    case "CHAIN_ROUND_BOUNDARY":
-      return state.roundStartOrder === state.highestOrder
+    case "CHAIN_ROUND_BOUNDARY": {
+      const round = action.round ?? null;
+      // round_finished then round_started both mark the same boundary: keep the first.
+      if (round != null && state.roundStartRound === round) return state;
+      return state.roundStartOrder === state.highestOrder && state.roundStartRound === round
         ? state
-        : { ...state, roundStartOrder: state.highestOrder };
+        : { ...state, roundStartOrder: state.highestOrder, roundStartRound: round };
+    }
+
+    case "SEED_ROUND_START":
+      if (state.roundStartRound === action.round) return state;
+      return { ...state, roundStartOrder: action.order, roundStartRound: action.round };
 
     case "RESET_ROUND":
       return {

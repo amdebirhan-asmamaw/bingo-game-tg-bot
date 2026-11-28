@@ -5,17 +5,22 @@ import type { GameSession, SessionWinnerResult } from "./games.types";
 /**
  * Winner-results rows for the chain round that just finished (mobile
  * `chainInterRoundDialogResults`). During the pause `/winner-results` returns the
- * last round's winners; the socket payload names them, so filter defensively.
- * Without a payload (reload mid-pause) the rows are taken as-is.
+ * last round's winners; the round's winner list (round plan, else that round's
+ * socket payload) names them, so filter defensively. Without a list (reload
+ * mid-pause), or if the filter would hide every row, the rows are taken as-is —
+ * never show fewer winners than the server returned for the round.
  */
 export function chainInterRoundResults(
   results: readonly SessionWinnerResult[],
-  event: Pick<ChainRoundEvent, "winners"> | null | undefined,
+  round: Pick<ChainRoundEvent, "winners"> | null | undefined,
 ): SessionWinnerResult[] {
-  if (!event || event.winners.length === 0) return [...results];
-  const ids = new Set(event.winners.map((w) => w.cartelaId).filter((id): id is string => Boolean(id)));
-  const numbers = new Set(event.winners.map((w) => w.cartelaNumber));
-  return results.filter((r) => ids.has(r.gameCartelaId) || ids.has(r.cartelaId) || numbers.has(r.cartelaNumber));
+  if (!round || round.winners.length === 0) return [...results];
+  const ids = new Set(round.winners.map((w) => w.cartelaId).filter((id): id is string => Boolean(id)));
+  const numbers = new Set(round.winners.map((w) => w.cartelaNumber));
+  const matched = results.filter(
+    (r) => ids.has(r.gameCartelaId) || ids.has(r.cartelaId) || numbers.has(r.cartelaNumber),
+  );
+  return matched.length > 0 ? matched : [...results];
 }
 
 /**

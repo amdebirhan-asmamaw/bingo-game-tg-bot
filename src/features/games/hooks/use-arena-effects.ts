@@ -107,7 +107,8 @@ export function useClaimFeedback(sessionId: string | undefined): void {
         toast.error(t(`blockReason.${key}`));
       } else if (r.phase === "failed") {
         haptics.notification("warning");
-        toast.error(t("claimFailedRetry"));
+        // Chain round not open yet (pause / no new ball): not a false claim, just early.
+        toast.error(t(r.reasonCode === "CHAIN_ROUND_NOT_STARTED" ? "claimWaitRoundBall" : "claimFailedRetry"));
       }
     },
     [sessionId, t],

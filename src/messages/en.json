@@ -435,7 +435,29 @@
     "upToCount": "up to {count}",
     "removeCartela": "Remove cartela #{number}",
     "ticketShortfall": "You need {needed} tickets to pay all with tickets (you have {have}). Remove {remove} card(s) or switch to wallet balance.",
-    "backToGames": "Back to games"
+    "backToGames": "Back to games",
+    "claimWaitRoundBall": "Wait for this round's first ball, then tap BINGO.",
+    "totalPrize": "Total prize",
+    "roundPrize": "Round prize",
+    "totalShort": "Total {amount}",
+    "roundsCount": "{count} rounds",
+    "chainRoundsTitle": "Chain game · {count} rounds",
+    "chainTotalPrize": "Total prize: {amount}",
+    "roundsLabel": "Rounds",
+    "chainRulesAndPrizes": "Rules & prizes",
+    "chainHowToTitle": "How a chain game works",
+    "chainHowToRounds": "One game, {count} rounds. Each round has its own pattern and its own prize.",
+    "chainHowToBalls": "Called numbers carry over: your marks stay from round to round.",
+    "chainHowToNewBall": "After a round ends, BINGO opens again only when the next round's first ball is drawn.",
+    "chainHowToSplit": "If several cartelas win the same round, they share that round's prize.",
+    "chainRoundState": {
+      "WON": "Won",
+      "FORFEITED": "Forfeited",
+      "NO_WINNER": "No winner",
+      "CURRENT": "Playing",
+      "UPCOMING": "Upcoming"
+    },
+    "reviewTapToPreview": "Tap a number to preview its cartela."
   },
   "bigGameFlow": {
     "title": "Big Game",

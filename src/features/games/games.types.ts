@@ -296,6 +296,8 @@ export interface SessionWinnerResult {
   matrix: number[][];
   /** Flat cell indices (row * 5 + col) of the completed pattern(s). */
   winningCellIndices: number[];
+  /** Numbers of the completed pattern(s), when the payload names numbers but not cells. */
+  patternNumbers?: number[];
   winningBallCellIndex: number | null;
   lastCalledNumber: { letter: string; number: number } | null;
 }

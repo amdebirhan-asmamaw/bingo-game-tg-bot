@@ -77,7 +77,7 @@ export function parseClaimEvent(payload: unknown): ClaimEvent | null {
     gameCartelaId: str(raw.gameCartelaId),
     claimAttemptId: str(raw.claimAttemptId),
     cartelaNumber: raw.cartelaNumber == null ? null : toNumber(raw.cartelaNumber),
-    reasonCode: str(raw.reasonCode) ?? str(raw.reason),
+    reasonCode: str(raw.reasonCode) ?? str(raw.failureCode) ?? str(raw.reason),
     retryAllowed: raw.retryAllowed === true,
     winnerWindowEndsAt: str(raw.winnerWindowEndsAt),
   };

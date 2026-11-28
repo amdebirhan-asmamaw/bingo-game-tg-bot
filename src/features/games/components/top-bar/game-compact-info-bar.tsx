@@ -1,10 +1,14 @@
 "use client";
 
-import { Gift, Layers, Sparkles, Trophy } from "lucide-react";
+import { useState } from "react";
+import { ChevronRight, Gift, Layers, Sparkles, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import type { GameSession } from "../../games.types";
+import { chainPrizeSummary } from "../../chain-prizes";
+import { ChainRoundsSheet } from "./chain-rounds-sheet";
 import { RulePatternPopover } from "./rule-pattern-popover";
 
 interface GameCompactInfoBarProps {
@@ -38,8 +42,16 @@ export function GameCompactInfoBar({
   const roundIdx = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
   const chainRoundPrize = isChain || isBigGame ? session.roundPrizes?.[roundIdx - 1] : undefined;
   const prizeDisplay = Number(
-    session.roundPrizeAmount ?? chainRoundPrize ?? session.fixedPrizeAmount ?? session.prizePool ?? 0,
+    chainRoundPrize ?? session.roundPrizeAmount ?? session.fixedPrizeAmount ?? session.prizePool ?? 0,
   );
+  // Chain games: registration advertises the whole-chain pool; live play shows the
+  // active round's prize with the total underneath (mobile `ChainGameInfoStrip`).
+  const chainPrizes = isChain ? chainPrizeSummary(session) : null;
+  const [roundsOpen, setRoundsOpen] = useState(false);
+  const openRounds = () => {
+    haptics.selection();
+    setRoundsOpen(true);
+  };
   // Mobile `registrationRegDisplayCount`: chain/big/bonus show the player's own cards.
   const liveRegCount =
     isChain || isBigGame || isBonus
@@ -72,10 +84,10 @@ export function GameCompactInfoBar({
 
           <div className="min-w-0 px-1.5">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-              {t("prizePool")}
+              {chainPrizes ? t("totalPrize") : t("prizePool")}
             </p>
             <p className="truncate text-[11px] font-black tabular-nums text-amber-600 dark:text-amber-400">
-              {prizeDisplay.toLocaleString()} {CURRENCY}
+              {(chainPrizes?.total ?? prizeDisplay).toLocaleString()} {CURRENCY}
             </p>
           </div>
 
@@ -102,11 +114,16 @@ export function GameCompactInfoBar({
 
           <div className="min-w-0 px-2.5">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-              {t("prizePool")}
+              {chainPrizes ? t("roundPrize") : t("prizePool")}
             </p>
             <p className="truncate text-xs font-black tabular-nums text-amber-600 dark:text-amber-400">
-              {prizeDisplay.toLocaleString()} {CURRENCY}
+              {(chainPrizes?.currentRound ?? prizeDisplay).toLocaleString()} {CURRENCY}
             </p>
+            {chainPrizes && (
+              <p className="truncate text-[9px] font-bold tabular-nums text-muted-foreground">
+                {t("totalShort", { amount: chainPrizes.total.toLocaleString() })}
+              </p>
+            )}
           </div>
 
           <div className="px-3 text-center">
@@ -141,15 +158,34 @@ export function GameCompactInfoBar({
             </span>
           )}
           {isChain && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/15 px-2 py-0.5 text-purple-700 dark:text-purple-300">
+            <button
+              type="button"
+              onClick={openRounds}
+              className="inline-flex items-center gap-1 rounded-full bg-purple-500/15 px-2 py-0.5 text-purple-700 active:scale-95 dark:text-purple-300"
+            >
               <Layers className="h-3 w-3" />
-              {t("category.CHAIN_GAME")} · {t("roundOf", { index: session.roundIndex ?? 1, count: session.roundCount ?? 1 })}
-            </span>
+              {t("category.CHAIN_GAME")} · {t("roundsCount", { count: chainPrizes?.perRound.length ?? session.roundCount ?? 1 })}
+              <ChevronRight className="h-3 w-3" />
+            </button>
           )}
+          {chainPrizes?.perRound.map((prize, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={openRounds}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 tabular-nums text-foreground active:scale-95"
+            >
+              R{idx + 1} · {prize.toLocaleString()}
+            </button>
+          ))}
           {session.maxCartelasPerPlayer != null && session.maxCartelasPerPlayer > 0 && (
             <span className="tabular-nums">{t("maxPerPlayer", { count: session.maxCartelasPerPlayer })}</span>
           )}
         </div>
+      )}
+
+      {isChain && roundsOpen && (
+        <ChainRoundsSheet session={session} open onClose={() => setRoundsOpen(false)} />
       )}
     </div>
   );

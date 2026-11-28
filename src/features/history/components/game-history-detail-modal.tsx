@@ -1,101 +1,38 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Award, CheckCircle2, Hash, Layers, X } from "lucide-react";
-import { useChainRoundWinnersQuery } from "@/features/games/games.queries";
+import { Award, CheckCircle2, Eye, Hash, Layers, X } from "lucide-react";
+import { useLocale } from "next-intl";
+import {
+  useChainRoundsQuery,
+  useChainRoundWinnersQuery,
+  useWinnerResultsQuery,
+} from "@/features/games/games.queries";
+import { getLocalizedRuleName } from "@/features/games/patterns/game-rule-catalog";
+import { cn } from "@/lib/utils";
 import {
   historyApi,
   type AttendedGameEntry,
   type HistoryCartelaBoard,
 } from "../history.api";
 import { CURRENCY } from "@/lib/utils/money.util";
+import { HistoryCartelaDetailSheet, type HistoryCartelaWin } from "./history-cartela-detail-sheet";
 
 interface GameHistoryDetailModalProps {
   entry: AttendedGameEntry | null;
   onClose: () => void;
 }
 
-function MiniBoardGrid({
-  cartela,
-  calledSet,
-  winningCellIndices,
-}: {
-  cartela: HistoryCartelaBoard;
-  calledSet: Set<number>;
-  winningCellIndices?: Set<number>;
-}) {
-  const cols = [
-    cartela.b ?? [],
-    cartela.i ?? [],
-    cartela.n ?? [],
-    cartela.g ?? [],
-    cartela.o ?? [],
-  ];
-  const hasGrid = cols.every((c) => c.length === 5);
-
-  if (!hasGrid) {
-    return (
-      <div className="rounded-xl border border-border bg-surface-raised px-3 py-2 text-xs font-black text-foreground">
-        Card #{cartela.cartelaNumber} {cartela.isWinner ? "🏆 WINNER" : ""}
-      </div>
-    );
-  }
-
-  const headers = ["B", "I", "N", "G", "O"];
-
-  return (
-    <div
-      className={`rounded-2xl border p-2.5 ${
-        cartela.isWinner
-          ? "border-amber-400/60 bg-amber-500/10"
-          : "border-border bg-surface-raised"
-      }`}
-    >
-      <div className="mb-2 flex items-center justify-between">
-        <span className="text-xs font-black text-foreground tabular-nums">
-          Cartela #{cartela.cartelaNumber}
-        </span>
-        {cartela.isWinner && (
-          <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[9px] font-black uppercase text-slate-950">
-            Winner
-          </span>
-        )}
-      </div>
-
-      <div className="grid grid-cols-5 gap-1 text-center">
-        {headers.map((h) => (
-          <span key={h} className="text-[9px] font-black text-muted-foreground">
-            {h}
-          </span>
-        ))}
-        {Array.from({ length: 5 }, (_, row) =>
-          Array.from({ length: 5 }, (__, col) => {
-            const cellIndex = row * 5 + col;
-            const value = cols[col][row];
-            const isFree = col === 2 && row === 2;
-            const isCalled = isFree || (typeof value === "number" && calledSet.has(value));
-            const isWinningCell = winningCellIndices?.has(cellIndex) ?? false;
-
-            return (
-              <div
-                key={`${row}-${col}`}
-                className={`flex h-6 items-center justify-center rounded text-[10px] font-bold tabular-nums ${
-                  isWinningCell
-                    ? "bg-amber-500 text-slate-950 font-black ring-1 ring-amber-300"
-                    : isCalled
-                      ? "bg-emerald-500/25 text-emerald-700 dark:text-emerald-300"
-                      : "bg-card text-muted-foreground"
-                }`}
-              >
-                {isFree ? "★" : (value ?? "—")}
-              </div>
-            );
-          }),
-        )}
-      </div>
-    </div>
-  );
+/** Readable name for a backend pattern template key (e.g. `SQUARE_2X2_R1C4` → "Square 2×2"). */
+function patternLabel(key: string): string {
+  const base = key
+    .replace(/_R\d+C\d+$/i, "")
+    .replace(/_\d+$/, "")
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/(\d)x(\d)/g, "$1×$2");
+  return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
 export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModalProps) {
@@ -105,16 +42,52 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
     enabled: Boolean(entry?.id),
     staleTime: 5 * 60_000,
   });
-  const { data: chainRounds } = useChainRoundWinnersQuery(
-    entry?.id,
-    Boolean(entry?.id && entry.category === "CHAIN_GAME"),
+  const locale = useLocale();
+  const isChain = entry?.category === "CHAIN_GAME";
+  const { data: chainRounds } = useChainRoundWinnersQuery(entry?.id, Boolean(entry?.id && isChain));
+  // `round-winners` carries no rule; the chain plan names each round's pattern.
+  const { data: chainPlan } = useChainRoundsQuery(entry?.id, Boolean(entry?.id && isChain));
+  // Dialog-ready winners (matrix, pattern cells, winning ball) for single-round games.
+  const { data: gameWinners } = useWinnerResultsQuery(entry?.id, Boolean(entry?.id && !isChain));
+  const [detailCartela, setDetailCartela] = useState<HistoryCartelaBoard | null>(null);
+
+  const rounds = useMemo(
+    () =>
+      (chainRounds?.rounds ?? []).map((round) => {
+        const plan = chainPlan?.find((r) => r.roundIndex === round.roundIndex);
+        return {
+          ...round,
+          gameRuleKey: round.gameRuleKey ?? plan?.gameRule?.key ?? plan?.gameRuleKey ?? null,
+          gameRuleName: round.gameRuleName ?? plan?.gameRule?.name ?? plan?.gameRuleName ?? null,
+        };
+      }),
+    [chainRounds, chainPlan],
   );
+
+  /** Every win of each cartela number, across all chain rounds. */
+  const winsByNumber = useMemo(() => {
+    const map = new Map<number, HistoryCartelaWin[]>();
+    const add = (win: HistoryCartelaWin) => {
+      const list = map.get(win.result.cartelaNumber) ?? [];
+      list.push(win);
+      map.set(win.result.cartelaNumber, list);
+    };
+    if (isChain) {
+      rounds.forEach((round) =>
+        round.winnerResults.forEach((result) =>
+          add({ roundIndex: round.roundIndex, ruleKey: round.gameRuleKey, ruleName: round.gameRuleName, result }),
+        ),
+      );
+    } else {
+      (gameWinners ?? []).forEach((result) =>
+        add({ roundIndex: null, ruleKey: null, ruleName: entry?.gameRuleName ?? null, result }),
+      );
+    }
+    return map;
+  }, [isChain, rounds, gameWinners, entry?.gameRuleName]);
 
   if (!entry) return null;
 
-  const calledSet = new Set<number>(
-    (replay?.calledNumbers ?? []).map((item) => Number(item.number)),
-  );
   const winners = replay?.winnerResults ?? [];
 
   return (
@@ -168,7 +141,7 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
         </div>
 
         {/* Verified Round Winners */}
-        {winners.length > 0 && (
+        {!isChain && winners.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-muted-foreground">
               <Award className="h-3.5 w-3.5 text-amber-500" />
@@ -185,9 +158,14 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
                       Card #{w.cartelaNumber}{" "}
                       {w.owner === "ME" ? "(You)" : w.phoneNumber ? `· ${w.phoneNumber}` : ""}
                     </p>
-                    {w.completedPatterns && w.completedPatterns.length > 0 && (
+                    {(entry.gameRuleName || (w.completedPatterns?.length ?? 0) > 0) && (
                       <p className="truncate text-[10px] text-amber-600 dark:text-amber-300">
-                        {w.completedPatterns.map((p) => p.name || p.key).join(", ")}
+                        {entry.gameRuleName ??
+                          [
+                            ...new Set(
+                              (w.completedPatterns ?? []).map((p) => patternLabel(p.name || p.key || "")),
+                            ),
+                          ].join(", ")}
                       </p>
                     )}
                   </div>
@@ -201,35 +179,61 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
         )}
 
         {/* Chain Game Multi-Round Breakdown */}
-        {chainRounds && chainRounds.rounds.length > 0 && (
+        {rounds.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-muted-foreground">
               <Layers className="h-3.5 w-3.5 text-purple-500" />
-              <span>Chain Rounds ({chainRounds.rounds.length})</span>
+              <span>Chain Rounds ({rounds.length})</span>
             </div>
             <div className="space-y-1.5">
-              {chainRounds.rounds.map((r) => (
+              {rounds.map((r) => (
                 <div
                   key={r.roundIndex}
                   className="rounded-xl border border-border bg-surface-raised px-3 py-2 text-xs space-y-1"
                 >
                   <div className="flex items-center justify-between font-black">
-                    <span>
-                      R{r.roundIndex} {r.gameRuleName ? `· ${r.gameRuleName}` : ""}
+                    <span className="min-w-0 truncate">
+                      R{r.roundIndex}
+                      {r.gameRuleKey || r.gameRuleName
+                        ? ` · ${getLocalizedRuleName(r.gameRuleKey, locale, r.gameRuleName ?? undefined)}`
+                        : ""}
                     </span>
                     <span className="text-amber-500 tabular-nums">
                       {r.prizeAmount.toLocaleString()} {CURRENCY}
                     </span>
                   </div>
                   {r.winnerResults.length > 0 ? (
-                    r.winnerResults.map((w) => (
-                      <p key={w.gameCartelaId} className="text-[11px] text-muted-foreground tabular-nums">
-                        🏆 #{w.cartelaNumber} {w.isMine ? "(You)" : w.phoneNumber ? `· ${w.phoneNumber}` : ""} —{" "}
-                        {w.amount.toLocaleString()} {CURRENCY}
-                      </p>
-                    ))
+                    r.winnerResults.map((w) => {
+                      const mine = entry.myCartelas.find((c) => c.cartelaNumber === w.cartelaNumber);
+                      return (
+                        <button
+                          key={w.gameCartelaId}
+                          type="button"
+                          onClick={() =>
+                            setDetailCartela(
+                              mine ?? {
+                                id: w.gameCartelaId,
+                                cartelaId: w.cartelaId,
+                                cartelaNumber: w.cartelaNumber,
+                                isWinner: true,
+                                status: "WINNER",
+                              },
+                            )
+                          }
+                          className="flex w-full items-center justify-between gap-2 text-left text-[11px] text-muted-foreground tabular-nums"
+                        >
+                          <span className="truncate">
+                            🏆 #{w.cartelaNumber} {w.isMine ? "(You)" : w.phoneNumber ? `· ${w.phoneNumber}` : ""} —{" "}
+                            {w.amount.toLocaleString()} {CURRENCY}
+                          </span>
+                          <Eye className="h-3 w-3 shrink-0" />
+                        </button>
+                      );
+                    })
                   ) : (
-                    <p className="text-[11px] text-muted-foreground">{r.outcome ?? r.status}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {r.status === "FORFEITED" || r.outcome === "FORFEITED" ? "Forfeited" : "No winner"}
+                    </p>
                   )}
                 </div>
               ))}
@@ -243,28 +247,31 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
             <CheckCircle2 className="h-3.5 w-3.5 text-primary dark:text-gold" />
             <span>My Cartelas ({entry.myCartelas.length})</span>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {entry.myCartelas.map((c) => {
-              const winMatch = winners.find((w) => w.cartelaNumber === c.cartelaNumber);
-              const winIndices = new Set<number>(
-                (winMatch?.completedPatterns ?? []).flatMap((p) => p.cellIndices ?? []),
-              );
-              return (
-                <MiniBoardGrid
-                  key={c.id}
-                  cartela={{
-                    ...c,
-                    b: c.b ?? winMatch?.b,
-                    i: c.i ?? winMatch?.i,
-                    n: c.n ?? winMatch?.n,
-                    g: c.g ?? winMatch?.g,
-                    o: c.o ?? winMatch?.o,
-                  }}
-                  calledSet={calledSet}
-                  winningCellIndices={winIndices.size > 0 ? winIndices : undefined}
-                />
-              );
-            })}
+          <p className="text-[10px] text-muted-foreground">Tap a cartela to see its board and how it played.</p>
+          <div className="flex max-h-48 flex-wrap content-start gap-1.5 overflow-y-auto">
+            {[...entry.myCartelas]
+              .sort((a, b) => a.cartelaNumber - b.cartelaNumber)
+              .map((c) => {
+                const won = (winsByNumber.get(c.cartelaNumber)?.length ?? 0) > 0 || c.isWinner;
+                const blocked = c.status === "BLOCKED";
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setDetailCartela(c)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-black tabular-nums active:scale-95",
+                      won
+                        ? "border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                        : blocked
+                          ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                          : "border-border bg-surface-raised text-foreground",
+                    )}
+                  >
+                    {won && <Award className="h-3 w-3" />}#{c.cartelaNumber}
+                  </button>
+                );
+              })}
           </div>
         </div>
 
@@ -303,6 +310,15 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
           Close Replay
         </button>
       </div>
+
+      {detailCartela && (
+        <HistoryCartelaDetailSheet
+          cartela={detailCartela}
+          wins={winsByNumber.get(detailCartela.cartelaNumber) ?? []}
+          calledBalls={replay?.calledNumbers ?? []}
+          onClose={() => setDetailCartela(null)}
+        />
+      )}
     </div>
   );
 }

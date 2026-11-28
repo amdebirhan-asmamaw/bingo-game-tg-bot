@@ -435,7 +435,29 @@
     "upToCount": "እስከ {count}",
     "removeCartela": "ካርቴላ #{number} አስወግድ",
     "ticketShortfall": "ሁሉንም በቲኬት ለመክፈል {needed} ቲኬቶች ያስፈልጋሉ ({have} አለዎት)። {remove} ካርቴላ ያስወግዱ ወይም በሂሳብ ይክፈሉ።",
-    "backToGames": "ወደ ጨዋታዎች ተመለስ"
+    "backToGames": "ወደ ጨዋታዎች ተመለስ",
+    "claimWaitRoundBall": "የዚህ ዙር የመጀመሪያ ኳስ እስኪወጣ ይጠብቁ፣ ከዚያ BINGO ይጫኑ።",
+    "totalPrize": "ጠቅላላ ሽልማት",
+    "roundPrize": "የዙር ሽልማት",
+    "totalShort": "ጠቅላላ {amount}",
+    "roundsCount": "{count} ዙሮች",
+    "chainRoundsTitle": "ተከታታይ ጨዋታ · {count} ዙሮች",
+    "chainTotalPrize": "ጠቅላላ ሽልማት፦ {amount}",
+    "roundsLabel": "ዙሮች",
+    "chainRulesAndPrizes": "ህጎች እና ሽልማቶች",
+    "chainHowToTitle": "ተከታታይ ጨዋታ እንዴት ይሰራል",
+    "chainHowToRounds": "አንድ ጨዋታ፣ {count} ዙሮች። እያንዳንዱ ዙር የራሱ ቅርጽ እና የራሱ ሽልማት አለው።",
+    "chainHowToBalls": "የወጡ ቁጥሮች ይቀጥላሉ፦ ምልክቶችዎ ከዙር ወደ ዙር ይቆያሉ።",
+    "chainHowToNewBall": "አንድ ዙር ካለቀ በኋላ BINGO የሚከፈተው የቀጣዩ ዙር የመጀመሪያ ኳስ ሲወጣ ብቻ ነው።",
+    "chainHowToSplit": "በአንድ ዙር ብዙ ካርቴላዎች ካሸነፉ የዙሩን ሽልማት ይካፈላሉ።",
+    "chainRoundState": {
+      "WON": "አሸናፊ ተገኝቷል",
+      "FORFEITED": "ተሰርዟል",
+      "NO_WINNER": "አሸናፊ የለም",
+      "CURRENT": "በመጫወት ላይ",
+      "UPCOMING": "ቀጣይ"
+    },
+    "reviewTapToPreview": "ካርቴላውን ለማየት ቁጥሩን ይንኩ።"
   },
   "bigGameFlow": {
     "title": "ትልቅ ጨዋታ",

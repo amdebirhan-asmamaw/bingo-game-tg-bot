@@ -218,6 +218,15 @@
     scrollbar-width: thin;
   }
 
+  /* Long-pressing a tap target (cartela numbers, board cells) must not open the
+     webview's copy / select-all menu. */
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
   *::-webkit-scrollbar {
     width: 6px;
     height: 6px;

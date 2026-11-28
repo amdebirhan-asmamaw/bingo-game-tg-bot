@@ -345,8 +345,19 @@ function patternCellIndices(dto: WinnerResultDto): number[] {
         if (Number.isInteger(row) && Number.isInteger(col)) indices.add(row * 5 + col);
       }
     }
+    for (const idx of pattern.cellIndices ?? []) {
+      if (Number.isInteger(idx) && idx >= 0 && idx < 25) indices.add(idx);
+    }
   }
   return [...indices].sort((a, b) => a - b);
+}
+
+function patternNumbers(dto: WinnerResultDto): number[] {
+  const numbers = new Set<number>();
+  for (const pattern of dto.completedPatterns ?? []) {
+    for (const n of pattern.numbers ?? []) if (Number.isInteger(n) && n > 0) numbers.add(n);
+  }
+  return [...numbers];
 }
 
 export function mapWinnerResult(dto: WinnerResultDto): SessionWinnerResult {
@@ -359,6 +370,7 @@ export function mapWinnerResult(dto: WinnerResultDto): SessionWinnerResult {
     phoneNumber: dto.phoneNumber ?? null,
     matrix: columnsToMatrix(dto),
     winningCellIndices: patternCellIndices(dto),
+    patternNumbers: patternNumbers(dto),
     winningBallCellIndex: dto.winningBallCellIndex ?? null,
     lastCalledNumber: dto.lastCalledNumber ?? null,
   };

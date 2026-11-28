@@ -9,7 +9,9 @@ import { CURRENCY } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import { useChainRoundsQuery } from "../../games.queries";
 import type { GameSession } from "../../games.types";
+import { chainPrizeSummary } from "../../chain-prizes";
 import { getLocalizedRuleName } from "../../patterns/game-rule-catalog";
+import { ChainRoundsSheet } from "./chain-rounds-sheet";
 import { GameCompactInfoBar } from "./game-compact-info-bar";
 
 interface CollapsibleLiveTopSectionProps {
@@ -41,6 +43,7 @@ export function CollapsibleLiveTopSection({
   const locale = useLocale();
   const t = useTranslations("arena");
   const [chainExpanded, setChainExpanded] = useState(false);
+  const [roundsSheetOpen, setRoundsSheetOpen] = useState(false);
 
   const isChain = Boolean(session.isChainGame);
   const { data: fetchedRounds = [] } = useChainRoundsQuery(session.id, isChain);
@@ -48,6 +51,7 @@ export function CollapsibleLiveTopSection({
   const roundCount = Math.max(1, session.roundCount ?? 1);
   const currentRound = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
   const roundResults = fetchedRounds.length > 0 ? fetchedRounds : (session.roundResults ?? []);
+  const prizes = isChain ? chainPrizeSummary(session, fetchedRounds) : null;
 
   return (
     <div className="space-y-1.5">
@@ -84,7 +88,7 @@ export function CollapsibleLiveTopSection({
             </div>
 
             <div className="flex shrink-0 items-center gap-1 text-[11px] font-black text-amber-600 dark:text-amber-400 tabular-nums">
-              <span>{Number(session.roundPrizeAmount ?? session.prizePool ?? 0).toLocaleString()} {CURRENCY}</span>
+              <span>{(prizes?.currentRound ?? 0).toLocaleString()} {CURRENCY}</span>
               {chainExpanded || expanded ? (
                 <ChevronUp className="h-3.5 w-3.5" />
               ) : (
@@ -102,12 +106,18 @@ export function CollapsibleLiveTopSection({
                   const decided = entry != null && entry.isDecided !== false;
                   const current = rNum === currentRound && !decided;
                   const done = decided || rNum < currentRound;
-                  const stepPrize = entry?.prizeAmount ?? session.roundPrizes?.[idx];
+                  const stepPrize = prizes?.perRound[idx] ?? entry?.prizeAmount ?? session.roundPrizes?.[idx];
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={rNum}
+                      onClick={() => {
+                        haptics.selection();
+                        setRoundsSheetOpen(true);
+                      }}
+                      aria-label={`R${rNum}`}
                       className={cn(
-                        "rounded-lg border px-1.5 py-1 text-center text-[9px] font-black tabular-nums",
+                        "rounded-lg border px-1.5 py-1 text-center text-[9px] font-black tabular-nums active:scale-95",
                         current
                           ? "border-amber-500 bg-amber-500/20 text-amber-700 dark:text-amber-300"
                           : done
@@ -122,10 +132,22 @@ export function CollapsibleLiveTopSection({
                       {stepPrize !== undefined && (
                         <p className="truncate text-[8px] opacity-80">{Number(stepPrize).toLocaleString()}</p>
                       )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.selection();
+                  setRoundsSheetOpen(true);
+                }}
+                className="flex w-full items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-black text-amber-700 active:scale-[0.99] dark:text-amber-300"
+              >
+                <span>{t("chainTotalPrize", { amount: `${(prizes?.total ?? 0).toLocaleString()} ${CURRENCY}` })}</span>
+                <span className="text-[9px] font-bold text-muted-foreground">{t("chainRulesAndPrizes")} →</span>
+              </button>
 
               {roundResults
                 .filter((r) => r.isDecided !== false)
@@ -164,6 +186,22 @@ export function CollapsibleLiveTopSection({
             </div>
           )}
         </div>
+      )}
+
+      {isChain && roundsSheetOpen && (
+        <ChainRoundsSheet
+          session={session}
+          open
+          onClose={() => setRoundsSheetOpen(false)}
+          onViewRound={
+            onViewRound
+              ? (roundIndex) => {
+                  setRoundsSheetOpen(false);
+                  onViewRound(roundIndex);
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   );

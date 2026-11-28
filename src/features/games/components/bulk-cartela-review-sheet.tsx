@@ -1,11 +1,14 @@
 "use client";
 
-import { useQueries } from "@tanstack/react-query";
-import { CheckCircle2, Ticket, Trash2, Wallet, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, Eye, Ticket, Wallet, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { cartelasApi } from "@/features/cartelas/cartelas.api";
 import { CartelaCard } from "@/features/cartelas/components/cartela-card";
+import { haptics } from "@/lib/telegram/haptics";
+import { cn } from "@/lib/utils";
 
 const NO_MARKS: ReadonlySet<number> = new Set();
 
@@ -49,13 +52,18 @@ export function BulkCartelaReviewSheet({
   onConfirmAll,
 }: BulkCartelaReviewSheetProps) {
   const t = useTranslations("arena");
-
-  const boardQueries = useQueries({
-    queries: items.map((item) => ({
-      queryKey: ["cartelas", "board", item.cartelaId, sessionId],
-      queryFn: () => cartelasApi.getBoard(item.cartelaId, sessionId),
-      staleTime: 60_000,
-    })),
+  // Compact chips like mobile: only the tapped cartela's board is loaded and shown.
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const sortedItems = useMemo(
+    () => [...items].sort((a, b) => a.cartelaNumber - b.cartelaNumber),
+    [items],
+  );
+  const previewItem = items.find((item) => item.cartelaId === previewId) ?? null;
+  const { data: previewBoard, isLoading: previewLoading } = useQuery({
+    queryKey: ["cartelas", "board", previewItem?.cartelaId, sessionId],
+    queryFn: () => cartelasApi.getBoard(previewItem!.cartelaId, sessionId),
+    enabled: previewItem != null,
+    staleTime: 60_000,
   });
 
   if (items.length === 0) return null;
@@ -69,53 +77,72 @@ export function BulkCartelaReviewSheet({
       subtitle={`${t("total")}: ${totalCostLabel}`}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-1.5">
-          {items.map((item) => (
-            <button
-              key={item.cartelaId}
-              type="button"
-              disabled={isConfirming}
-              onClick={() => onRemoveOne(item.cartelaId)}
-              className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-raised px-2 py-1 text-[11px] font-black tabular-nums text-foreground hover:border-rose-500/50 disabled:opacity-40"
-            >
-              <span>#{item.cartelaNumber}</span>
-              <X className="h-3 w-3 text-muted-foreground" />
-            </button>
-          ))}
-        </div>
-
-        <div className="grid max-h-[48dvh] grid-cols-2 gap-2 overflow-y-auto pr-0.5">
-          {items.map((item, idx) => {
-            const matrix = boardQueries[idx]?.data?.matrix;
+        <p className="text-[10px] font-semibold text-muted-foreground">{t("reviewTapToPreview")}</p>
+        <div className="flex max-h-[30dvh] flex-wrap content-start gap-1.5 overflow-y-auto pr-0.5">
+          {sortedItems.map((item) => {
+            const active = item.cartelaId === previewId;
             return (
-              <div key={item.cartelaId} className="space-y-1 rounded-xl border border-border bg-surface-raised p-1.5">
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="text-[10px] font-black tabular-nums text-foreground">#{item.cartelaNumber}</span>
-                  <button
-                    type="button"
-                    disabled={isConfirming}
-                    onClick={() => onRemoveOne(item.cartelaId)}
-                    aria-label={t("removeCartela", { number: item.cartelaNumber })}
-                    className="rounded p-0.5 text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 dark:text-rose-400"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </div>
-                {matrix ? (
-                  <CartelaCard
-                    cartelaNumber={item.cartelaNumber}
-                    matrix={matrix}
-                    markedIndices={NO_MARKS}
-                    isInteractive={false}
-                    density="live"
-                  />
-                ) : (
-                  <div className="aspect-square animate-pulse rounded-lg bg-card" />
+              <div
+                key={item.cartelaId}
+                className={cn(
+                  "inline-flex select-none items-center overflow-hidden rounded-lg border text-[11px] font-black tabular-nums [-webkit-touch-callout:none]",
+                  active ? "border-purple-500 bg-purple-500/15 text-foreground" : "border-border bg-surface-raised text-foreground",
                 )}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.selection();
+                    setPreviewId(active ? null : item.cartelaId);
+                  }}
+                  aria-pressed={active}
+                  className="inline-flex items-center gap-1 py-1 pl-2 pr-1"
+                >
+                  <Eye className="h-3 w-3 text-muted-foreground" />#{item.cartelaNumber}
+                </button>
+                <button
+                  type="button"
+                  disabled={isConfirming}
+                  onClick={() => {
+                    if (active) setPreviewId(null);
+                    onRemoveOne(item.cartelaId);
+                  }}
+                  aria-label={t("removeCartela", { number: item.cartelaNumber })}
+                  className="py-1 pl-0.5 pr-1.5 text-muted-foreground hover:text-rose-600 disabled:opacity-40"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </div>
             );
           })}
         </div>
+
+        {previewItem && (
+          <div className="mx-auto w-full max-w-[16rem] space-y-1 rounded-xl border border-border bg-surface-raised p-1.5 animate-in fade-in-0 duration-150">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-black tabular-nums text-foreground">#{previewItem.cartelaNumber}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewId(null)}
+                aria-label={t("back")}
+                className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {previewBoard?.matrix ? (
+              <CartelaCard
+                cartelaNumber={previewItem.cartelaNumber}
+                matrix={previewBoard.matrix}
+                markedIndices={NO_MARKS}
+                isInteractive={false}
+                density="live"
+              />
+            ) : (
+              <div className={cn("aspect-square rounded-lg bg-card", previewLoading && "animate-pulse")} />
+            )}
+          </div>
+        )}
 
         {canUseTickets && onPayWithTicketsChange && (
           <div className="space-y-1.5">

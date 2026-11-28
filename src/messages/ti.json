@@ -435,7 +435,29 @@
     "upToCount": "ክሳብ {count}",
     "removeCartela": "ካርቴላ #{number} ኣልግስ",
     "ticketShortfall": "ኩሉ ብቲኬት ንምኽፋል {needed} ቲኬታት የድልየኩም ({have} ኣለኩም)። {remove} ካርቴላ ኣልግሱ ወይ ብሒሳብ ክፈሉ።",
-    "backToGames": "ናብ ጸወታታት ተመለስ"
+    "backToGames": "ናብ ጸወታታት ተመለስ",
+    "claimWaitRoundBall": "ናይዚ ዙር ቀዳማይ ኩዕሶ ክሳብ ዝወጽእ ተጸበዩ፣ ድሕሪኡ BINGO ጠውቑ።",
+    "totalPrize": "ጠቕላላ ሽልማት",
+    "roundPrize": "ሽልማት ዙር",
+    "totalShort": "ጠቕላላ {amount}",
+    "roundsCount": "{count} ዙራት",
+    "chainRoundsTitle": "ተኸታታሊ ጸወታ · {count} ዙራት",
+    "chainTotalPrize": "ጠቕላላ ሽልማት፦ {amount}",
+    "roundsLabel": "ዙራት",
+    "chainRulesAndPrizes": "ሕግታትን ሽልማታትን",
+    "chainHowToTitle": "ተኸታታሊ ጸወታ ብኸመይ ይሰርሕ",
+    "chainHowToRounds": "ሓደ ጸወታ፣ {count} ዙራት። ነፍሲ ወከፍ ዙር ናይ ገዛእ ርእሱ ቅርጽን ሽልማትን ኣለዎ።",
+    "chainHowToBalls": "ዝተጸውዑ ቁጽርታት ይቕጽሉ፦ ምልክታትኩም ካብ ዙር ናብ ዙር ይጸንሑ።",
+    "chainHowToNewBall": "ሓደ ዙር ምስ ተዛዘመ፣ BINGO ዝኽፈት ቀዳማይ ኩዕሶ ናይ ዝቕጽል ዙር ምስ ወጸ ጥራይ እዩ።",
+    "chainHowToSplit": "ብዙሓት ካርቴላታት ሓደ ዙር እንተ ተዓዊቶም፣ ሽልማት ናይቲ ዙር ይማቐሉ።",
+    "chainRoundState": {
+      "WON": "ተዓዊቱ",
+      "FORFEITED": "ተሰሪዙ",
+      "NO_WINNER": "ተዓዋቲ የለን",
+      "CURRENT": "ይጽወት ኣሎ",
+      "UPCOMING": "ዝቕጽል"
+    },
+    "reviewTapToPreview": "ካርቴላ ንምርኣይ ቁጽሪ ጠውቑ።"
   },
   "bigGameFlow": {
     "title": "ዓቢ ጸወታ",

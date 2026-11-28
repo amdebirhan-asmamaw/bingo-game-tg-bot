@@ -234,6 +234,8 @@ export interface CompletedPatternDto {
   key?: string;
   numbers?: number[];
   cells?: Array<[number, number]>;
+  /** Some payloads send flat indices (row * 5 + col) instead of `cells`. */
+  cellIndices?: number[];
 }
 
 export interface WinnerResultDto {

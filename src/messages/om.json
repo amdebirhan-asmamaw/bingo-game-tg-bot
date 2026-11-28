@@ -435,7 +435,29 @@
     "upToCount": "hanga {count}",
     "removeCartela": "Kaartellaa #{number} haqi",
     "ticketShortfall": "Hunda tikkeetiin kaffaluuf tikkeetii {needed} si barbaachisa ({have} qabda). Kaartellaa {remove} haqi ykn haftee qarshiitiin kaffali.",
-    "backToGames": "Gara taphootaatti deebi’i"
+    "backToGames": "Gara taphootaatti deebi’i",
+    "claimWaitRoundBall": "Kubbaa jalqabaa marsaa kanaa eegaa, sana booda BINGO tuqaa.",
+    "totalPrize": "Badhaasa waliigalaa",
+    "roundPrize": "Badhaasa marsaa",
+    "totalShort": "Waliigala {amount}",
+    "roundsCount": "Marsaa {count}",
+    "chainRoundsTitle": "Tapha walitti fufaa · marsaa {count}",
+    "chainTotalPrize": "Badhaasa waliigalaa: {amount}",
+    "roundsLabel": "Marsaawwan",
+    "chainRulesAndPrizes": "Seerota fi badhaasa",
+    "chainHowToTitle": "Taphni walitti fufaa akkamitti hojjeta",
+    "chainHowToRounds": "Tapha tokko, marsaa {count}. Marsaan tokkoon tokkoon bifa fi badhaasa mataa isaa qaba.",
+    "chainHowToBalls": "Lakkoofsonni waamaman ni itti fufu: mallattoon kee marsaa irraa gara marsaatti ni hafa.",
+    "chainHowToNewBall": "Erga marsaan xumuramee booda, BINGO kan banamu yeroo kubbaan jalqabaa marsaa itti aanu bahu qofa.",
+    "chainHowToSplit": "Kaartelaawwan hedduun marsaa tokko yoo mo'atan, badhaasa marsaa sanaa ni qooddatu.",
+    "chainRoundState": {
+      "WON": "Mo'ame",
+      "FORFEITED": "Haqame",
+      "NO_WINNER": "Mo'ataan hin jiru",
+      "CURRENT": "Taphatamaa jira",
+      "UPCOMING": "Itti aanu"
+    },
+    "reviewTapToPreview": "Kaartelaa ilaaluuf lakkoofsa tuqaa."
   },
   "bigGameFlow": {
     "title": "Tapha Guddaa",
