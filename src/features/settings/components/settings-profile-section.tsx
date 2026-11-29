@@ -13,12 +13,10 @@ import {
 import { useWalletQuery } from "@/features/wallet";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
-import { useTma } from "@/lib/telegram/tma-provider";
 import { CURRENCY } from "@/lib/utils/money.util";
 
 export function SettingsProfileSection() {
   const t = useTranslations();
-  const { user: tgUser } = useTma();
   const { user, isLoading: isUserLoading, isAuthenticated, openAuthModal } = useAuth();
   const { data: wallet } = useWalletQuery();
 
@@ -113,7 +111,7 @@ export function SettingsProfileSection() {
               </div>
             ) : (
               <div className="flex h-15 w-15 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#2E1065] via-[#4C1D95] to-amber-500 text-xl font-black text-white shadow-md ring-2 ring-white/20">
-                {user?.fullName?.[0] || tgUser?.first_name?.[0] || "P"}
+                {user?.fullName?.[0] || "P"}
               </div>
             )}
             <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface-raised text-foreground shadow">
@@ -124,7 +122,7 @@ export function SettingsProfileSection() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <h2 className="truncate text-base font-black text-foreground">
-                {user?.fullName || tgUser?.first_name || "Bingo Player"}
+                {user?.fullName || "Bingo Player"}
               </h2>
               <button
                 type="button"
@@ -141,11 +139,7 @@ export function SettingsProfileSection() {
             <p className="truncate text-xs text-muted-foreground tabular-nums">
               {user?.phoneNumber ||
                 user?.phone ||
-                (user?.telegramUsername
-                  ? `@${user.telegramUsername}`
-                  : tgUser?.username
-                    ? `@${tgUser.username}`
-                    : "Telegram Player")}
+                (user?.telegramUsername ? `@${user.telegramUsername}` : "Telegram Player")}
             </p>
 
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

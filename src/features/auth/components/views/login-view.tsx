@@ -1,8 +1,10 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
-import { useLoginMutation, useTelegramAuthMutation } from "../../auth.queries";
+import { useLoginMutation } from "../../auth.queries";
+import { useAuth } from "../../use-auth";
 import { isValidEthiopianPhone } from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
@@ -10,7 +12,6 @@ import { Phone, Lock, Send, ArrowRight } from "lucide-react";
 import { useTma } from "@/lib/telegram/tma-provider";
 import { AuthModalMode } from "../../auth.types";
 import { getAuthErrorMessage } from "../../auth-errors";
-import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
 
 interface LoginViewProps {
   onSuccess: () => void;
@@ -25,7 +26,8 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const loginMutation = useLoginMutation();
-  const telegramAuthMutation = useTelegramAuthMutation();
+  const { connectWithTelegram, isConnectingTelegram } = useAuth();
+  const tConnect = useTranslations("telegramConnect");
 
   const validate = () => {
     let isValid = true;
@@ -76,38 +78,24 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
     }
   };
 
+  // One shared sign-in request (auth context): a linked account signs in, an
+  // unlinked one moves to "share your Telegram number".
   const handleTelegramAuth = async () => {
     if (!initData) {
-      haptics.selection();
-      const infoMsg =
-        "Open Friends Bingo inside Telegram for one-tap Telegram sign-in, or sign in with your phone number.";
-      toast.info(infoMsg);
+      toast.info(tConnect("openInTelegram"));
       return;
     }
-
-    try {
-      haptics.impact("medium");
-      const res = await telegramAuthMutation.mutateAsync(initData);
-      if (res.status === "authenticated") {
-        haptics.notification("success");
-        showInteractiveBonusToast({
-          userId: res.user.id,
-          baseSuccessMessage: "Signed in with Telegram!",
-          awarded: res.welcomeBonusCartelasAwarded,
-          deniedReason: res.welcomeBonusDeniedReason,
-        });
-        onSuccess();
-      } else if (res.status === "needs_phone") {
-        onNavigate("link_phone", res.ticket);
-      }
-    } catch (err: unknown) {
+    haptics.impact("medium");
+    const outcome = await connectWithTelegram();
+    if (outcome === "authenticated") {
+      haptics.notification("success");
+      onSuccess();
+    } else if (outcome === "failed" || outcome === "blocked") {
       haptics.notification("error");
-      const msg = getAuthErrorMessage(err, "Failed to authenticate with Telegram");
-      toast.error(msg);
     }
   };
 
-  const isSubmitting = loginMutation.isPending || telegramAuthMutation.isPending;
+  const isSubmitting = loginMutation.isPending || isConnectingTelegram;
 
   return (
     <div className="space-y-4">
@@ -191,7 +179,7 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
             className="w-full flex items-center justify-center gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/10 py-3 text-xs font-bold text-sky-500 hover:bg-sky-500/20 active:scale-95 transition-all"
           >
             <Send className="h-4 w-4" />
-            {telegramAuthMutation.isPending ? "Connecting Telegram..." : "Fast Sign In with Telegram"}
+            {isConnectingTelegram ? "Connecting Telegram..." : "Fast Sign In with Telegram"}
           </button>
         </>
       )}

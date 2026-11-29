@@ -284,6 +284,13 @@ export interface AppDisplayConfig {
   winnerPhoneDisplayMode: string;
 }
 
+export interface CompletedPatternShape {
+  type?: string | null;
+  key?: string | null;
+  name?: string | null;
+  cellIndices: number[];
+}
+
 /** A winning card, as shown in the result dialog. */
 export interface SessionWinnerResult {
   gameCartelaId: string;
@@ -296,6 +303,8 @@ export interface SessionWinnerResult {
   matrix: number[][];
   /** Flat cell indices (row * 5 + col) of the completed pattern(s). */
   winningCellIndices: number[];
+  /** Individual completed patterns with key/type/cellIndices for overlay rendering. */
+  completedPatterns?: CompletedPatternShape[];
   /** Numbers of the completed pattern(s), when the payload names numbers but not cells. */
   patternNumbers?: number[];
   winningBallCellIndex: number | null;

@@ -52,6 +52,24 @@ export async function fetchWithTimeout(
   }
 }
 
+/** Machine-readable error code of a backend error body (`code`, top level or nested). */
+export function extractBackendErrorCode(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  if (typeof record.code === "string" && record.code) return record.code;
+  const nested = record.error;
+  if (nested && typeof nested === "object") {
+    const code = (nested as Record<string, unknown>).code;
+    if (typeof code === "string" && code) return code;
+  }
+  const message = record.message;
+  if (message && typeof message === "object") {
+    const code = (message as Record<string, unknown>).code;
+    if (typeof code === "string" && code) return code;
+  }
+  return null;
+}
+
 export function extractBackendErrorMessage(
   payload: unknown,
   fallback = "Authentication request failed",
@@ -206,30 +224,4 @@ export async function refreshBackendSession(
 
   inFlightRefreshes.set(refreshToken, task);
   return task;
-}
-
-export function parseTelegramInitDataPayload(initData: string) {
-  const params = new URLSearchParams(initData);
-  const userJson = params.get("user");
-  const authDateStr = params.get("auth_date");
-  const hash = params.get("hash");
-
-  if (!userJson || !authDateStr || !hash) {
-    return null;
-  }
-
-  try {
-    const user = JSON.parse(userJson);
-    return {
-      id: Number(user.id),
-      first_name: user.first_name || undefined,
-      last_name: user.last_name || undefined,
-      username: user.username || undefined,
-      photo_url: user.photo_url || undefined,
-      auth_date: Number(authDateStr),
-      hash,
-    };
-  } catch {
-    return null;
-  }
 }

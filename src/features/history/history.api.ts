@@ -1,4 +1,8 @@
 import { apiClient } from "@/lib/http/api-client";
+import { columnsToMatrix } from "@/features/cartelas/cartelas.mappers";
+import type { CartelaColumnDto } from "@/features/games/contracts/backend.dto";
+import { mapWinnerResults } from "@/features/games/games.mappers";
+import type { SessionWinnerResult } from "@/features/games/games.types";
 import type { PaginatedResponse } from "@/types/pagination.types";
 
 export interface HistoryCartelaBoard {
@@ -8,6 +12,9 @@ export interface HistoryCartelaBoard {
   isWinner: boolean;
   status: string;
   paymentSource?: string | null;
+  blockReason?: string | null;
+  activeNumberWhenBlocked?: { letter: string; number: number } | null;
+  matrix?: number[][];
   b?: number[];
   i?: number[];
   n?: (number | null)[];
@@ -20,6 +27,7 @@ export interface AttendedGameEntry {
   playCode: string;
   slotName: string;
   category?: string;
+  gameRuleKey?: string | null;
   gameRuleName?: string | null;
   entryFee: number;
   prizeAmount: number;
@@ -74,22 +82,7 @@ export function normalizeReplayCalledBalls(rawBalls: unknown): SessionCalledBall
     .sort((a, b) => a.callOrder - b.callOrder);
 }
 
-export interface SessionWinnerResultItem {
-  gameCartelaId: string;
-  cartelaId: string;
-  cartelaNumber: number;
-  owner?: "ME" | "OTHER";
-  phoneNumber?: string | null;
-  amount: string;
-  b?: number[];
-  i?: number[];
-  n?: (number | null)[];
-  g?: number[];
-  o?: number[];
-  completedPatterns?: Array<{ name?: string; key?: string; cellIndices?: number[] }>;
-}
-
-interface RawBackendHistoryItem {
+export interface RawBackendHistoryItem {
   id?: string;
   playCode?: string | null;
   gameNumber?: number | string;
@@ -99,10 +92,11 @@ interface RawBackendHistoryItem {
   finishedAt?: string | null;
   createdAt?: string;
   calledNumbersCount?: number;
+  gameRule?: { key?: string | null; name?: string | null } | null;
   gameSlot?: {
     name?: string;
     category?: string;
-    gameRule?: { name?: string | null } | null;
+    gameRule?: { key?: string | null; name?: string | null } | null;
   } | null;
   myCartelas?: Array<{
     id: string;
@@ -111,38 +105,58 @@ interface RawBackendHistoryItem {
     isWinner?: boolean;
     status?: string;
     paymentSource?: string | null;
+    blockReason?: string | null;
+    activeNumberWhenBlocked?: { letter: string; number: number } | null;
     cartela?: {
       number?: number;
-      b?: number[];
-      i?: number[];
-      n?: (number | null)[];
-      g?: number[];
-      o?: number[];
+      b?: CartelaColumnDto;
+      i?: CartelaColumnDto;
+      n?: CartelaColumnDto;
+      g?: CartelaColumnDto;
+      o?: CartelaColumnDto;
     };
   }>;
 }
 
-function normalizeHistoryItem(raw: RawBackendHistoryItem): AttendedGameEntry {
-  const myCartelas: HistoryCartelaBoard[] = (raw.myCartelas ?? []).map((c) => ({
-    id: c.id,
-    cartelaId: c.cartelaId,
-    cartelaNumber: Number(c.cartelaNumber ?? c.cartela?.number ?? 0),
-    isWinner: Boolean(c.isWinner),
-    status: c.status || "ACTIVE",
-    paymentSource: c.paymentSource ?? null,
-    b: c.cartela?.b,
-    i: c.cartela?.i,
-    n: c.cartela?.n,
-    g: c.cartela?.g,
-    o: c.cartela?.o,
-  }));
+function hasBoardColumns(
+  cartela: NonNullable<RawBackendHistoryItem["myCartelas"]>[number]["cartela"],
+): boolean {
+  if (!cartela) return false;
+  return [cartela.b, cartela.i, cartela.n, cartela.g, cartela.o].every(
+    (col) => Array.isArray(col) && col.length === 5,
+  );
+}
+
+export function normalizeHistoryItem(raw: RawBackendHistoryItem): AttendedGameEntry {
+  const myCartelas: HistoryCartelaBoard[] = (raw.myCartelas ?? []).map((c) => {
+    const matrix = hasBoardColumns(c.cartela) ? columnsToMatrix(c.cartela!) : undefined;
+    return {
+      id: c.id,
+      cartelaId: c.cartelaId,
+      cartelaNumber: Number(c.cartelaNumber ?? c.cartela?.number ?? 0),
+      isWinner: Boolean(c.isWinner),
+      status: c.status || "ACTIVE",
+      paymentSource: c.paymentSource ?? null,
+      blockReason: c.blockReason ?? null,
+      activeNumberWhenBlocked: c.activeNumberWhenBlocked ?? null,
+      matrix,
+      b: matrix?.[0],
+      i: matrix?.[1],
+      n: matrix?.[2]?.map((v) => (v > 0 ? v : null)),
+      g: matrix?.[3],
+      o: matrix?.[4],
+    };
+  });
+
+  const rule = raw.gameRule ?? raw.gameSlot?.gameRule ?? null;
 
   return {
     id: raw.id || "",
     playCode: String(raw.playCode || raw.gameNumber || raw.id?.slice(-6) || "—"),
     slotName: raw.gameSlot?.name || "Friends Bingo",
     category: raw.gameSlot?.category,
-    gameRuleName: raw.gameSlot?.gameRule?.name ?? null,
+    gameRuleKey: rule?.key ?? null,
+    gameRuleName: rule?.name ?? null,
     entryFee: Number(raw.entryFee ?? 0),
     prizeAmount: Number(raw.prizeAmount ?? 0),
     status: raw.status || "FINISHED",
@@ -150,60 +164,6 @@ function normalizeHistoryItem(raw: RawBackendHistoryItem): AttendedGameEntry {
     calledNumbersCount: Number(raw.calledNumbersCount ?? 0),
     myCartelas,
     hasWinningCartela: myCartelas.some((c) => c.isWinner),
-  };
-}
-
-interface RawWinnerResultItem {
-  gameCartelaId: string;
-  cartelaId: string;
-  cartelaNumber: number;
-  owner?: "ME" | "OTHER";
-  phoneNumber?: string | null;
-  amount: string;
-  b?: number[];
-  i?: (number | string)[];
-  n?: (number | string | null)[];
-  g?: number[];
-  o?: number[];
-  completedPatterns?: Array<{
-    name?: string;
-    key?: string;
-    cellIndices?: number[];
-    cells?: Array<[number, number]>;
-  }>;
-}
-
-function toNumericColumn(col: Array<number | string | null> | undefined): (number | null)[] | undefined {
-  if (!Array.isArray(col)) return undefined;
-  return col.map((cell) => {
-    if (cell == null || cell === "FREE") return null;
-    const n = Number(cell);
-    return Number.isFinite(n) ? n : null;
-  });
-}
-
-function normalizeWinnerResult(item: RawWinnerResultItem): SessionWinnerResultItem {
-  return {
-    gameCartelaId: item.gameCartelaId,
-    cartelaId: item.cartelaId,
-    cartelaNumber: Number(item.cartelaNumber),
-    owner: item.owner,
-    phoneNumber: item.phoneNumber ?? null,
-    amount: String(item.amount ?? "0"),
-    b: item.b?.map(Number),
-    i: item.i?.map(Number),
-    n: toNumericColumn(item.n),
-    g: item.g?.map(Number),
-    o: item.o?.map(Number),
-    completedPatterns: (item.completedPatterns ?? []).map((p) => {
-      const cellIndices =
-        Array.isArray(p.cellIndices) && p.cellIndices.length > 0
-          ? p.cellIndices
-          : (p.cells ?? [])
-              .filter((c): c is [number, number] => Array.isArray(c) && c.length === 2)
-              .map(([row, col]) => row * 5 + col);
-      return { name: p.name ?? p.key, key: p.key, cellIndices };
-    }),
   };
 }
 
@@ -237,7 +197,7 @@ export const historyApi = {
 
   async getSessionReplay(sessionId: string): Promise<{
     calledNumbers: SessionCalledBall[];
-    winnerResults: SessionWinnerResultItem[];
+    winnerResults: SessionWinnerResult[];
   }> {
     const [ballsRes, winnersRes] = await Promise.all([
       apiClient
@@ -246,27 +206,13 @@ export const historyApi = {
         )
         .catch(() => ({ data: [] as SessionCalledBall[] })),
       apiClient
-        .get<
-          | RawWinnerResultItem[]
-          | { winnerResults?: RawWinnerResultItem[]; winners?: RawWinnerResultItem[] }
-        >(`/games/sessions/${encodeURIComponent(sessionId)}/winner-results`)
-        .catch(() => ({ data: [] as RawWinnerResultItem[] })),
+        .get<unknown>(`/games/sessions/${encodeURIComponent(sessionId)}/winner-results`)
+        .catch(() => ({ data: [] as unknown[] })),
     ]);
 
-    const calledNumbers = normalizeReplayCalledBalls(ballsRes.data);
-
-    const rawWinners = winnersRes.data;
-    const rawWinnerList = Array.isArray(rawWinners)
-      ? rawWinners
-      : Array.isArray(rawWinners?.winnerResults)
-        ? rawWinners.winnerResults
-        : Array.isArray(rawWinners?.winners)
-          ? rawWinners.winners
-          : [];
-
     return {
-      calledNumbers,
-      winnerResults: rawWinnerList.map(normalizeWinnerResult),
+      calledNumbers: normalizeReplayCalledBalls(ballsRes.data),
+      winnerResults: mapWinnerResults(winnersRes.data),
     };
   },
 };

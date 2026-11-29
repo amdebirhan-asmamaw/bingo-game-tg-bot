@@ -305,7 +305,7 @@
     },
     "waiting": "ይጽበ ኣሎ",
     "drawnCount": "ካብ 75 {count} ወጺኦም",
-    "callingPaused": "ጻውዒት ደው ኢሉ",
+    "callingPaused": "ይጽውዕ ኣሎ",
     "nextBallIn": "ዝቕጽል ኩዕሶ ኣብ {seconds} ካልኢት",
     "noPreviousBalls": "ክሳብ ሕጂ ኩዕሶ ኣይወጸን",
     "openBoard": "ሰሌዳ ጸዋዒ ክፈት",
@@ -333,7 +333,6 @@
     "registerFailed": "ምዝገባ ኣይተዓወተን። በጃኹም ደጊምኩም ፈትኑ።",
     "holdFailed": "ነዚ ካርቴላ ምሓዝ ኣይተኻእለን።",
     "pickCartelas": "ካርቴላታትኩም ምረጹ",
-    "searchNumber": "ቁ.",
     "legend": {
       "available": "ክፉት",
       "selected": "ዝተመረጸ",
@@ -428,7 +427,6 @@
     "roundRule": "ትእዛዝ",
     "back": "ተመለስ",
     "roundWinnersTitle": "ተዓወትቲ ዙር {round}",
-    "showMoreCartelas": "ተወሳኺ ኣርኢ ({shown} ካብ {total})",
     "maxCartelasReached": "ንዚ ጸወታ ዝለዓለ ብዝሒ ካርቴላ በጺሕኩም።",
     "insufficientForMore": "ንተወሳኺ ካርቴላ እኹል ሒሳብ የለን።",
     "partialRegistered": "{ok} ተመዝጊቦም፣ {failed} ክምዝገቡ ኣይተኻእለን።",
@@ -457,7 +455,11 @@
       "CURRENT": "ይጽወት ኣሎ",
       "UPCOMING": "ዝቕጽል"
     },
-    "reviewTapToPreview": "ካርቴላ ንምርኣይ ቁጽሪ ጠውቑ።"
+    "reviewTapToPreview": "ካርቴላ ንምርኣይ ቁጽሪ ጠውቑ።",
+    "winningCartelaNumber": "ዝተዓወተ ካርቴላ #{number}",
+    "prizeLabel": "ሽልማት",
+    "swipeWinnersHint": "ነፍሲ ወከፍ ተዓዋቲ ንምርኣይ ኣንሸራትቱ ወይ ቁጽሪ ጠውቑ",
+    "loadingWinner": "ዝተዓወተ ካርቴላ ይጽዓን ኣሎ…"
   },
   "bigGameFlow": {
     "title": "ዓቢ ጸወታ",
@@ -519,5 +521,40 @@
   "leaderboardSubtitle": "ብዝተዓወታ ካርቴላታት ዝተሰርዑ ብሉጻት ተጻወትቲ ቢንጎ",
   "winsShort": "{count} ዓወታት",
   "gamesWonCount": "{count} ጸወታታት ተዓዊቱ",
-  "cartelasCountLabel": "{count} ካርቴላታት"
+  "cartelasCountLabel": "{count} ካርቴላታት",
+  "historyDetail": {
+    "registered": "ዝተመዝገበ",
+    "roundWinner": "ተዓዋቲ ዙርያ {round}",
+    "winningBall": "ዝሰዓረት ኩዕሶ",
+    "calledNumbersCount": "ዝተጸውዑ ቁጽርታት ({count} / 75)",
+    "activeBall": "ንጡፍ ኩዕሶ: {ball}",
+    "loadingBoard": "ሰሌዳ ካርቴላ ይጽዕን ኣሎ…",
+    "winLabel": "ዓወት"
+  },
+  "telegramConnect": {
+    "title": "ናይ ቴሌግራም ሕሳብኩም ኣራኽቡ",
+    "body": "ንምእታው ናይ ቴሌግራም ቁጽሪ ተሌፎንኩም ኣካፍሉ። ቁጽሪ ናትኩም ምዃኑ ቴሌግራም ስለ ዘረጋግጽ ናይ ኤስኤምኤስ ኮድ ኣየድልን።",
+    "pointNoSms": "ምጽሓፍን ናይ ኤስኤምኤስ ኮድን የለን — ቴሌግራም ቁጽርኹም የረጋግጽ።",
+    "pointEthioTelecom": "ናይ ቴሌግራም ቁጽርኹም ናይ ኢትዮ ቴሌኮም (09…) ክኸውን ኣለዎ።",
+    "pointExisting": "ብዚ ቁጽሪ ናይ ፍሬንድስ ቢንጎ ሕሳብ እንተሃልዩኩም ክራኸብ እዩ።",
+    "share": "ናይ ቴሌግራም ቁጽረይ ኣካፍል",
+    "tryAgain": "ደጊምኩም ፈትኑ",
+    "connecting": "የራኽብ ኣሎ…",
+    "connected": "ቴሌግራም ተራኺቡ!",
+    "declined": "ቁጽርኹም ኣየካፈልኩምን። ምትእስሳር ንምውዳእ ኣካፍሉ።",
+    "waiting": "ቴሌግራም ቁጽርኹም ክሳብ ዘረጋግጽ ይጽበ ኣሎ…",
+    "notReceived": "ቁጽርኹም ገና ኣይበጽሓናን። በጃኹም ደጊምኩም ፈትኑ።",
+    "unsupportedNumber": "ናይ ቴሌግራም ሕሳብኩም ናይ ኢትዮ ቴሌኮም ዘይኮነ ቁጽሪ ይጥቀም። 09… ቁጽርታት ጥራይ ይፍቀዱ።",
+    "expired": "እዚ ናይ ምትእስሳር ሕቶ ግዜኡ ሓሊፉ።",
+    "restart": "ደጊምካ ጀምር",
+    "updateTelegram": "ሕሳብኩም ንምርኻብ ቴሌግራም ናብ ሓድሽ ሕታም ኣሐድሱ።",
+    "otherOptions": "ካልኦት ናይ ምእታው ኣማራጺታት",
+    "failed": "ናይ ቴሌግራም ሕሳብኩም ምርኻብ ኣይተኻእለን።",
+    "serverUnavailable": "ሰርቨር ኣይርከብን። ምትእስሳርኩም ኣረጋጊጽኩም ደጊምኩም ፈትኑ።",
+    "openInTelegram": "ናይ ቴሌግራም ሕሳብኩም ንምርኻብ ፍሬንድስ ቢንጎ ኣብ ውሽጢ ቴሌግራም ክፈቱ።"
+  },
+  "auth": {
+    "serverUnavailable": "ሰርቨር ኣይርከብን። ምትእስሳርኩም ኣረጋጊጽኩም ደጊምኩም ፈትኑ።",
+    "telegramConnectFailed": "ናይ ቴሌግራም ሕሳብኩም ምርኻብ ኣይተኻእለን።"
+  }
 }

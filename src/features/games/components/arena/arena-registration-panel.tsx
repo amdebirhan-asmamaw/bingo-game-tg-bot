@@ -77,7 +77,6 @@ export function ArenaRegistrationPanel({
   const cancelMutation = useCancelReservationMutation();
 
   const [selectMode, setSelectMode] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [payWithTickets, setPayWithTickets] = useState(true);
   const [reservation, setReservation] = useState<CartelaReservationResult | null>(null);
@@ -338,8 +337,6 @@ export function ArenaRegistrationPanel({
         onSelectBlocked={() =>
           toast.error(remaining <= 0 ? t("maxCartelasReached") : t("insufficientForMore"))
         }
-        searchQuery={searchQuery}
-        onSearchQueryChange={setSearchQuery}
         isShuffled={shuffleSeed > 0}
         onShuffle={handleShuffle}
         ownedCards={myCartelas}
@@ -360,7 +357,6 @@ export function ArenaRegistrationPanel({
         items={items}
         selectedIds={selectedIds}
         selectMode={selectMode}
-        searchQuery={searchQuery}
         shuffledIds={shuffledIds}
         onToggleSelect={handleToggle}
         onHoldPreview={handleHoldSingle}

@@ -6,8 +6,8 @@ import { useRouter, usePathname } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
 
 const LOCALES = [
-  { code: "en", label: "EN", flag: "🇬🇧", name: "English" },
   { code: "am", label: "አማ", flag: "🇪🇹", name: "አማርኛ" },
+  { code: "en", label: "EN", flag: "🇬🇧", name: "English" },
   { code: "om", label: "OM", flag: "🇪🇹", name: "Afaan Oromoo" },
   { code: "ti", label: "ትግ", flag: "🇪🇹", name: "ትግርኛ" },
 ] as const;

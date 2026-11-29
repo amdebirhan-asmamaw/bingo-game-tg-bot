@@ -305,7 +305,7 @@
     },
     "waiting": "Eegaa",
     "drawnCount": "75 keessaa {count} ba'aniiru",
-    "callingPaused": "Waamichi dhaabbate",
+    "callingPaused": "Waamaa jira",
     "nextBallIn": "Kubbaan itti aanu sekondii {seconds} booda",
     "noPreviousBalls": "Hanga ammaatti kubbaan hin baane",
     "openBoard": "Gabatee waamichaa bani",
@@ -333,7 +333,6 @@
     "registerFailed": "Galmeen hin milkoofne. Irra deebi'aa yaalaa.",
     "holdFailed": "Kartelaa kana qabachuun hin danda'amne.",
     "pickCartelas": "Kartelaawwan keessan filadhaa",
-    "searchNumber": "Lak.",
     "legend": {
       "available": "Banaa",
       "selected": "Filatame",
@@ -428,7 +427,6 @@
     "roundRule": "Akkaataa",
     "back": "Deebi’i",
     "roundWinnersTitle": "Mo’attoota marsaa {round}",
-    "showMoreCartelas": "Dabalata agarsiisi ({shown} keessaa {total})",
     "maxCartelasReached": "Lakkoofsa kaartellaa olaanaa tapha kanaaf geesseetta.",
     "insufficientForMore": "Kaartellaa biraaf haftee gahaa hin qabdu.",
     "partialRegistered": "{ok} galmeeffaman, {failed} galmeessuun hin danda’amne.",
@@ -457,7 +455,11 @@
       "CURRENT": "Taphatamaa jira",
       "UPCOMING": "Itti aanu"
     },
-    "reviewTapToPreview": "Kaartelaa ilaaluuf lakkoofsa tuqaa."
+    "reviewTapToPreview": "Kaartelaa ilaaluuf lakkoofsa tuqaa.",
+    "winningCartelaNumber": "Kaartellaa mo’ate #{number}",
+    "prizeLabel": "Badhaasa",
+    "swipeWinnersHint": "Mo’attoota tokkoon tokkoon ilaaluuf harkisi ykn lakkoofsa tuqi",
+    "loadingWinner": "Kaartellaa mo’ate fe’aa jira…"
   },
   "bigGameFlow": {
     "title": "Tapha Guddaa",
@@ -519,5 +521,40 @@
   "leaderboardSubtitle": "Taphattoota Biingoo kaarteelaa mo'amaniin tartiiroffaman",
   "winsShort": "Mo'icha {count}",
   "gamesWonCount": "Taphoota {count} mo'ate",
-  "cartelasCountLabel": "Kaarteelaawwan {count}"
+  "cartelasCountLabel": "Kaarteelaawwan {count}",
+  "historyDetail": {
+    "registered": "Galmaa'e",
+    "roundWinner": "Mo'ataa Marsaa {round}",
+    "winningBall": "Kubbaa mo'ate",
+    "calledNumbersCount": "Lakkoofsota waamaman ({count} / 75)",
+    "activeBall": "Kubbaa ammaa: {ball}",
+    "loadingBoard": "Gabatee kaarteelaa fe'aa jira…",
+    "winLabel": "Mo'icha"
+  },
+  "telegramConnect": {
+    "title": "Herrega Telegram kee walqabsiisi",
+    "body": "Seenuuf lakkoofsa bilbila Telegram kee qoodi. Telegram lakkoofsi kun kan kee ta’uu waan mirkaneessuuf koodiin SMS hin barbaachisu.",
+    "pointNoSms": "Barreessuun fi koodiin SMS hin jiru — Telegram lakkoofsa kee mirkaneessa.",
+    "pointEthioTelecom": "Lakkoofsi Telegram kee kan Ethio Telecom (09…) ta’uu qaba.",
+    "pointExisting": "Lakkoofsa kanaan herrega Friends Bingo qabda taanaan ni walqabata.",
+    "share": "Lakkoofsa Telegram koo qoodi",
+    "tryAgain": "Irra deebi’ii yaali",
+    "connecting": "Walqabsiisaa jira…",
+    "connected": "Telegram walqabateera!",
+    "declined": "Lakkoofsa kee hin qoodne. Xumuruuf qoodi.",
+    "waiting": "Telegram lakkoofsa kee akka mirkaneessu eegaa jira…",
+    "notReceived": "Lakkoofsi kee ammallee nu hin geenye. Irra deebi’ii yaali.",
+    "unsupportedNumber": "Herregni Telegram kee lakkoofsa Ethio Telecom hin taane fayyadama. Lakkoofsota 09… qofatu hayyamama.",
+    "expired": "Gaaffiin walqabsiisuu kun yeroon isaa darbeera.",
+    "restart": "Irra deebi’ii jalqabi",
+    "updateTelegram": "Herrega kee walqabsiisuuf Telegram gara gosa haaraatti haaromsi.",
+    "otherOptions": "Filannoowwan seensaa biroo",
+    "failed": "Herrega Telegram kee walqabsiisuun hin danda’amne.",
+    "serverUnavailable": "Sarvarri hin argamu. Quunnamtii kee mirkaneessii irra deebi’ii yaali.",
+    "openInTelegram": "Herrega Telegram kee walqabsiisuuf Friends Bingo Telegram keessatti bani."
+  },
+  "auth": {
+    "serverUnavailable": "Sarvarri hin argamu. Quunnamtii kee mirkaneessii irra deebi’ii yaali.",
+    "telegramConnectFailed": "Herrega Telegram kee walqabsiisuun hin danda’amne."
+  }
 }

@@ -6,7 +6,7 @@ import { AuthModalMode } from "../auth.types";
 import { LoginView } from "./views/login-view";
 import { RegisterView } from "./views/register-view";
 import { ForgotPasswordView } from "./views/forgot-password-view";
-import { PhoneLinkView } from "./views/phone-link-view";
+import { ConnectTelegramView } from "./views/connect-telegram-view";
 import { GuestPromptView } from "./views/guest-prompt-view";
 import { haptics } from "@/lib/telegram/haptics";
 import { X, ArrowLeft } from "lucide-react";
@@ -16,6 +16,7 @@ export function AuthModal() {
     authModalOpen,
     authModalMode,
     pendingPhoneTicket,
+    pendingPhoneExpiresAt,
     openAuthModal,
     closeAuthModal,
     refetchUser,
@@ -28,6 +29,7 @@ export function AuthModal() {
       key={`${authModalMode}:${pendingPhoneTicket ?? ""}`}
       authModalMode={authModalMode}
       pendingPhoneTicket={pendingPhoneTicket}
+      pendingPhoneExpiresAt={pendingPhoneExpiresAt}
       openAuthModal={openAuthModal}
       closeAuthModal={closeAuthModal}
       refetchUser={refetchUser}
@@ -38,14 +40,16 @@ export function AuthModal() {
 interface AuthModalContentProps {
   authModalMode: AuthModalMode;
   pendingPhoneTicket: string | null;
+  pendingPhoneExpiresAt: string | null;
   openAuthModal: (mode?: AuthModalMode, ticket?: string | null) => void;
-  closeAuthModal: () => void;
+  closeAuthModal: (options?: { keepPendingAction?: boolean }) => void;
   refetchUser: () => Promise<unknown>;
 }
 
 function AuthModalContent({
   authModalMode,
   pendingPhoneTicket,
+  pendingPhoneExpiresAt,
   openAuthModal,
   closeAuthModal,
   refetchUser,
@@ -62,10 +66,11 @@ function AuthModalContent({
     setLocalMode(mode);
   };
 
+  // Signed in: the action that opened the modal (`requireAuth`) still runs.
   const handleSuccess = async () => {
     setLocalMode(null);
     await refetchUser();
-    closeAuthModal();
+    closeAuthModal({ keepPendingAction: true });
   };
 
   const handleClose = () => {
@@ -162,11 +167,11 @@ function AuthModalContent({
         )}
 
         {currentMode === "link_phone" && pendingPhoneTicket && (
-          <PhoneLinkView
+          <ConnectTelegramView
             ticket={pendingPhoneTicket}
+            expiresAt={pendingPhoneExpiresAt}
             onSuccess={handleSuccess}
             onBackToSignIn={() => handleNavigate("guest_prompt")}
-            onTicketRefreshed={(newTicket) => openAuthModal("link_phone", newTicket)}
           />
         )}
       </div>

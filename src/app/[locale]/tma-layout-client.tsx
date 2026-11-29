@@ -8,9 +8,7 @@ import { useTma } from "@/lib/telegram/tma-provider";
 import dynamic from "next/dynamic";
 import { AuthProvider, useAuth } from "@/features/auth/auth-context";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocale } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/navigation";
-import { routing } from "@/i18n/routing";
 import { authKeys } from "@/features/auth/auth.queries";
 import { AccountBanOverlay } from "@/features/security/components/account-ban-overlay";
 import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notifications";
@@ -31,21 +29,22 @@ const AuthModal = dynamic(
 
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
-  const { isReady, user: tgUser, startParam } = useTma();
-  const { user: currentUser, isLoading: isAuthLoading, authModalOpen } = useAuth();
+  const { isReady, startParam } = useTma();
+  const { user: currentUser, isLoading: isAuthLoading, authModalOpen, blockedReason } = useAuth();
   const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(
     null,
   );
 
-  const currentLocale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
 
   const currentUserId = currentUser?.id ?? null;
-  const isInitialBlocked = currentUser?.status === "BLOCKED";
+  // Blocked: the signed-in account's status, or a Telegram sign-in refused as blocked.
+  const isInitialBlocked = currentUser?.status === "BLOCKED" || blockedReason != null;
   const isBanned = realtimeBan !== null ? realtimeBan.isBanned : isInitialBlocked;
   const banReason =
-    realtimeBan?.reason || (isInitialBlocked ? "Account is blocked by administrator." : undefined);
+    realtimeBan?.reason ||
+    (isInitialBlocked ? blockedReason || "Account is blocked by administrator." : undefined);
 
   useEffect(() => {
     const unsubBlocked = socketService.on(SOCKET_EVENTS.USER_BLOCKED, (raw: unknown) => {
@@ -90,21 +89,6 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       router.push("/support");
     }
   }, [isReady, startParam, pathname, router]);
-
-  // Automatic locale detection from Telegram language code
-  useEffect(() => {
-    if (!isReady || !tgUser?.language_code) return;
-    if (typeof window === "undefined") return;
-
-    const saved = localStorage.getItem("fb_locale_selected");
-    if (!saved) {
-      const code = tgUser.language_code.toLowerCase().slice(0, 2);
-      if (code !== currentLocale && (routing.locales as readonly string[]).includes(code)) {
-        localStorage.setItem("fb_locale_selected", code);
-        router.replace(pathname, { locale: code as "en" | "am" | "om" | "ti" });
-      }
-    }
-  }, [isReady, tgUser, currentLocale, pathname, router]);
 
   if (!isReady || (isAuthLoading && !currentUser)) {
     return (

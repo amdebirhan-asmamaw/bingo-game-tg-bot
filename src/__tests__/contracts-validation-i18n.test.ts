@@ -14,6 +14,9 @@ import {
   toTelegramHandleUrl,
   toTelHref,
 } from "../features/settings/settings.types";
+import { NextRequest } from "next/server";
+import { routing } from "../i18n/routing";
+import proxy from "../proxy";
 import {
   isValidEthioTelecomPhone,
   isValidEthiopianPhone,
@@ -147,5 +150,26 @@ describe("Contracts, Validation, ClaimStore & i18n Parity", () => {
       );
       assert.deepEqual(untranslatedWallet, [], `${locale} has untranslated walletFlow keys`);
     }
+  });
+
+  it("Default locale is Amharic even when Accept-Language is English, while honoring NEXT_LOCALE cookie", () => {
+    assert.equal(routing.defaultLocale, "am");
+
+    const freshReq = new NextRequest("http://localhost:3000/play", {
+      headers: { "accept-language": "en-US,en;q=0.9" },
+    });
+    const freshRes = proxy(freshReq);
+    assert.equal(freshRes.status, 307);
+    assert.equal(new URL(freshRes.headers.get("location")!).pathname, "/am/play");
+
+    const savedReq = new NextRequest("http://localhost:3000/play", {
+      headers: {
+        "accept-language": "en-US,en;q=0.9",
+        cookie: "NEXT_LOCALE=om",
+      },
+    });
+    const savedRes = proxy(savedReq);
+    assert.equal(savedRes.status, 307);
+    assert.equal(new URL(savedRes.headers.get("location")!).pathname, "/om/play");
   });
 });

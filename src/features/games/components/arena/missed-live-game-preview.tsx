@@ -34,7 +34,7 @@ export function MissedLiveGamePreview({
   const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
 
-  const recentBalls = calledBalls.slice(-5).reverse();
+  const recentBalls = [...calledBalls].reverse();
   const rule = liveGame.gameRule?.key ?? liveGame.ruleType ?? "ONE_LINE";
 
   return (
@@ -90,17 +90,19 @@ export function MissedLiveGamePreview({
 
       {!isSpectatingFull && expanded && recentBalls.length > 0 && (
         <div className="mt-2 flex items-center gap-1.5 border-t border-border/60 pt-1.5">
-          <span className="text-[10px] font-bold text-muted-foreground">Recent:</span>
-          {recentBalls.map((b, idx) => (
-            <BingoBall
-              key={b.order}
-              letter={b.letter}
-              number={b.number}
-              size="sm"
-              highlight={idx === 0}
-              className="h-7 w-7"
-            />
-          ))}
+          <span className="shrink-0 text-[10px] font-bold text-muted-foreground">Recent:</span>
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain touch-pan-x pr-4 [mask-image:linear-gradient(to_right,black_88%,transparent)]">
+            {recentBalls.map((b, idx) => (
+              <BingoBall
+                key={b.order}
+                letter={b.letter}
+                number={b.number}
+                size="sm"
+                highlight={idx === 0}
+                className="h-7 w-7"
+              />
+            ))}
+          </div>
         </div>
       )}
     </div>

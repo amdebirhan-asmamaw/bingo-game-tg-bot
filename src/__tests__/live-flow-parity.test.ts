@@ -58,14 +58,13 @@ test("SMART sort: ties break on marked count then cartela number", () => {
   assert.deepEqual(sortArenaEntries(list).map((e) => e.id), ["c", "a", "b"]);
 });
 
-test("SMART sort: settled cards sink while live, winners lead in review", () => {
+test("SMART sort: winners lead and blocked cards sink in every phase", () => {
   const list = [
     entry("blocked", 1, { hasLocalPatternComplete: true }, "BLOCKED"),
     entry("winner", 2, { hasLocalPatternComplete: true }, "WINNER"),
     entry("live", 3, { missingCellCount: 3 }),
   ];
-  assert.deepEqual(sortArenaEntries(list).map((e) => e.id), ["live", "winner", "blocked"]);
-  assert.deepEqual(sortArenaEntries(list, true).map((e) => e.id), ["winner", "live", "blocked"]);
+  assert.deepEqual(sortArenaEntries(list).map((e) => e.id), ["winner", "live", "blocked"]);
 });
 
 test("chain round arming: round 1 and non-chain games are always armed", () => {
@@ -319,4 +318,44 @@ test("ball 75 carries the final claim grace", () => {
   });
   assert.equal(ev?.noWinnerGraceEndsAt, "2026-01-01T00:00:10.000Z");
   assert.equal(ev?.noWinnerReason, "ALL_NUMBERS_CALLED");
+});
+
+import { mergeRoundWinnerRows, orderWinnerResults } from "../features/games/chain-round-results";
+
+test("round winners: a stale mid-window row gets the round share and the rest are reported missing", () => {
+  // Fetched during the winner window: only the first claimer, split from the whole-chain pool.
+  const stale = [{ ...winner("g5", 3457), amount: 3000, isMine: true }];
+  const round = {
+    winners: [226, 787, 1003, 1596, 3457, 4819, 8890].map((n) => ({
+      cartelaId: n === 3457 ? "g5" : undefined,
+      cartelaNumber: n,
+      amount: "142.86",
+    })),
+  };
+  const merged = mergeRoundWinnerRows(stale, round);
+  assert.equal(merged.results.length, 1);
+  assert.equal(merged.results[0].amount, 142.86);
+  assert.deepEqual(merged.missingNumbers, [226, 787, 1003, 1596, 4819, 8890]);
+
+  const full = round.winners.map((w, i) => winner(`g${i}`, w.cartelaNumber));
+  const complete = mergeRoundWinnerRows([...full, winner("old", 51)], round);
+  assert.equal(complete.results.length, 7, "rows of another round are dropped");
+  assert.ok(complete.results.every((r) => r.amount === 142.86));
+  assert.deepEqual(complete.missingNumbers, []);
+});
+
+test("winners pager order: my cards first, then by cartela number", () => {
+  const rows = [winner("a", 900), { ...winner("b", 500), isMine: true }, winner("c", 12), { ...winner("d", 700), isMine: true }];
+  assert.deepEqual(orderWinnerResults(rows).map((r) => r.cartelaNumber), [500, 700, 12, 900]);
+});
+
+test("SMART sort: winners above a ready card; several winners follow the remains order", () => {
+  const list = [
+    entry("ready", 1, { hasLocalPatternComplete: true, missingCellCount: 0 }),
+    entry("w-far", 2, { missingCellCount: 9 }, "WINNER"),
+    entry("blocked", 3, { hasLocalPatternComplete: true }, "BLOCKED"),
+    entry("w-done", 4, { hasLocalPatternComplete: true, missingCellCount: 0 }, "WINNER"),
+    entry("two-left", 5, { missingCellCount: 2 }),
+  ];
+  assert.deepEqual(sortArenaEntries(list).map((e) => e.id), ["w-done", "w-far", "ready", "two-left", "blocked"]);
 });

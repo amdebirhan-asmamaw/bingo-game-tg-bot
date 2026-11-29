@@ -35,6 +35,38 @@ export function getTelegramUser(): TelegramUser | null {
   return (webApp?.initDataUnsafe?.user as TelegramUser) || null;
 }
 
+export interface SharedTelegramContact {
+  /** User approved sharing. */
+  shared: boolean;
+  /** Telegram-signed contact (verified by the backend); absent on older clients. */
+  response?: string;
+}
+
+/** `requestContact` exists from Bot API 6.9. */
+export function canRequestTelegramContact(): boolean {
+  const webApp = getTelegramWebApp();
+  return Boolean(webApp?.requestContact && webApp.isVersionAtLeast?.("6.9"));
+}
+
+/**
+ * Ask Telegram to share the user's own phone number (Telegram shows its own consent
+ * dialog). The number is never typed or read by the app: the signed `response` goes
+ * to the backend, and Telegram also delivers the contact to the bot chat.
+ */
+export function requestTelegramContact(): Promise<SharedTelegramContact> {
+  const webApp = getTelegramWebApp();
+  if (!webApp?.requestContact) return Promise.resolve({ shared: false });
+  return new Promise((resolve) => {
+    webApp.requestContact((success, result) => {
+      if (!success || result?.status !== "sent") {
+        resolve({ shared: false });
+        return;
+      }
+      resolve({ shared: true, response: result.response || undefined });
+    });
+  });
+}
+
 /**
  * Prevents accidental modal/app closing during active live rounds
  */

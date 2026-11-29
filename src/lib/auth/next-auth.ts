@@ -2,14 +2,16 @@ import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import type { User } from "@/features/auth/auth.types";
 import {
+  extractBackendErrorCode,
   extractBackendErrorMessage,
+  fetchWithTimeout,
   getBackendApiUrl,
   parseJwtExpiryMs,
-  parseTelegramInitDataPayload,
   refreshBackendSession,
   unwrapBackendData,
   type BackendAuthPayload,
 } from "./backend-fetch";
+import { AUTH_ERROR, encodeAuthError } from "./auth-errors";
 import {
   IS_HTTPS_SESSION,
   SESSION_COOKIE_NAME,
@@ -54,6 +56,41 @@ function toSafeUser(user: User): User {
   };
 }
 
+/** Sign-in requests must fail fast instead of leaving the app on its splash screen. */
+const AUTH_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * POST to the backend from `authorize()`. Errors are thrown as encoded strings
+ * (`auth-errors.ts`): NextAuth only forwards `error.message` to the client.
+ */
+async function postAuth(path: string, body: Record<string, unknown>, fallbackMessage: string): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      `${getBackendApiUrl()}${path}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+      },
+      AUTH_REQUEST_TIMEOUT_MS,
+    );
+  } catch {
+    throw new Error(encodeAuthError(AUTH_ERROR.UNAVAILABLE));
+  }
+  const raw = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = extractBackendErrorCode(raw);
+    const message = extractBackendErrorMessage(raw, fallbackMessage);
+    if (code === AUTH_ERROR.USER_BLOCKED || code === AUTH_ERROR.PHONE_NOT_SUPPORTED) {
+      throw new Error(encodeAuthError(code, message));
+    }
+    throw new Error(message);
+  }
+  return raw;
+}
+
 export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
   return {
     secret: getNextAuthSecret(),
@@ -86,21 +123,15 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
         }
 
         const deviceId = credentials.deviceId?.trim() || undefined;
-        const response = await fetch(`${getBackendApiUrl()}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const raw = await postAuth(
+          "/auth/login",
+          {
             phoneNumber: credentials.phoneNumber,
             password: credentials.password,
             ...(deviceId ? { deviceId } : {}),
-          }),
-          cache: "no-store",
-        });
-
-        const raw = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Invalid phone number or password"));
-        }
+          },
+          "Invalid phone number or password",
+        );
 
         const data = unwrapBackendData<BackendAuthPayload>(raw);
         if (!data?.accessToken || !data?.refreshToken || !data?.user) {
@@ -140,23 +171,17 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
         }
 
         const deviceId = credentials.deviceId?.trim() || undefined;
-        const response = await fetch(`${getBackendApiUrl()}/auth/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const raw = await postAuth(
+          "/auth/register",
+          {
             fullName: credentials.fullName.trim(),
             phoneNumber: credentials.phoneNumber,
             password: credentials.password,
             otp: credentials.otp.trim(),
             ...(deviceId ? { deviceId } : {}),
-          }),
-          cache: "no-store",
-        });
-
-        const raw = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Registration failed"));
-        }
+          },
+          "Registration failed",
+        );
 
         const data = unwrapBackendData<BackendAuthPayload>(raw);
         if (!data?.accessToken || !data?.refreshToken || !data?.user) {
@@ -183,41 +208,17 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
         deviceId: { label: "Device ID", type: "text" },
       },
       async authorize(credentials) {
-        const rawInitData = credentials?.initData?.trim() || "";
+        const initData = credentials?.initData?.trim() || "";
         const deviceId = credentials?.deviceId?.trim() || undefined;
-        const telegramPayload = rawInitData ? parseTelegramInitDataPayload(rawInitData) : null;
-
-        const requestBody: {
-          initData?: string;
-          telegram?: NonNullable<ReturnType<typeof parseTelegramInitDataPayload>>;
-          deviceId?: string;
-        } = {};
-
-        if (deviceId) {
-          requestBody.deviceId = deviceId;
-        }
-        if (rawInitData) {
-          requestBody.initData = rawInitData;
-        }
-        if (telegramPayload) {
-          requestBody.telegram = telegramPayload;
-        }
-
-        if (!requestBody.initData && !requestBody.telegram) {
+        if (!initData) {
           throw new Error("Open Friends Bingo inside Telegram to use Telegram sign-in.");
         }
 
-        const response = await fetch(`${getBackendApiUrl()}/auth/telegram/start`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestBody),
-          cache: "no-store",
-        });
-
-        const raw = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Telegram authentication failed"));
-        }
+        const raw = await postAuth(
+          "/auth/telegram/start",
+          { initData, ...(deviceId ? { deviceId } : {}) },
+          "Telegram authentication failed",
+        );
 
         const data = unwrapBackendData<{
           status: "authenticated" | "needs_phone";
@@ -231,8 +232,8 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
         }>(raw);
 
         if (data?.status === "needs_phone" && data.ticket) {
-          // Encode challenge ticket so client switches AuthModal to link_phone view
-          throw new Error(`NEEDS_PHONE|${data.ticket}|${data.expiresAt || ""}`);
+          // Not linked yet: hand the challenge ticket to the client's connect view.
+          throw new Error(encodeAuthError(AUTH_ERROR.NEEDS_PHONE, data.ticket, data.expiresAt || ""));
         }
 
         if (
@@ -257,38 +258,36 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
     }),
 
     CredentialsProvider({
-      id: "telegram-complete",
-      name: "Telegram Phone Link",
+      id: "telegram-contact",
+      name: "Telegram Contact Link",
       credentials: {
         ticket: { label: "Ticket", type: "text" },
-        phoneNumber: { label: "Phone Number", type: "text" },
-        otp: { label: "OTP", type: "text" },
+        contactResponse: { label: "Signed contact", type: "text" },
         deviceId: { label: "Device ID", type: "text" },
       },
       async authorize(credentials) {
-        if (!credentials?.ticket || !credentials?.phoneNumber || !credentials?.otp) {
-          throw new Error("Ticket, phone number, and OTP are required");
+        const ticket = credentials?.ticket?.trim();
+        if (!ticket) {
+          throw new Error(encodeAuthError(AUTH_ERROR.TICKET_EXPIRED));
         }
+        const contactResponse = credentials?.contactResponse?.trim() || undefined;
+        const deviceId = credentials?.deviceId?.trim() || undefined;
 
-        const deviceId = credentials.deviceId?.trim() || undefined;
-        const response = await fetch(`${getBackendApiUrl()}/auth/telegram/complete`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ticket: credentials.ticket,
-            phoneNumber: credentials.phoneNumber,
-            otp: credentials.otp.trim(),
+        const raw = await postAuth(
+          "/auth/telegram/complete-contact",
+          {
+            ticket,
+            ...(contactResponse ? { contactResponse } : {}),
             ...(deviceId ? { deviceId } : {}),
-          }),
-          cache: "no-store",
-        });
+          },
+          "Could not connect your Telegram account",
+        );
 
-        const raw = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(extractBackendErrorMessage(raw, "Invalid OTP code"));
+        const data = unwrapBackendData<BackendAuthPayload & { status?: string }>(raw);
+        if (data?.status === "pending") {
+          // The contact shared in the bot chat hasn't reached the server yet.
+          throw new Error(encodeAuthError(AUTH_ERROR.CONTACT_PENDING));
         }
-
-        const data = unwrapBackendData<BackendAuthPayload>(raw);
         if (!data?.accessToken || !data?.refreshToken || !data?.user) {
           throw new Error("Invalid link response from server");
         }
@@ -307,7 +306,7 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
   ],
 
   callbacks: {
-    async jwt({ token, user, trigger, session }) {
+    async jwt({ token, user, trigger }) {
       // Initial sign-in: store tokens exclusively inside encrypted HTTP-only NextAuth JWT
       if (user) {
         const {
@@ -332,12 +331,10 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
         };
       }
 
-      // Allow updating profile metadata via session update()
-      if (trigger === "update" && session?.user) {
-        return {
-          ...token,
-          user: toSafeUser(session.user as User),
-        };
+      // `update()` only re-reads the session: never accept profile data from the
+      // client (it could rewrite role/status in the signed token).
+      if (trigger === "update") {
+        return token;
       }
 
       // Return current token if access token is still fresh (30s buffer before expiry)
@@ -397,14 +394,18 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
     async signOut({ token }) {
       if (token?.refreshToken) {
         try {
-          await fetch(`${getBackendApiUrl()}/auth/logout`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              refreshToken: token.refreshToken,
-              ...(token.deviceId ? { deviceId: token.deviceId } : {}),
-            }),
-          });
+          await fetchWithTimeout(
+            `${getBackendApiUrl()}/auth/logout`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                refreshToken: token.refreshToken,
+                ...(token.deviceId ? { deviceId: token.deviceId } : {}),
+              }),
+            },
+            AUTH_REQUEST_TIMEOUT_MS,
+          );
         } catch {
           // Best-effort revocation on signOut
         }

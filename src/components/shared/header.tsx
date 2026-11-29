@@ -4,7 +4,6 @@ import React from "react";
 import Image from "next/image";
 import { Bell, Headphones, KeyRound, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useTma } from "@/lib/telegram/tma-provider";
 import { useAuth } from "@/features/auth/auth-context";
 import { useBroadcastsQuery } from "@/features/notifications";
 import { useSupportUnreadCountQuery } from "@/features/support";
@@ -18,7 +17,6 @@ import { CURRENCY } from "@/lib/utils/money.util";
 
 export function Header() {
   const t = useTranslations();
-  const { user: tgUser } = useTma();
   const { user, isAuthenticated, isLoading, openAuthModal } = useAuth();
   const { data: wallet } = useWalletQuery();
   const { data: broadcasts } = useBroadcastsQuery();
@@ -28,9 +26,8 @@ export function Header() {
   const unreadNotifications = broadcasts?.unreadCount ?? 0;
   const liveBalance = wallet?.balance ?? user?.wallet?.balance ?? 0;
 
-  const displayName = isAuthenticated
-    ? user?.fullName?.split(" ")[0] || tgUser?.first_name || "Player"
-    : null;
+  // Only the signed-in account's own name; guests see no Telegram identity.
+  const displayName = isAuthenticated ? user?.fullName?.split(" ")[0] || "Player" : null;
 
   return (
     <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-border bg-card/95 px-2.5 backdrop-blur-md transition-colors">

@@ -2,6 +2,7 @@
  * Wire → domain mapping for the game flow. Pure functions, no I/O: every API
  * call and socket payload goes through here so the UI sees one stable shape.
  */
+import { flattenCartelaMatrix } from "@/features/cartelas/cartela-evaluator";
 import { columnsToMatrix } from "@/features/cartelas/cartelas.mappers";
 import { letterForBall } from "@/lib/theme/bingo-colors";
 import type {
@@ -29,6 +30,7 @@ import type {
   CartelaReservationResult,
   ChainRoundResult,
   ChainSessionRoundWinners,
+  CompletedPatternShape,
   GameSession,
   GameStatus,
   GameTimeConfig,
@@ -336,20 +338,39 @@ export function mapReservation(dto: ReservationDto, cartelaNumber?: number): Car
   };
 }
 
-function patternCellIndices(dto: WinnerResultDto): number[] {
-  const indices = new Set<number>();
-  for (const pattern of dto.completedPatterns ?? []) {
+function mapCompletedPatterns(dto: WinnerResultDto, matrix: number[][]): CompletedPatternShape[] {
+  const flat = flattenCartelaMatrix(matrix);
+  const indexByNumber = new Map<number, number>();
+  flat.forEach((n, idx) => {
+    if (n != null && !indexByNumber.has(n)) indexByNumber.set(n, idx);
+  });
+
+  return (dto.completedPatterns ?? []).map((pattern) => {
+    const indices = new Set<number>();
     for (const cell of pattern.cells ?? []) {
       if (Array.isArray(cell) && cell.length === 2) {
         const [row, col] = cell;
-        if (Number.isInteger(row) && Number.isInteger(col)) indices.add(row * 5 + col);
+        if (Number.isInteger(row) && Number.isInteger(col) && row >= 0 && row < 5 && col >= 0 && col < 5) {
+          indices.add(row * 5 + col);
+        }
       }
     }
     for (const idx of pattern.cellIndices ?? []) {
       if (Number.isInteger(idx) && idx >= 0 && idx < 25) indices.add(idx);
     }
-  }
-  return [...indices].sort((a, b) => a - b);
+    if (indices.size === 0) {
+      for (const n of pattern.numbers ?? []) {
+        const idx = indexByNumber.get(n);
+        if (idx != null) indices.add(idx);
+      }
+    }
+    return {
+      type: pattern.type ?? null,
+      key: pattern.key ?? null,
+      name: pattern.name ?? null,
+      cellIndices: [...indices].sort((a, b) => a - b),
+    };
+  });
 }
 
 function patternNumbers(dto: WinnerResultDto): number[] {
@@ -361,6 +382,12 @@ function patternNumbers(dto: WinnerResultDto): number[] {
 }
 
 export function mapWinnerResult(dto: WinnerResultDto): SessionWinnerResult {
+  const matrix = columnsToMatrix(dto);
+  const completedPatterns = mapCompletedPatterns(dto, matrix);
+  const winningCellIndices = [
+    ...new Set(completedPatterns.flatMap((p) => p.cellIndices)),
+  ].sort((a, b) => a - b);
+
   return {
     gameCartelaId: dto.gameCartelaId,
     cartelaId: dto.cartelaId,
@@ -368,8 +395,9 @@ export function mapWinnerResult(dto: WinnerResultDto): SessionWinnerResult {
     isMine: dto.owner === "ME",
     amount: toNumber(dto.amount),
     phoneNumber: dto.phoneNumber ?? null,
-    matrix: columnsToMatrix(dto),
-    winningCellIndices: patternCellIndices(dto),
+    matrix,
+    winningCellIndices,
+    completedPatterns,
     patternNumbers: patternNumbers(dto),
     winningBallCellIndex: dto.winningBallCellIndex ?? null,
     lastCalledNumber: dto.lastCalledNumber ?? null,

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ChevronUp, Info, LayoutGrid, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSocket } from "@/lib/socket/socket-provider";
@@ -29,9 +29,29 @@ interface CalledBallStripProps {
   gameInfoExpanded?: boolean;
   onToggleGameInfo?: () => void;
   claimSummary?: StripClaimSummary;
+  onWinnerCartelaTapped?: (cartelaNumber: number) => void;
+  replayMode?: boolean;
+  lockExpanded?: boolean;
+  sticky?: boolean;
 }
 
-const RECENT_COUNT = 8;
+/**
+ * Splits ascending `balls` into the latest drawn ball and all earlier balls in
+ * newest-to-oldest order (matching mobile `CalledNumbersStrip` all the way to ball #1).
+ */
+export function splitCalledBallsForStrip(balls: readonly CalledBall[]): {
+  latest: CalledBall | null;
+  recent: CalledBall[];
+} {
+  if (balls.length === 0) {
+    return { latest: null, recent: [] };
+  }
+  const ordered = [...balls].reverse();
+  return {
+    latest: ordered[0],
+    recent: ordered.slice(1),
+  };
+}
 
 function NextBallCountdown({ at }: { at: string }) {
   const t = useTranslations("arena");
@@ -57,13 +77,25 @@ export const CalledBallStrip = memo(function CalledBallStrip({
   gameInfoExpanded = false,
   onToggleGameInfo,
   claimSummary,
+  onWinnerCartelaTapped,
+  replayMode = false,
+  lockExpanded = false,
+  sticky = true,
 }: CalledBallStripProps) {
   const t = useTranslations("arena");
   const { isConnected } = useSocket();
-  const [showBoard, setShowBoard] = useState(false);
+  const [showBoard, setShowBoard] = useState(lockExpanded);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const latest = balls[balls.length - 1];
-  const recent = balls.slice(-RECENT_COUNT - 1, -1).reverse();
+  const { latest, recent } = splitCalledBallsForStrip(balls);
+  const boardExpanded = lockExpanded || showBoard;
+
+  // Keep the newest previous balls visible at the front whenever a new ball arrives.
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollLeft = 0;
+    }
+  }, [latest?.order]);
 
   const hasClaimChips =
     claimSummary != null &&
@@ -73,7 +105,12 @@ export const CalledBallStrip = memo(function CalledBallStrip({
       claimSummary.externalCheckingNumber != null);
 
   return (
-    <div className="sticky top-12 z-30 space-y-1.5 rounded-2xl border border-live-cluster-border bg-live-cluster/95 p-2 shadow-sm backdrop-blur-md">
+    <div
+      className={cn(
+        "space-y-1.5 rounded-2xl border border-live-cluster-border bg-live-cluster/95 p-2 shadow-sm backdrop-blur-md",
+        sticky && "sticky top-12 z-30",
+      )}
+    >
       {/* Top compact control bar */}
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
@@ -97,96 +134,110 @@ export const CalledBallStrip = memo(function CalledBallStrip({
             </button>
           )}
 
-          <span
-            className={cn(
-              "h-2 w-2 shrink-0 rounded-full",
-              isConnected ? "bg-emerald-500" : "bg-amber-500 animate-pulse",
-            )}
-            aria-hidden
-          />
+          {!replayMode && (
+            <span
+              className={cn(
+                "h-2 w-2 shrink-0 rounded-full",
+                isConnected ? "bg-emerald-500" : "bg-amber-500 animate-pulse",
+              )}
+              aria-hidden
+            />
+          )}
           <span className="truncate font-extrabold tabular-nums text-foreground">
             {t("drawnShort", { count: balls.length })}
           </span>
-          {isPaused ? (
-            <span className="truncate font-black text-amber-600 dark:text-amber-400">
-              · {t("callingPaused")}
-            </span>
-          ) : nextAutoCallAt ? (
-            <NextBallCountdown at={nextAutoCallAt} />
-          ) : null}
-          {!isConnected && onResync && (
+          {!replayMode &&
+            (isPaused ? (
+              <span className="truncate font-black text-amber-600 dark:text-amber-400">
+                · {t("callingPaused")}
+              </span>
+            ) : nextAutoCallAt ? (
+              <NextBallCountdown at={nextAutoCallAt} />
+            ) : null)}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {!replayMode && onResync && (
             <button
               type="button"
+              disabled={isSyncing}
               onClick={() => {
                 haptics.selection();
                 onResync();
               }}
               aria-label={t("syncRound")}
-              className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-black text-amber-700 dark:text-amber-300"
+              className={cn(
+                "flex h-6 w-6 items-center justify-center rounded-lg border transition active:scale-95 disabled:opacity-60",
+                !isConnected
+                  ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+              )}
             >
-              <RefreshCw className={cn("h-2.5 w-2.5", isSyncing && "animate-spin")} />
+              <RefreshCw className={cn("h-3.5 w-3.5", isSyncing && "animate-spin")} />
+            </button>
+          )}
+
+          {!lockExpanded && (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                setShowBoard((v) => !v);
+              }}
+              aria-expanded={boardExpanded}
+              aria-label={t("openBoard")}
+              className={cn(
+                "flex h-6 items-center gap-1 rounded-lg border px-1.5 text-[10px] font-black transition active:scale-95",
+                boardExpanded
+                  ? "border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                  : "border-border bg-card text-foreground",
+              )}
+            >
+              {boardExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <LayoutGrid className="h-3.5 w-3.5" />}
             </button>
           )}
         </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-
-          <button
-            type="button"
-            onClick={() => {
-              haptics.selection();
-              setShowBoard((v) => !v);
-            }}
-            aria-expanded={showBoard}
-            aria-label={t("openBoard")}
-            className={cn(
-              "flex h-6 items-center gap-1 rounded-lg border px-1.5 text-[10px] font-black transition active:scale-95",
-              showBoard
-                ? "border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-300"
-                : "border-border bg-card text-foreground",
-            )}
-          >
-            {showBoard ? <ChevronUp className="h-3.5 w-3.5" /> : <LayoutGrid className="h-3.5 w-3.5" />}
-          </button>
-        </div>
       </div>
 
-      {/* Horizontal ball tray */}
-      <div className="flex items-center gap-2.5">
-        <div className="flex shrink-0 items-center">
-          {latest ? (
-            <BingoBall
-              key={latest.order}
-              number={latest.number}
-              letter={latest.letter}
-              size="md"
-              highlight
-              className="h-12 w-12 animate-in zoom-in-75 duration-200"
-            />
-          ) : (
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-dashed border-border text-[9px] font-bold text-muted-foreground">
-              {t("waiting")}
-            </div>
-          )}
-        </div>
-
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden [mask-image:linear-gradient(to_right,black_82%,transparent)]">
-          {recent.length === 0 ? (
-            <span className="text-[11px] italic text-muted-foreground">{t("noPreviousBalls")}</span>
-          ) : (
-            recent.map((b) => (
-              <BingoBall key={b.order} number={b.number} letter={b.letter} size="sm" className="h-8 w-8" />
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Inline expandable 5×15 B-I-N-G-O board (NO modal!) */}
-      {showBoard && (
+      {/* Swap between horizontal ball tray and inline 5×15 B-I-N-G-O board (mobile parity) */}
+      {boardExpanded ? (
         <InlineCallerBoard
           calledNumbersSet={calledNumbersSet}
           lastCalledNumber={latest?.number ?? null}
         />
+      ) : (
+        <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center">
+            {latest ? (
+              <BingoBall
+                key={latest.order}
+                number={latest.number}
+                letter={latest.letter}
+                size="md"
+                highlight
+                className="h-12 w-12 animate-in zoom-in-75 duration-200"
+              />
+            ) : (
+              <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-dashed border-border text-[9px] font-bold text-muted-foreground">
+                {t("waiting")}
+              </div>
+            )}
+          </div>
+
+          <div
+            ref={scrollRef}
+            data-testid="called-balls-scroll"
+            className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain touch-pan-x pr-6 [mask-image:linear-gradient(to_right,black_82%,transparent)]"
+          >
+            {recent.length === 0 ? (
+              <span className="text-[11px] italic text-muted-foreground">{t("noPreviousBalls")}</span>
+            ) : (
+              recent.map((b) => (
+                <BingoBall key={b.order} number={b.number} letter={b.letter} size="sm" className="h-8 w-8" />
+              ))
+            )}
+          </div>
+        </div>
       )}
 
       {/* Compact inline claim status chips (`_ClaimCartelaRow` parity) */}
@@ -202,11 +253,29 @@ export const CalledBallStrip = memo(function CalledBallStrip({
               {t("checkingOther", { number: claimSummary.externalCheckingNumber })}
             </span>
           )}
-          {claimSummary.winnerNumbers.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
-              {t("winner")}: {claimSummary.winnerNumbers.map((n) => `#${n}`).join(", ")}
-            </span>
-          )}
+          {claimSummary.winnerNumbers.length > 0 &&
+            (onWinnerCartelaTapped ? (
+              <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+                <span>{t("winner")}:</span>
+                {claimSummary.winnerNumbers.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => {
+                      haptics.selection();
+                      onWinnerCartelaTapped(n);
+                    }}
+                    className="rounded-full bg-emerald-600/20 px-1.5 py-0.25 underline-offset-2 hover:underline active:scale-95"
+                  >
+                    #{n}
+                  </button>
+                ))}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+                {t("winner")}: {claimSummary.winnerNumbers.map((n) => `#${n}`).join(", ")}
+              </span>
+            ))}
           {claimSummary.blockedNumbers.length > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-rose-700 dark:text-rose-300">
               {t("blocked")}: {claimSummary.blockedNumbers.map((n) => `#${n}`).join(", ")}

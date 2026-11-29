@@ -9,6 +9,7 @@ import {
   TelegramStartResponse,
   User,
 } from "./auth.types";
+import { AUTH_ERROR, AuthFlowError, decodeAuthError } from "@/lib/auth/auth-errors";
 import { authPreferences } from "@/lib/auth/auth-preferences";
 import { getDeviceId } from "@/lib/auth/device-id";
 import { normalizeEthiopianPhone } from "@/lib/utils/phone.util";
@@ -25,6 +26,11 @@ async function resolvePostSignInSession() {
 }
 
 export const authApi = {
+  /**
+   * Sign in with the signed Telegram initData. An unlinked Telegram account returns
+   * `needs_phone` with a single-use ticket for `completeTelegramWithContact`.
+   * Throws `AuthFlowError` (blocked, unavailable, …) for every other outcome.
+   */
   async telegramStart(initData?: string, deviceId?: string): Promise<TelegramStartResponse> {
     const result = await signIn("telegram", {
       initData: initData?.trim() || "",
@@ -33,17 +39,13 @@ export const authApi = {
     });
 
     if (result?.error) {
-      if (result.error.startsWith("NEEDS_PHONE|")) {
-        const [, ticket = "", expiresAt = ""] = result.error.split("|");
-        return {
-          status: "needs_phone",
-          ticket,
-          expiresAt,
-        };
+      const decoded = decodeAuthError(result.error);
+      if (decoded.code === AUTH_ERROR.NEEDS_PHONE) {
+        const [ticket = "", expiresAt = ""] = decoded.args;
+        return { status: "needs_phone", ticket, expiresAt };
       }
-      throw new Error(result.error);
+      throw new AuthFlowError(decoded, "Telegram authentication failed");
     }
-
     if (!result?.ok) {
       throw new Error("Telegram authentication failed");
     }
@@ -59,35 +61,25 @@ export const authApi = {
     };
   },
 
-  async requestTelegramOtp(ticket: string, phoneNumber: string): Promise<StatusMessageResponse> {
-    const normalizedPhone = normalizeEthiopianPhone(phoneNumber);
-    const { data } = await apiClient.post<StatusMessageResponse>("/auth/telegram/request-otp", {
+  /**
+   * Finish connecting a Telegram account with the contact the user shared
+   * (`WebApp.requestContact`). No OTP: Telegram verified the number. Without a signed
+   * response the server uses the contact the bot received; `CONTACT_PENDING` means
+   * it hasn't arrived yet.
+   */
+  async completeTelegramWithContact(ticket: string, contactResponse?: string): Promise<AuthSuccessResponse> {
+    const result = await signIn("telegram-contact", {
       ticket,
-      phoneNumber: normalizedPhone,
-    });
-    return data;
-  },
-
-  async completeTelegramAuth(
-    ticket: string,
-    phoneNumber: string,
-    otp: string,
-    deviceId?: string,
-  ): Promise<AuthSuccessResponse> {
-    const normalizedPhone = normalizeEthiopianPhone(phoneNumber);
-    const result = await signIn("telegram-complete", {
-      ticket,
-      phoneNumber: normalizedPhone,
-      otp: otp.trim(),
-      deviceId: deviceId || getDeviceId(),
+      contactResponse: contactResponse ?? "",
+      deviceId: getDeviceId(),
       redirect: false,
     });
 
     if (result?.error) {
-      throw new Error(result.error);
+      throw new AuthFlowError(decodeAuthError(result.error), "Could not connect your Telegram account");
     }
     if (!result?.ok) {
-      throw new Error("Invalid OTP code");
+      throw new Error("Could not connect your Telegram account");
     }
 
     const { session, user } = await resolvePostSignInSession();
@@ -233,42 +225,14 @@ export const authApi = {
     return data || {};
   },
 
-  async linkTelegramFromInitData(initData: string): Promise<User> {
-    const params = new URLSearchParams(initData.trim());
-    const userJson = params.get("user");
-    const authDateStr = params.get("auth_date");
-    const hash = params.get("hash");
-    if (!userJson || !authDateStr || !hash) {
-      throw new Error("Open Friends Bingo inside Telegram to link your Telegram account.");
-    }
-    const parsedUser = JSON.parse(userJson) as {
-      id: number;
-      first_name?: string;
-      last_name?: string;
-      username?: string;
-      photo_url?: string;
-    };
-    const { data } = await apiClient.post<User>("/auth/telegram/link", {
-      telegram: {
-        id: Number(parsedUser.id),
-        ...(parsedUser.first_name ? { first_name: parsedUser.first_name } : {}),
-        ...(parsedUser.last_name ? { last_name: parsedUser.last_name } : {}),
-        ...(parsedUser.username ? { username: parsedUser.username } : {}),
-        ...(parsedUser.photo_url ? { photo_url: parsedUser.photo_url } : {}),
-        auth_date: Number(authDateStr),
-        hash,
-      },
-    });
-    return data;
-  },
-
   async unlinkTelegram(): Promise<User> {
     const { data } = await apiClient.post<User>("/auth/telegram/unlink", {});
     return data;
   },
 
-  async logout(): Promise<void> {
-    authPreferences.setSignedOut(true);
+  /** Explicit logout: silent Telegram sign-in stays off for this Telegram account. */
+  async logout(telegramUserId?: number | string | null): Promise<void> {
+    authPreferences.setSignedOut(true, telegramUserId);
     await signOut({ redirect: false });
   },
 };

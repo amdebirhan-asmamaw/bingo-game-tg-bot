@@ -305,7 +305,7 @@
     },
     "waiting": "በመጠበቅ ላይ",
     "drawnCount": "ከ75 {count} ወጥተዋል",
-    "callingPaused": "ጥሪ ቆሟል",
+    "callingPaused": "እየጠራ ነው",
     "nextBallIn": "ቀጣይ ኳስ በ{seconds} ሰከንድ",
     "noPreviousBalls": "እስካሁን ኳስ አልወጣም",
     "openBoard": "የጠሪ ሰሌዳ ክፈት",
@@ -333,7 +333,6 @@
     "registerFailed": "ምዝገባ አልተሳካም። እባክዎ እንደገና ይሞክሩ።",
     "holdFailed": "ይህን ካርቴላ መያዝ አልተቻለም።",
     "pickCartelas": "ካርቴላዎችዎን ይምረጡ",
-    "searchNumber": "ቁ.",
     "legend": {
       "available": "ክፍት",
       "selected": "የተመረጠ",
@@ -428,7 +427,6 @@
     "roundRule": "ትዕዛዝ",
     "back": "ተመለስ",
     "roundWinnersTitle": "የዙር {round} አሸናፊዎች",
-    "showMoreCartelas": "ተጨማሪ አሳይ ({shown} ከ{total})",
     "maxCartelasReached": "ለዚህ ጨዋታ ከፍተኛው የካርቴላ ብዛት ደርሰዋል።",
     "insufficientForMore": "ለተጨማሪ ካርቴላ በቂ ቀሪ ሂሳብ የለም።",
     "partialRegistered": "{ok} ተመዝግበዋል፣ {failed} መመዝገብ አልተቻለም።",
@@ -457,7 +455,11 @@
       "CURRENT": "በመጫወት ላይ",
       "UPCOMING": "ቀጣይ"
     },
-    "reviewTapToPreview": "ካርቴላውን ለማየት ቁጥሩን ይንኩ።"
+    "reviewTapToPreview": "ካርቴላውን ለማየት ቁጥሩን ይንኩ።",
+    "winningCartelaNumber": "አሸናፊ ካርቴላ #{number}",
+    "prizeLabel": "ሽልማት",
+    "swipeWinnersHint": "እያንዳንዱን አሸናፊ ለማየት ያንሸራትቱ ወይም ቁጥር ይንኩ",
+    "loadingWinner": "አሸናፊ ካርቴላ በመጫን ላይ…"
   },
   "bigGameFlow": {
     "title": "ትልቅ ጨዋታ",
@@ -519,5 +521,40 @@
   "leaderboardSubtitle": "በአሸናፊ ካርቴላዎች የተመደቡ ከፍተኛ የቢንጎ ተጫዋቾች",
   "winsShort": "{count} ድሎች",
   "gamesWonCount": "{count} ጨዋታዎች አሸንፈዋል",
-  "cartelasCountLabel": "{count} ካርቴላዎች"
+  "cartelasCountLabel": "{count} ካርቴላዎች",
+  "historyDetail": {
+    "registered": "የተመዘገበ",
+    "roundWinner": "የዙር {round} አሸናፊ",
+    "winningBall": "አሸናፊ ኳስ",
+    "calledNumbersCount": "የተጠሩ ቁጥሮች ({count} / 75)",
+    "activeBall": "ንቁ ኳስ: {ball}",
+    "loadingBoard": "የካርቴላ ሰሌዳ በመጫን ላይ…",
+    "winLabel": "ድል"
+  },
+  "telegramConnect": {
+    "title": "የቴሌግራም መለያዎን ያገናኙ",
+    "body": "ለመግባት የቴሌግራም ስልክ ቁጥርዎን ያጋሩ። ቁጥሩ የእርስዎ መሆኑን ቴሌግራም ስለሚያረጋግጥ የኤስኤምኤስ ኮድ አያስፈልግም።",
+    "pointNoSms": "ቁጥር መጻፍ ወይም የኤስኤምኤስ ኮድ አያስፈልግም — ቴሌግራም ቁጥርዎን ያረጋግጣል።",
+    "pointEthioTelecom": "የቴሌግራም ቁጥርዎ የኢትዮ ቴሌኮም (09…) መሆን አለበት።",
+    "pointExisting": "በዚህ ቁጥር የፍሬንድስ ቢንጎ መለያ ካለዎት ይገናኛል።",
+    "share": "የቴሌግራም ቁጥሬን አጋራ",
+    "tryAgain": "እንደገና ይሞክሩ",
+    "connecting": "በማገናኘት ላይ…",
+    "connected": "ቴሌግራም ተገናኝቷል!",
+    "declined": "ቁጥርዎን አላጋሩም። ግንኙነቱን ለመጨረስ ያጋሩ።",
+    "waiting": "ቴሌግራም ቁጥርዎን እስኪያረጋግጥ በመጠበቅ ላይ…",
+    "notReceived": "ቁጥርዎ ገና አልደረሰንም። እባክዎ እንደገና ይሞክሩ።",
+    "unsupportedNumber": "የቴሌግራም መለያዎ የኢትዮ ቴሌኮም ያልሆነ ቁጥር ይጠቀማል። 09… ቁጥሮች ብቻ ይፈቀዳሉ።",
+    "expired": "ይህ የግንኙነት ጥያቄ ጊዜው አልፏል።",
+    "restart": "እንደገና ጀምር",
+    "updateTelegram": "መለያዎን ለማገናኘት ቴሌግራምን ወደ አዲሱ ስሪት ያዘምኑ።",
+    "otherOptions": "ሌሎች የመግቢያ አማራጮች",
+    "failed": "የቴሌግራም መለያዎን ማገናኘት አልተቻለም።",
+    "serverUnavailable": "አገልጋዩ አይገኝም። ግንኙነትዎን አረጋግጠው እንደገና ይሞክሩ።",
+    "openInTelegram": "የቴሌግራም መለያዎን ለማገናኘት ፍሬንድስ ቢንጎን በቴሌግራም ውስጥ ይክፈቱ።"
+  },
+  "auth": {
+    "serverUnavailable": "አገልጋዩ አይገኝም። ግንኙነትዎን አረጋግጠው እንደገና ይሞክሩ።",
+    "telegramConnectFailed": "የቴሌግራም መለያዎን ማገናኘት አልተቻለም።"
+  }
 }

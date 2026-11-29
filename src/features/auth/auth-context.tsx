@@ -24,6 +24,7 @@ import {
   useTelegramAuthMutation,
   useLogoutMutation,
 } from "./auth.queries";
+import { AUTH_ERROR, AuthFlowError } from "@/lib/auth/auth-errors";
 import { authPreferences } from "@/lib/auth/auth-preferences";
 import {
   registerBlockedUserHandler,
@@ -36,6 +37,8 @@ import { SessionExpiryCoordinator } from "./session-expiry-guard";
 import { releaseClaimStores } from "@/features/claims/claim-store";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+export type TelegramConnectOutcome = "authenticated" | "needs_phone" | "blocked" | "failed";
 
 function isTelegramInitDataFreshClient(initData: string, maxAgeSeconds = 86400): boolean {
   try {
@@ -76,12 +79,18 @@ function notifyWelcomeBonus(
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const { initData, isReady, isTma } = useTma();
+  const { initData, isReady, isTma, user: tgUser } = useTma();
+  const telegramUserId = tgUser?.id ?? null;
   const { data: session, status, update: updateSession } = useSession();
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("guest_prompt");
   const [pendingPhoneTicket, setPendingPhoneTicket] = useState<string | null>(null);
+  const [pendingPhoneExpiresAt, setPendingPhoneExpiresAt] = useState<string | null>(null);
+  const [isConnectingTelegram, setIsConnectingTelegram] = useState(false);
+  const [blockedReason, setBlockedReason] = useState<string | null>(null);
+  /** In-flight `telegram/start`: every caller shares it (no parallel tickets). */
+  const connectInFlightRef = useRef<Promise<TelegramConnectOutcome> | null>(null);
   const [expiryCoordinator] = useState(() => new SessionExpiryCoordinator());
 
   const pendingActionRef = useRef<(() => void) | null>(null);
@@ -126,6 +135,80 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initDataRef.current = initData;
   }, [initData]);
 
+  const telegramUserIdRef = useRef(telegramUserId);
+  useEffect(() => {
+    telegramUserIdRef.current = telegramUserId;
+  }, [telegramUserId]);
+
+  /**
+   * The ONLY place that calls `telegram/start` (silent sign-in, session recovery and
+   * the "Connect with Telegram" buttons). Concurrent callers share one request, so a
+   * single challenge ticket is created.
+   * - linked account → signed in;
+   * - not linked → guest + the "share your Telegram number" step;
+   * - blocked → ban screen; other failures → guest (silent) or a toast.
+   */
+  const connectWithTelegram = useCallback(
+    (options?: { silent?: boolean }): Promise<TelegramConnectOutcome> => {
+      if (connectInFlightRef.current) return connectInFlightRef.current;
+      const currentInitData = initDataRef.current;
+      if (!currentInitData) return Promise.resolve("failed");
+
+      const run = async (): Promise<TelegramConnectOutcome> => {
+        setIsConnectingTelegram(true);
+        try {
+          const result = await telegramAuthMutationRef.current.mutateAsync(currentInitData);
+          if (result.status === "needs_phone") {
+            setPendingPhoneTicket(result.ticket);
+            setPendingPhoneExpiresAt(result.expiresAt || null);
+            setAuthModalMode("link_phone");
+            setAuthModalOpen(true);
+            return "needs_phone";
+          }
+          setBlockedReason(null);
+          expiryCoordinator.reset();
+          await updateSession();
+          await refetchUser();
+          notifyWelcomeBonus(
+            result.user.id,
+            result.welcomeBonusCartelasAwarded,
+            result.welcomeBonusDeniedReason,
+          );
+          return "authenticated";
+        } catch (err) {
+          if (err instanceof AuthFlowError && err.code === AUTH_ERROR.USER_BLOCKED) {
+            isBlockedRef.current = true;
+            setBlockedReason(err.args[0] || err.message);
+            return "blocked";
+          }
+          if (!options?.silent) {
+            toast.error(
+              err instanceof AuthFlowError && err.code === AUTH_ERROR.UNAVAILABLE
+                ? t("auth.serverUnavailable")
+                : err instanceof Error && err.message
+                  ? err.message
+                  : t("auth.telegramConnectFailed"),
+              { id: "telegram-connect-failed" },
+            );
+          }
+          return "failed";
+        } finally {
+          setIsConnectingTelegram(false);
+          connectInFlightRef.current = null;
+        }
+      };
+
+      const promise = run();
+      connectInFlightRef.current = promise;
+      return promise;
+    },
+    [expiryCoordinator, updateSession, refetchUser, t],
+  );
+  const connectRef = useRef(connectWithTelegram);
+  useEffect(() => {
+    connectRef.current = connectWithTelegram;
+  }, [connectWithTelegram]);
+
   useEffect(() => {
     telegramAuthMutationRef.current = telegramAuthMutation;
   }, [telegramAuthMutation]);
@@ -160,34 +243,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (
           currentInitData &&
           isTelegramInitDataFreshClient(currentInitData, 86400) &&
-          !authPreferences.isSignedOut() &&
+          !authPreferences.isSignedOut(telegramUserIdRef.current) &&
           !isBlockedRef.current
         ) {
-          try {
-            const recovery = await telegramAuthMutationRef.current.mutateAsync(
-              currentInitData,
-            );
-            authAttemptedRef.current = true;
-            if (recovery.status === "needs_phone") {
-              setPendingPhoneTicket(recovery.ticket);
-              setAuthModalMode("link_phone");
-              setAuthModalOpen(true);
-              return;
-            }
-            if (recovery.status === "authenticated") {
-              expiryCoordinator.reset();
-              await updateSession();
-              await refetchUser();
-              notifyWelcomeBonus(
-                recovery.user.id,
-                recovery.welcomeBonusCartelasAwarded,
-                recovery.welcomeBonusDeniedReason,
-              );
-              return;
-            }
-          } catch {
-            // Fall back to guest prompt below if Telegram recovery cannot establish a session
-          }
+          authAttemptedRef.current = true;
+          const outcome = await connectRef.current({ silent: true });
+          if (outcome !== "failed") return;
         }
 
         if (promptOnGuestFallback) {
@@ -201,7 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         expiryCoordinator.finish();
       }
     },
-    [expiryCoordinator, queryClient, t, updateSession, refetchUser],
+    [expiryCoordinator, queryClient, t],
   );
 
   // Register BFF 401 session expiration & 403 USER_BLOCKED handlers
@@ -233,50 +294,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Respect explicit user logout: do not silently auto-log back in
-    if (authPreferences.isSignedOut()) {
+    // Respect an explicit logout by this Telegram account: no silent sign-in back.
+    if (authPreferences.isSignedOut(telegramUserId)) {
       authAttemptedRef.current = true;
       return;
     }
 
     if (initData) {
       authAttemptedRef.current = true;
-      telegramAuthMutation.mutate(initData, {
-        onSuccess: async (data) => {
-          if (data.status === "needs_phone") {
-            setPendingPhoneTicket(data.ticket);
-            setAuthModalMode("link_phone");
-            setAuthModalOpen(true);
-          } else if (data.status === "authenticated") {
-            expiryCoordinator.reset();
-            await updateSession();
-            await refetchUser();
-            notifyWelcomeBonus(
-              data.user.id,
-              data.welcomeBonusCartelasAwarded,
-              data.welcomeBonusDeniedReason,
-            );
-            if (pendingActionRef.current) {
-              const action = pendingActionRef.current;
-              pendingActionRef.current = null;
-              action();
-            }
-          }
-        },
-        onError: () => {
-          // Silent auth failure: stay in guest mode
-        },
-      });
+      void connectWithTelegram({ silent: true });
     }
-  }, [
-    isReady,
-    status,
-    initData,
-    expiryCoordinator,
-    telegramAuthMutation,
-    updateSession,
-    refetchUser,
-  ]);
+  }, [isReady, status, initData, telegramUserId, connectWithTelegram]);
 
   const activeUser =
     status === "authenticated" && session?.authenticated && !session?.error
@@ -293,7 +321,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isLoading =
     !isReady ||
     status === "loading" ||
-    (telegramAuthMutation.isPending && status === "unauthenticated") ||
+    (isConnectingTelegram && status === "unauthenticated") ||
     (status === "authenticated" &&
       Boolean(session?.authenticated) &&
       !session?.error &&
@@ -324,9 +352,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const closeAuthModal = useCallback(() => {
+  /**
+   * Close the auth modal. After a successful sign-in pass `keepPendingAction` so the
+   * action queued by `requireAuth` still runs once the session is visible.
+   */
+  const closeAuthModal = useCallback((options?: { keepPendingAction?: boolean }) => {
     setAuthModalOpen(false);
-    pendingActionRef.current = null;
+    if (!options?.keepPendingAction) pendingActionRef.current = null;
   }, []);
 
   const requireAuth = useCallback(
@@ -347,16 +379,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     releaseClaimStores(null);
     await queryClient.cancelQueries();
     try {
-      await logoutMutation.mutateAsync();
+      await logoutMutation.mutateAsync(telegramUserId);
       const logoutMsg = t("loggedOut") || "Logged out successfully";
       toast.success(logoutMsg);
     } catch {
-      authPreferences.setSignedOut(true);
+      authPreferences.setSignedOut(true, telegramUserId);
       await signOut({ redirect: false });
       queryClient.setQueryData(authKeys.currentUser(), null);
       queryClient.clear();
     }
-  }, [logoutMutation, t, queryClient]);
+  }, [logoutMutation, t, queryClient, telegramUserId]);
 
   const handleRefetchUser = useCallback(async () => {
     expiryCoordinator.reset();
@@ -373,6 +405,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authModalOpen,
       authModalMode,
       pendingPhoneTicket,
+      pendingPhoneExpiresAt,
+      isConnectingTelegram,
+      blockedReason,
+      connectWithTelegram,
       openAuthModal,
       closeAuthModal,
       requireAuth,
@@ -387,6 +423,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authModalOpen,
       authModalMode,
       pendingPhoneTicket,
+      pendingPhoneExpiresAt,
+      isConnectingTelegram,
+      blockedReason,
+      connectWithTelegram,
       openAuthModal,
       closeAuthModal,
       requireAuth,

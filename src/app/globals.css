@@ -318,3 +318,14 @@
     @apply px-4 md:px-8 lg:px-12 xl:px-24 2xl:px-40 3xl:px-48;
   }
 }
+
+@layer utilities {
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

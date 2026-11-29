@@ -125,8 +125,18 @@ export interface AuthContextValue {
   authModalOpen: boolean;
   authModalMode: AuthModalMode;
   pendingPhoneTicket: string | null;
+  /** When the connect ticket stops working (ISO); null when unknown. */
+  pendingPhoneExpiresAt: string | null;
+  /** A `telegram/start` request is in flight. */
+  isConnectingTelegram: boolean;
+  /** Set when a Telegram sign-in was refused because the account is blocked. */
+  blockedReason: string | null;
+  /** Sign in with the Mini App's Telegram account (single shared request). */
+  connectWithTelegram: (options?: {
+    silent?: boolean;
+  }) => Promise<"authenticated" | "needs_phone" | "blocked" | "failed">;
   openAuthModal: (mode?: AuthModalMode, ticket?: string | null) => void;
-  closeAuthModal: () => void;
+  closeAuthModal: (options?: { keepPendingAction?: boolean }) => void;
   requireAuth: (onAuthorized: () => void, promptMode?: AuthModalMode) => void;
   logout: () => Promise<void>;
   refetchUser: () => Promise<unknown>;

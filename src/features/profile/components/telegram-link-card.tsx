@@ -5,13 +5,11 @@ import { Link2, Unlink, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/auth-context";
 import { useUnlinkTelegramMutation } from "@/features/auth/auth.queries";
-import { useTma } from "@/lib/telegram/tma-provider";
 import { getTelegramInitData } from "@/lib/telegram/telegram-sdk";
 import { haptics } from "@/lib/telegram/haptics";
 
 export function TelegramLinkCard() {
-  const { user, logout, openAuthModal } = useAuth();
-  const { user: tgUser } = useTma();
+  const { user, connectWithTelegram } = useAuth();
   const unlinkMutation = useUnlinkTelegramMutation();
 
   const isLinked = Boolean(user?.telegramId);
@@ -24,11 +22,9 @@ export function TelegramLinkCard() {
       toast.info(noInitMsg);
       return;
     }
-    // Backend POST /auth/telegram/link validates Telegram Login Widget HMAC hashes
-    // rather than WebApp initData signatures; phone-registered accounts link cleanly
-    // through the Telegram Mini App phone-challenge sign-in flow.
-    await logout();
-    openAuthModal("guest_prompt");
+    // Same flow as a first Telegram sign-in: the user shares their Telegram number and
+    // the backend links Telegram to the account that owns it (no logout, no SMS code).
+    await connectWithTelegram();
   };
 
   const handleUnlink = async () => {
@@ -67,8 +63,8 @@ export function TelegramLinkCard() {
             </p>
             <p className="truncate text-[10px] text-muted-foreground">
               {isLinked
-                ? user?.telegramUsername || tgUser?.username
-                  ? `@${user?.telegramUsername || tgUser?.username}`
+                ? user?.telegramUsername
+                  ? `@${user.telegramUsername}`
                   : `ID: ${user?.telegramId}`
                 : "Connect Telegram for one-tap Mini App sign-in"}
             </p>

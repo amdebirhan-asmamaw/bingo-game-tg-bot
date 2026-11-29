@@ -232,6 +232,7 @@ export interface ReservationDto {
 export interface CompletedPatternDto {
   type?: string;
   key?: string;
+  name?: string;
   numbers?: number[];
   cells?: Array<[number, number]>;
   /** Some payloads send flat indices (row * 5 + col) instead of `cells`. */

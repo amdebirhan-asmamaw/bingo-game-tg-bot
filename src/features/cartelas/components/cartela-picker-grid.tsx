@@ -1,12 +1,12 @@
 "use client";
 
-import { memo, useDeferredValue, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { memo, useMemo, useRef } from "react";
+import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSecondsUntil } from "@/features/games/hooks/use-server-now";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
-import { buildPickerBatch, PICKER_BATCH_SIZE, type PickerCellState } from "../registration-rules";
+import { buildPickerBatch, type PickerCellState } from "../registration-rules";
 
 export interface PickerItem {
   id: string;
@@ -201,7 +201,6 @@ interface CartelaPickerGridProps {
   items: PickerItem[];
   selectedIds: ReadonlySet<string>;
   selectMode?: boolean;
-  searchQuery?: string;
   shuffledIds?: readonly string[] | null;
   onToggleSelect: (id: string) => void;
   onHoldPreview: (item: PickerItem) => void;
@@ -221,7 +220,6 @@ export function CartelaPickerGrid({
   items,
   selectedIds,
   selectMode = false,
-  searchQuery = "",
   shuffledIds = null,
   onToggleSelect,
   onHoldPreview,
@@ -231,11 +229,7 @@ export function CartelaPickerGrid({
   isLoading = false,
   disabled = false,
 }: CartelaPickerGridProps) {
-  // A batch of 300 at a time; a reshuffle starts again from the first batch.
-  const [batch, setBatch] = useState({ key: shuffledIds, count: PICKER_BATCH_SIZE });
-  if (batch.key !== shuffledIds) setBatch({ key: shuffledIds, count: PICKER_BATCH_SIZE });
   const t = useTranslations("arena");
-  const deferredQuery = useDeferredValue(searchQuery.trim());
 
   const labels = useMemo<ChipLabels>(
     () => ({
@@ -246,9 +240,9 @@ export function CartelaPickerGrid({
     [t],
   );
 
-  const { visible, total, hasMore } = useMemo(
-    () => buildPickerBatch(items, shuffledIds, deferredQuery, batch.count),
-    [items, shuffledIds, deferredQuery, batch.count],
+  const { visible } = useMemo(
+    () => buildPickerBatch(items, shuffledIds, "", items.length),
+    [items, shuffledIds],
   );
 
   if (isLoading) {
@@ -288,19 +282,6 @@ export function CartelaPickerGrid({
         />
       ))}
     </div>
-      {hasMore && (
-        <button
-          type="button"
-          onClick={() => {
-            haptics.selection();
-            setBatch((b) => ({ ...b, count: b.count + PICKER_BATCH_SIZE }));
-          }}
-          className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-xl border border-border bg-surface-raised py-2 text-[11px] font-black text-foreground active:scale-[0.98]"
-        >
-          <ChevronDown className="h-3.5 w-3.5" />
-          {t("showMoreCartelas", { shown: visible.length, total })}
-        </button>
-      )}
     </div>
   );
 }

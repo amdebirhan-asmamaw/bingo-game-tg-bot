@@ -22,21 +22,25 @@ function remainingRank(p: SortableArenaEntry["sort"]): number {
   return p.missingCellCount <= MAX_REMAINS_TO_SORT ? p.missingCellCount : FAR_RANK;
 }
 
-/** Claimable cards first; settled (winner/blocked/cancelled) cards sink to the end. */
-function settledRank(status: string, reviewMode: boolean): number {
-  if (status === "REGISTERED") return reviewMode ? 1 : 0;
-  if (status === "WINNER") return reviewMode ? 0 : 1;
+/**
+ * Status tier, in every phase: winners on top (mobile: a won card's pattern is
+ * complete, so it leads), playable cards next, blocked/cancelled cards at the bottom
+ * — they can't win, so they never take space above playable ones.
+ */
+function statusTier(status: string): number {
+  if (status === "WINNER") return 0;
+  if (status === "REGISTERED") return 1;
   return 2;
 }
 
 /**
- * Mobile `_compareSmart`: complete → one away → fewest remaining cells (up to 4),
- * then more marked cells, then lower cartela number. In review mode winners lead
- * (mobile `reviewSmart`). Ties keep the caller's order.
+ * Status tier, then mobile `_compareSmart`: complete → one away → fewest remaining
+ * cells (up to 4), then more marked cells, then lower cartela number. Cards further
+ * than 4 away keep the caller's order.
  */
-export function compareSmart(a: SortableArenaEntry, b: SortableArenaEntry, reviewMode = false): number {
-  const settled = settledRank(a.cartela.status, reviewMode) - settledRank(b.cartela.status, reviewMode);
-  if (settled !== 0) return settled;
+export function compareSmart(a: SortableArenaEntry, b: SortableArenaEntry): number {
+  const tier = statusTier(a.cartela.status) - statusTier(b.cartela.status);
+  if (tier !== 0) return tier;
   const ra = remainingRank(a.sort);
   const rb = remainingRank(b.sort);
   if (ra !== rb) return ra - rb;
@@ -46,9 +50,9 @@ export function compareSmart(a: SortableArenaEntry, b: SortableArenaEntry, revie
 }
 
 /** Stable SMART sort (the only mode — mobile default "sort by remains"). */
-export function sortArenaEntries<T extends SortableArenaEntry>(entries: readonly T[], reviewMode = false): T[] {
+export function sortArenaEntries<T extends SortableArenaEntry>(entries: readonly T[]): T[] {
   return entries
     .map((entry, index) => ({ entry, index }))
-    .sort((x, y) => compareSmart(x.entry, y.entry, reviewMode) || x.index - y.index)
+    .sort((x, y) => compareSmart(x.entry, y.entry) || x.index - y.index)
     .map((x) => x.entry);
 }

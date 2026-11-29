@@ -92,26 +92,12 @@ export function useTelegramAuthMutation() {
   });
 }
 
-export function useRequestTelegramOtpMutation() {
-  return useMutation({
-    mutationFn: ({ ticket, phoneNumber }: { ticket: string; phoneNumber: string }) =>
-      authApi.requestTelegramOtp(ticket, phoneNumber),
-  });
-}
-
-export function useCompleteTelegramAuthMutation() {
+export function useTelegramContactMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      ticket,
-      phoneNumber,
-      otp,
-    }: {
-      ticket: string;
-      phoneNumber: string;
-      otp: string;
-    }) => authApi.completeTelegramAuth(ticket, phoneNumber, otp),
+    mutationFn: ({ ticket, contactResponse }: { ticket: string; contactResponse?: string }) =>
+      authApi.completeTelegramWithContact(ticket, contactResponse),
     onSuccess: (data) => {
       queryClient.setQueryData(authKeys.currentUser(), data.user);
       queryClient.invalidateQueries({ queryKey: ["wallet"] });
@@ -180,17 +166,6 @@ export function useLogoutOtherSessionsMutation() {
   });
 }
 
-export function useLinkTelegramMutation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (initData: string) => authApi.linkTelegramFromInitData(initData),
-    onSuccess: (user) => {
-      queryClient.setQueryData(authKeys.currentUser(), user);
-      void queryClient.invalidateQueries({ queryKey: authKeys.currentUser() });
-    },
-  });
-}
-
 export function useUnlinkTelegramMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -206,7 +181,7 @@ export function useLogoutMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => authApi.logout(),
+    mutationFn: (telegramUserId?: number | string | null) => authApi.logout(telegramUserId),
     onSuccess: () => {
       queryClient.setQueryData(authKeys.currentUser(), null);
       queryClient.clear();

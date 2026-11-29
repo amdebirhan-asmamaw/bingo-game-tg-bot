@@ -24,7 +24,14 @@ export const gameKeys = {
   registrationState: (id: string) => [...gameKeys.all, "registration-state", id] as const,
   chainRounds: (id: string) => [...gameKeys.all, "chain-rounds", id] as const,
   chainRoundWinners: (id: string) => [...gameKeys.all, "chain-round-winners", id] as const,
+  /** Prefix (no scope) matches every scope of a session — use it to invalidate. */
   winnerResults: (id: string) => [...gameKeys.all, "winner-results", id] as const,
+  /**
+   * One cache entry per scope: `live` (winner window / final result) or `round:<n>`
+   * (a finished chain round). Rows fetched mid-window must never feed a later
+   * round's popup.
+   */
+  winnerResultsScoped: (id: string, scope: string) => [...gameKeys.all, "winner-results", id, scope] as const,
   timeConfig: () => [...gameKeys.all, "time-config"] as const,
   displayConfig: () => [...gameKeys.all, "display-config"] as const,
   bigGame: () => [...gameKeys.all, "big-game", "current"] as const,
@@ -222,9 +229,11 @@ export function useRegistrationStateQuery(sessionId?: string, enabled = true) {
   });
 }
 
-export function useWinnerResultsQuery(sessionId?: string, enabled = true) {
+export const LIVE_WINNER_SCOPE = "live";
+
+export function useWinnerResultsQuery(sessionId?: string, enabled = true, scope: string = LIVE_WINNER_SCOPE) {
   return useQuery({
-    queryKey: gameKeys.winnerResults(sessionId || ""),
+    queryKey: gameKeys.winnerResultsScoped(sessionId || "", scope),
     queryFn: () => gamesApi.getWinnerResults(sessionId!),
     enabled: Boolean(sessionId) && enabled,
     staleTime: 3000,

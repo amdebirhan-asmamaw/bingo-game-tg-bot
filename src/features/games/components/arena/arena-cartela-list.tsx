@@ -162,11 +162,16 @@ export function ArenaCartelaList({
     // Settled status comes from the claim store when it is ahead of the cartela query.
     const withStatus = entries.map((entry) => {
       const phase = claims.get(entry.cartela.id)?.phase;
-      const status: Cartela["status"] =
+      const claimStatus: Cartela["status"] =
         phase === "valid" ? "WINNER" : phase === "invalid" ? "BLOCKED" : entry.cartela.status;
+      // Same rule as the card itself: a game-end block in review is a plain finished card.
+      const status: Cartela["status"] =
+        reviewMode && claimStatus === "BLOCKED" && phase !== "invalid" && !entry.cartela.blockReason
+          ? "REGISTERED"
+          : claimStatus;
       return status === entry.cartela.status ? entry : { ...entry, cartela: { ...entry.cartela, status } };
     });
-    const order = sortArenaEntries(withStatus, reviewMode).map((e) => e.cartela.id);
+    const order = sortArenaEntries(withStatus).map((e) => e.cartela.id);
     const byId = new Map(entries.map((e) => [e.cartela.id, e]));
     return order.map((id) => byId.get(id)!);
   }, [entries, reviewMode, claims]);

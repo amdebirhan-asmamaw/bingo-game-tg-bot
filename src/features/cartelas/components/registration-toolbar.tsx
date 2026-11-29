@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Gift, Search, Shuffle, Ticket, Wallet, X } from "lucide-react";
+import { Check, Gift, Shuffle, Ticket, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
 import { haptics } from "@/lib/telegram/haptics";
@@ -22,8 +22,6 @@ interface RegistrationToolbarProps {
   canSelectMore: boolean;
   /** Tapped Select while nothing more can be selected (cap / balance): explain why. */
   onSelectBlocked?: () => void;
-  searchQuery: string;
-  onSearchQueryChange: (q: string) => void;
   isShuffled: boolean;
   onShuffle: () => void;
   ownedCards: readonly Cartela[];
@@ -37,7 +35,6 @@ const COLLAPSED_CHIP_LIMIT = 6;
  * `CollapsibleRegisteredCartelaChips`:
  * - Live balance / bonus badge
  * - Select multi-mode toggle chip
- * - Numeric search input with clear
  * - Reshuffle button
  * - Collapsible registered `#number` chips (tapping opens bottom-sheet preview)
  */
@@ -54,8 +51,6 @@ export function RegistrationToolbar({
   onSelectModeChange,
   canSelectMore,
   onSelectBlocked,
-  searchQuery,
-  onSearchQueryChange,
   isShuffled,
   onShuffle,
   ownedCards,
@@ -157,27 +152,7 @@ export function RegistrationToolbar({
           <span>{t("selectMode")}</span>
         </button>
 
-        <label className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-xl border border-border bg-card px-2">
-          <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <input
-            inputMode="numeric"
-            value={searchQuery}
-            onChange={(e) => onSearchQueryChange(e.target.value.replace(/\D/g, ""))}
-            placeholder={t("searchNumber")}
-            aria-label={t("searchNumber")}
-            className="w-full min-w-0 bg-transparent text-xs font-bold tabular-nums text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => onSearchQueryChange("")}
-              aria-label={t("close")}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </label>
+        <div className="flex-1" />
 
         <button
           type="button"

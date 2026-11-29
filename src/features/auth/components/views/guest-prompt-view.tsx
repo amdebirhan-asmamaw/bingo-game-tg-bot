@@ -1,11 +1,10 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import React from "react";
 import { AuthModalMode } from "../../auth.types";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { useTelegramAuthMutation } from "../../auth.queries";
-import { getAuthErrorMessage } from "../../auth-errors";
-import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
+import { useAuth } from "../../use-auth";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Send, LogIn, UserPlus, Sparkles } from "lucide-react";
@@ -17,34 +16,23 @@ interface GuestPromptViewProps {
 
 export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps) {
   const { isTma, initData } = useTma();
-  const telegramAuthMutation = useTelegramAuthMutation();
+  const { connectWithTelegram, isConnectingTelegram } = useAuth();
+  const tConnect = useTranslations("telegramConnect");
 
+  // One shared sign-in request (auth context): a linked account signs in, an
+  // unlinked one moves to "share your Telegram number".
   const handleTelegramAuth = async () => {
     if (!initData) {
-      const infoMsg = "Open Friends Bingo inside Telegram to connect your Telegram account.";
-      toast.info(infoMsg);
+      toast.info(tConnect("openInTelegram"));
       return;
     }
-
-    try {
-      haptics.impact("medium");
-      const res = await telegramAuthMutation.mutateAsync(initData);
-      if (res.status === "authenticated") {
-        haptics.notification("success");
-        showInteractiveBonusToast({
-          userId: res.user.id,
-          baseSuccessMessage: "Connected with Telegram!",
-          awarded: res.welcomeBonusCartelasAwarded,
-          deniedReason: res.welcomeBonusDeniedReason,
-        });
-        onSuccess();
-      } else if (res.status === "needs_phone") {
-        onNavigate("link_phone", res.ticket);
-      }
-    } catch (err: unknown) {
+    haptics.impact("medium");
+    const outcome = await connectWithTelegram();
+    if (outcome === "authenticated") {
+      haptics.notification("success");
+      onSuccess();
+    } else if (outcome === "failed" || outcome === "blocked") {
       haptics.notification("error");
-      const msg = getAuthErrorMessage(err, "Failed to connect Telegram");
-      toast.error(msg);
     }
   };
 
@@ -70,12 +58,12 @@ export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps)
         {isTma && Boolean(initData) && (
           <button
             type="button"
-            disabled={telegramAuthMutation.isPending}
+            disabled={isConnectingTelegram}
             onClick={handleTelegramAuth}
             className="w-full flex items-center justify-center gap-2 rounded-2xl bg-sky-500 py-3.5 text-sm font-black text-white shadow-lg shadow-sky-500/25 transition-all hover:bg-sky-400 active:scale-95 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
-            {telegramAuthMutation.isPending ? "Connecting Telegram..." : "Fast Connect with Telegram"}
+            {isConnectingTelegram ? "Connecting Telegram..." : "Fast Connect with Telegram"}
           </button>
         )}
 

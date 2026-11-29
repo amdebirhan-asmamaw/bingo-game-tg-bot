@@ -305,7 +305,7 @@
     },
     "waiting": "Waiting",
     "drawnCount": "{count} of 75 drawn",
-    "callingPaused": "Calling paused",
+    "callingPaused": "Calling",
     "nextBallIn": "Next ball in {seconds}s",
     "noPreviousBalls": "No previous balls yet",
     "openBoard": "Open caller board",
@@ -333,7 +333,6 @@
     "registerFailed": "Registration failed. Please try again.",
     "holdFailed": "Could not hold this cartela.",
     "pickCartelas": "Pick your cartelas",
-    "searchNumber": "No.",
     "legend": {
       "available": "Free",
       "selected": "Selected",
@@ -428,7 +427,6 @@
     "roundRule": "Pattern",
     "back": "Back",
     "roundWinnersTitle": "Round {round} winners",
-    "showMoreCartelas": "Show more ({shown} of {total})",
     "maxCartelasReached": "Maximum cartelas reached for this game.",
     "insufficientForMore": "Not enough balance for another cartela.",
     "partialRegistered": "{ok} registered, {failed} could not be registered.",
@@ -457,7 +455,11 @@
       "CURRENT": "Playing",
       "UPCOMING": "Upcoming"
     },
-    "reviewTapToPreview": "Tap a number to preview its cartela."
+    "reviewTapToPreview": "Tap a number to preview its cartela.",
+    "winningCartelaNumber": "Winning cartela #{number}",
+    "prizeLabel": "Prize",
+    "swipeWinnersHint": "Swipe or tap a number to see each winner",
+    "loadingWinner": "Loading winning cartela…"
   },
   "bigGameFlow": {
     "title": "Big Game",
@@ -519,5 +521,40 @@
   "leaderboardSubtitle": "Top Bingo players ranked by winning cartelas",
   "winsShort": "{count} wins",
   "gamesWonCount": "{count} games won",
-  "cartelasCountLabel": "{count} cartelas"
+  "cartelasCountLabel": "{count} cartelas",
+  "historyDetail": {
+    "registered": "Registered",
+    "roundWinner": "Round {round} winner",
+    "winningBall": "Winning ball",
+    "calledNumbersCount": "Called numbers ({count} / 75)",
+    "activeBall": "Active ball: {ball}",
+    "loadingBoard": "Loading cartela board…",
+    "winLabel": "Win"
+  },
+  "telegramConnect": {
+    "title": "Connect your Telegram account",
+    "body": "Share your Telegram phone number to sign in. Telegram confirms it is your number, so no SMS code is needed.",
+    "pointNoSms": "No typing and no SMS code — Telegram verifies your number.",
+    "pointEthioTelecom": "Your Telegram number must be an Ethio Telecom number (09…).",
+    "pointExisting": "Already have a Friends Bingo account with this number? It will be connected.",
+    "share": "Share my Telegram number",
+    "tryAgain": "Try again",
+    "connecting": "Connecting…",
+    "connected": "Telegram connected!",
+    "declined": "You didn’t share your number. Share it to finish connecting.",
+    "waiting": "Waiting for Telegram to confirm your number…",
+    "notReceived": "We didn’t receive your number yet. Please try again.",
+    "unsupportedNumber": "Your Telegram account uses a number that isn’t Ethio Telecom. Only 09… numbers can be used.",
+    "expired": "This connection request expired.",
+    "restart": "Start again",
+    "updateTelegram": "Update Telegram to the latest version to connect your account.",
+    "otherOptions": "Other sign-in options",
+    "failed": "Could not connect your Telegram account.",
+    "serverUnavailable": "The server is not reachable. Check your connection and try again.",
+    "openInTelegram": "Open Friends Bingo inside Telegram to connect your Telegram account."
+  },
+  "auth": {
+    "serverUnavailable": "The server is not reachable. Check your connection and try again.",
+    "telegramConnectFailed": "Could not connect your Telegram account."
+  }
 }

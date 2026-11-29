@@ -6,7 +6,6 @@ import {
   getBackendApiUrl,
   isTelegramInitDataFresh,
   parseJwtExpiryMs,
-  parseTelegramInitDataPayload,
   refreshBackendSession,
   unwrapBackendData,
 } from "./backend-fetch";
@@ -44,15 +43,26 @@ export async function getServerSessionJwt(
   );
 }
 
+/** Telegram user id inside initData (unverified here; the backend verifies the signature). */
+function initDataTelegramId(initData: string): string | null {
+  try {
+    const raw = new URLSearchParams(initData).get("user");
+    const id = raw ? (JSON.parse(raw) as { id?: number | string }).id : null;
+    return id != null ? String(id) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function tryBoundedTelegramReauth(
   initData: string,
+  expectedTelegramId: string,
   deviceId?: string,
 ): Promise<{ accessToken: string; refreshToken: string; user: User } | null> {
   if (!initData || !isTelegramInitDataFresh(initData, 86400)) {
     return null;
   }
 
-  const telegramPayload = parseTelegramInitDataPayload(initData);
   try {
     const response = await fetchWithTimeout(
       `${getBackendApiUrl()}/auth/telegram/start`,
@@ -61,7 +71,6 @@ async function tryBoundedTelegramReauth(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           initData,
-          ...(telegramPayload ? { telegram: telegramPayload } : {}),
           ...(deviceId ? { deviceId } : {}),
         }),
         cache: "no-store",
@@ -82,7 +91,8 @@ async function tryBoundedTelegramReauth(
       data?.status === "authenticated" &&
       data.accessToken &&
       data.refreshToken &&
-      data.user
+      data.user &&
+      String(data.user.telegramId ?? "") === expectedTelegramId
     ) {
       return {
         accessToken: data.accessToken,
@@ -163,12 +173,17 @@ export async function resolveServerAccessToken(
     }
   }
 
-  // Strategy 2: Bounded Telegram initData re-authentication fallback (within backend 24h window)
+  // Strategy 2: bounded Telegram re-authentication when the refresh token can't be
+  // used — only for the SAME Telegram account the cookie session belongs to. Never
+  // switches accounts (e.g. a phone/password session inside someone's Telegram) and
+  // never creates a session for an account that wasn't signed in here.
   if (options?.allowTelegramFallback) {
     const freshInitData = req.headers.get("x-telegram-init-data")?.trim();
-    if (freshInitData) {
+    const sessionTelegramId = (jwt.user as User | undefined)?.telegramId ?? null;
+    if (freshInitData && sessionTelegramId && initDataTelegramId(freshInitData) === String(sessionTelegramId)) {
       const reauthed = await tryBoundedTelegramReauth(
         freshInitData,
+        String(sessionTelegramId),
         jwt.deviceId,
       );
       if (reauthed) {
