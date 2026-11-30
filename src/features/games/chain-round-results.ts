@@ -36,11 +36,38 @@ function positiveAmount(value: string | number | null | undefined): number | nul
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** Split a round prize across `count` winners using floor-cents + remainder distribution. */
+function splitRoundPrize(pool: number, count: number): number[] {
+  if (count <= 0 || !Number.isFinite(pool) || pool <= 0) return [];
+  const totalCents = Math.floor(Math.round(pool * 100));
+  const baseCents = Math.floor(totalCents / count);
+  const remainder = totalCents - baseCents * count;
+  return Array.from({ length: count }, (_, idx) => (baseCents + (idx < remainder ? 1 : 0)) / 100);
+}
+
+/** Merge secondary board rows (e.g. from `/round-winners`) for any winner missing in `primary`. */
+export function mergeFallbackWinnerRows(
+  primary: readonly SessionWinnerResult[],
+  secondary: readonly SessionWinnerResult[],
+): SessionWinnerResult[] {
+  if (secondary.length === 0) return [...primary];
+  const seenIds = new Set(primary.map((r) => r.gameCartelaId));
+  const seenNumbers = new Set(primary.map((r) => r.cartelaNumber));
+  const merged = [...primary];
+  for (const row of secondary) {
+    if (seenIds.has(row.gameCartelaId) || seenNumbers.has(row.cartelaNumber)) continue;
+    seenIds.add(row.gameCartelaId);
+    seenNumbers.add(row.cartelaNumber);
+    merged.push(row);
+  }
+  return merged;
+}
+
 /**
  * Reconcile `/winner-results` rows with the round's authoritative winner list:
  * - keeps only rows that belong to the round, in the list's order;
- * - takes each card's amount from the round list (its per-round share), so a row
- *   fetched mid-window with a whole-pool split can never show the wrong prize;
+ * - takes each card's amount from the round list (its per-round share), or clamps to
+ *   `fallbackRoundPrize` so a row with a whole-chain pool split never shows the wrong prize;
  * - reports winners still missing a row, so the caller can refetch.
  * If the list matches no row at all it is stale (an earlier round's event): the
  * server's rows are shown as-is rather than hiding every winner.
@@ -48,8 +75,20 @@ function positiveAmount(value: string | number | null | undefined): number | nul
 export function mergeRoundWinnerRows(
   rows: readonly SessionWinnerResult[],
   round: { winners: readonly RoundWinnerRef[] } | null | undefined,
+  fallbackRoundPrize?: number | null,
 ): MergedRoundWinners {
-  if (!round || round.winners.length === 0) return { results: [...rows], missingNumbers: [] };
+  const validRoundPrize = positiveAmount(fallbackRoundPrize);
+  const clampAmounts = (list: SessionWinnerResult[]): SessionWinnerResult[] => {
+    if (validRoundPrize == null || list.length === 0) return list;
+    const totalShown = list.reduce((sum, r) => sum + r.amount, 0);
+    if (totalShown <= validRoundPrize + 0.01) return list;
+    const shares = splitRoundPrize(validRoundPrize, list.length);
+    return list.map((r, idx) => ({ ...r, amount: shares[idx] ?? r.amount }));
+  };
+
+  if (!round || round.winners.length === 0) {
+    return { results: clampAmounts([...rows]), missingNumbers: [] };
+  }
   const results: SessionWinnerResult[] = [];
   const used = new Set<string>();
   const missingNumbers: number[] = [];
@@ -68,8 +107,8 @@ export function mergeRoundWinnerRows(
     const share = positiveAmount(winner.amount);
     results.push(share != null && share !== row.amount ? { ...row, amount: share } : row);
   }
-  if (results.length === 0) return { results: [...rows], missingNumbers: [] };
-  return { results, missingNumbers };
+  if (results.length === 0) return { results: clampAmounts([...rows]), missingNumbers: [] };
+  return { results: clampAmounts(results), missingNumbers };
 }
 
 /**
@@ -79,14 +118,46 @@ export function mergeRoundWinnerRows(
  * claim moves the session to WINNER_WINDOW first — so any WINNER status there is a
  * stale cache entry (mobile `normalizeChainPlayableCartelas`). BLOCKED stays blocked.
  */
-export function normalizeChainPlayableCartelas<C extends Pick<Cartela, "status">>(
+export function normalizeChainPlayableCartelas<C extends Pick<Cartela, "status"> & { id?: string; cartelaNumber?: number }>(
   cartelas: C[],
   session: Pick<GameSession, "isChainGame" | "status" | "roundIndex" | "currentRound">,
+  finalRoundWinners?: readonly Pick<SessionWinnerResult, "gameCartelaId" | "cartelaNumber">[],
 ): C[] {
+  if (!session.isChainGame) return cartelas;
   const round = session.roundIndex ?? session.currentRound ?? 1;
-  if (!session.isChainGame || session.status !== "PLAYING" || round <= 1) return cartelas;
-  if (!cartelas.some((c) => c.status === "WINNER")) return cartelas;
-  return cartelas.map((c) => (c.status === "WINNER" ? { ...c, status: "REGISTERED" as const } : c));
+  if (session.status === "PLAYING" && round > 1) {
+    if (!cartelas.some((c) => c.status === "WINNER")) return cartelas;
+    return cartelas.map((c) => (c.status === "WINNER" ? { ...c, status: "REGISTERED" as const } : c));
+  }
+  if (session.status === "FINISHED" && finalRoundWinners && finalRoundWinners.length > 0) {
+    const winnerIds = new Set(finalRoundWinners.map((w) => w.gameCartelaId));
+    const winnerNums = new Set(finalRoundWinners.map((w) => w.cartelaNumber));
+    const isFinalWinner = (c: C) =>
+      (c.id != null && winnerIds.has(c.id)) ||
+      (c.cartelaNumber != null && winnerNums.has(c.cartelaNumber));
+    if (!cartelas.some((c) => c.status === "WINNER" && !isFinalWinner(c))) return cartelas;
+    return cartelas.map((c) =>
+      c.status === "WINNER" && !isFinalWinner(c) ? { ...c, status: "REGISTERED" as const } : c,
+    );
+  }
+  return cartelas;
+}
+
+/** Find which decided chain round a cartela number belongs to (newest round first). */
+export function resolveChainRoundForCartela(
+  cartelaNumber: number,
+  rounds: ReadonlyArray<{
+    roundIndex: number;
+    winners?: ReadonlyArray<{ cartelaNumber: number }>;
+    winnerResults?: ReadonlyArray<{ cartelaNumber: number }>;
+  }>,
+): number | null {
+  const sorted = [...rounds].sort((a, b) => b.roundIndex - a.roundIndex);
+  for (const round of sorted) {
+    if (round.winnerResults?.some((w) => w.cartelaNumber === cartelaNumber)) return round.roundIndex;
+    if (round.winners?.some((w) => w.cartelaNumber === cartelaNumber)) return round.roundIndex;
+  }
+  return null;
 }
 
 /** Winners pager order: the player's own cards first, then by cartela number. */

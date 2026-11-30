@@ -1,25 +1,29 @@
 "use client";
 
 import React, { useState } from "react";
-import { AuthInput } from "../auth-input";
-import { OtpCodeInput } from "../otp-code-input";
-import { useRequestPasswordResetOtpMutation, useResetPasswordMutation } from "../../auth.queries";
+import { useTranslations } from "next-intl";
+import { ArrowLeft, ArrowRight, Lock, Phone } from "lucide-react";
+import { toast } from "sonner";
 import {
-  INVALID_ETHIO_TELECOM_PHONE_MESSAGE,
   isValidEthioTelecomPhone,
   toLocalEthiopianPhone,
 } from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
-import { toast } from "sonner";
-import { Phone, Lock, ArrowRight, ArrowLeft } from "lucide-react";
-import { AuthModalMode } from "../../auth.types";
 import { getAuthErrorMessage } from "../../auth-errors";
+import {
+  useRequestPasswordResetOtpMutation,
+  useResetPasswordMutation,
+} from "../../auth.queries";
+import { AuthModalMode } from "../../auth.types";
+import { AuthInput } from "../auth-input";
+import { OtpCodeInput } from "../otp-code-input";
 
 interface ForgotPasswordViewProps {
   onNavigate: (mode: AuthModalMode) => void;
 }
 
 export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
+  const tAuthModal = useTranslations("authModal");
   const [step, setStep] = useState<"phone" | "reset">("phone");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otp, setOtp] = useState("");
@@ -37,7 +41,7 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!phoneNumber.trim() || !isValidEthioTelecomPhone(phoneNumber)) {
-      setPhoneError(INVALID_ETHIO_TELECOM_PHONE_MESSAGE);
+      setPhoneError(tAuthModal("phoneEthioTelecomInvalid"));
       haptics.notification("error");
       return;
     }
@@ -47,11 +51,11 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       haptics.impact("medium");
       const res = await requestResetOtpMutation.mutateAsync(phoneNumber);
       haptics.notification("success");
-      toast.success(res.message || "Password reset code sent via SMS!");
+      toast.success(res.message || tAuthModal("resetCodeSent"));
       setStep("reset");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg = getAuthErrorMessage(err, "Failed to send password reset code");
+      const msg = getAuthErrorMessage(err, tAuthModal("resetCodeFailed"));
       toast.error(msg);
     }
   };
@@ -59,10 +63,9 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
   const handleResendOtp = async () => {
     try {
       await requestResetOtpMutation.mutateAsync(phoneNumber);
-      const resendMsg = "New reset code sent via SMS!";
-      toast.success(resendMsg);
+      toast.success(tAuthModal("otpResent"));
     } catch (err: unknown) {
-      const msg = getAuthErrorMessage(err, "Failed to resend reset code");
+      const msg = getAuthErrorMessage(err, tAuthModal("otpResendFailed"));
       toast.error(msg);
     }
   };
@@ -72,21 +75,21 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
     let isValid = true;
 
     if (otp.length < 4) {
-      setOtpError("Please enter all 4 digits of the code");
+      setOtpError(tAuthModal("otpRequired"));
       isValid = false;
     } else {
       setOtpError(null);
     }
 
     if (!newPassword || newPassword.length < 6) {
-      setPasswordError("Password must be at least 6 characters");
+      setPasswordError(tAuthModal("passwordMinLength"));
       isValid = false;
     } else {
       setPasswordError(null);
     }
 
     if (newPassword !== confirmPassword) {
-      setConfirmPasswordError("Passwords do not match");
+      setConfirmPasswordError(tAuthModal("passwordsMismatch"));
       isValid = false;
     } else {
       setConfirmPasswordError(null);
@@ -106,11 +109,11 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
       });
 
       haptics.notification("success");
-      toast.success(res.message || "Password reset successfully! Please sign in.");
+      toast.success(res.message || tAuthModal("resetSuccess"));
       onNavigate("login");
     } catch (err: unknown) {
       haptics.notification("error");
-      const msg = getAuthErrorMessage(err, "Failed to reset password. Check your OTP code.");
+      const msg = getAuthErrorMessage(err, tAuthModal("resetFailed"));
       setOtpError(msg);
       toast.error(msg);
     }
@@ -122,20 +125,26 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
     <div className="space-y-4">
       {step === "phone" ? (
         <>
-          <div className="text-center">
-            <h2 className="text-xl font-black tracking-tight text-foreground">
-              Reset Your Password
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Enter your registered phone number to receive an SMS reset code
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-black tracking-tight text-foreground">
+                {tAuthModal("forgotTitle")}
+              </h2>
+              <span className="rounded-full border border-border bg-surface-raised px-2.5 py-0.5 text-[10px] font-bold text-muted-foreground">
+                {tAuthModal("stepOf", { step: 1, total: 2 })}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {tAuthModal("forgotSubtitle")}
             </p>
           </div>
 
           <form onSubmit={handleRequestOtp} className="space-y-3.5">
             <AuthInput
-              label="Ethio Telecom Phone Number"
+              label={tAuthModal("phoneEthioLabel")}
               type="tel"
-              placeholder="09XXXXXXXX"
+              inputMode="tel"
+              placeholder={tAuthModal("phoneEthioPlaceholder")}
               value={phoneNumber}
               onChange={(e) => {
                 setPhoneNumber(e.target.value);
@@ -151,33 +160,38 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-purple-700 py-3.5 text-sm font-black text-white shadow-lg shadow-purple-900/25 transition-all hover:bg-purple-600 active:scale-95 disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#4C1D95] py-3.5 text-sm font-black text-white shadow-lg shadow-[#4C1D95]/20 transition-all hover:bg-[#5B21B6] active:scale-[0.985] disabled:opacity-50 dark:bg-[#F5C542] dark:text-[#160B29] dark:hover:bg-[#F7CF5C]"
             >
-              {requestResetOtpMutation.isPending ? "Sending code..." : "Send Reset Code"}
+              {requestResetOtpMutation.isPending
+                ? tAuthModal("sendingCode")
+                : tAuthModal("sendResetCode")}
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>
 
-          <div className="pt-2 text-center text-xs text-muted-foreground">
-            Remember your password?{" "}
+          <div className="pt-1 text-center">
             <button
               type="button"
               onClick={() => onNavigate("login")}
-              className="font-bold text-purple-700 hover:underline dark:text-amber-400"
+              className="text-xs font-extrabold text-[#4C1D95] hover:underline dark:text-[#F5C542]"
             >
-              Back to Sign In
+              {tAuthModal("backToSignIn")}
             </button>
           </div>
         </>
       ) : (
         <form onSubmit={handleResetPassword} className="space-y-3.5">
-          <div className="text-center">
-            <h2 className="text-xl font-black tracking-tight text-foreground">
-              New Password
+          <div className="space-y-1.5 text-center">
+            <span className="inline-block rounded-full border border-border bg-surface-raised px-2.5 py-0.5 text-[10px] font-bold text-muted-foreground">
+              {tAuthModal("stepOf", { step: 2, total: 2 })}
+            </span>
+            <h2 className="text-lg font-black tracking-tight text-foreground">
+              {tAuthModal("newPasswordTitle")}
             </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Enter code sent to{" "}
-              <strong className="text-foreground">{toLocalEthiopianPhone(phoneNumber)}</strong>
+            <p className="text-xs text-muted-foreground">
+              {tAuthModal("newPasswordSubtitle", {
+                phone: toLocalEthiopianPhone(phoneNumber),
+              })}
             </p>
           </div>
 
@@ -196,9 +210,9 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           </div>
 
           <AuthInput
-            label="New Password"
+            label={tAuthModal("createPasswordLabel")}
             isPassword
-            placeholder="At least 6 characters"
+            placeholder={tAuthModal("newPasswordPlaceholder")}
             value={newPassword}
             onChange={(e) => {
               setNewPassword(e.target.value);
@@ -211,9 +225,9 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           />
 
           <AuthInput
-            label="Confirm New Password"
+            label={tAuthModal("confirmPasswordLabel")}
             isPassword
-            placeholder="Re-enter new password"
+            placeholder={tAuthModal("confirmPasswordPlaceholder")}
             value={confirmPassword}
             onChange={(e) => {
               setConfirmPassword(e.target.value);
@@ -228,19 +242,21 @@ export function ForgotPasswordView({ onNavigate }: ForgotPasswordViewProps) {
           <button
             type="submit"
             disabled={isSubmitting || otp.length < 4}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-purple-700 py-3.5 text-sm font-black text-white shadow-lg shadow-purple-900/25 transition-all hover:bg-purple-600 active:scale-95 disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#4C1D95] py-3.5 text-sm font-black text-white shadow-lg shadow-[#4C1D95]/20 transition-all hover:bg-[#5B21B6] active:scale-[0.985] disabled:opacity-50 dark:bg-[#F5C542] dark:text-[#160B29] dark:hover:bg-[#F7CF5C]"
           >
-            {resetPasswordMutation.isPending ? "Resetting..." : "Set New Password"}
+            {resetPasswordMutation.isPending
+              ? tAuthModal("resettingPassword")
+              : tAuthModal("setNewPassword")}
             <ArrowRight className="h-4 w-4" />
           </button>
 
           <button
             type="button"
             onClick={() => setStep("phone")}
-            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+            className="flex w-full items-center justify-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Change Phone Number
+            {tAuthModal("changePhoneNumber")}
           </button>
         </form>
       )}

@@ -12,7 +12,7 @@ import type { SessionWinnerResult } from "../../games.types";
 interface RoundFinishedBannerProps {
   results: readonly SessionWinnerResult[];
   noWinner?: boolean;
-  onOpenBoards?: () => void;
+  onOpenBoards?: (cartelaNumber?: number) => void;
   /** "Next game in 12s" / "Waiting for the next game…" (replaces the static hint). */
   nextGameLabel?: string;
   /** Skip the remaining review hold and move to the next game now. */
@@ -120,23 +120,47 @@ export function RoundFinishedBanner({
 
       {results.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-0.5">
-          {results.slice(0, 6).map((w) => (
-            <span
-              key={w.gameCartelaId}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black tabular-nums",
-                w.isMine
-                  ? "border-emerald-400/60 bg-emerald-500/25 text-emerald-100 dark:text-emerald-200"
-                  : iWon
-                    ? "border-white/20 bg-white/10 text-white"
-                    : "border-border bg-card text-foreground",
-              )}
-            >
-              <Award className="h-3 w-3 text-amber-400" />
-              <span>#{w.cartelaNumber}</span>
-              <span className="opacity-80">· {formatEtb(w.amount)}</span>
-            </span>
-          ))}
+          {results.map((w) =>
+            onOpenBoards ? (
+              <button
+                key={w.gameCartelaId}
+                type="button"
+                onClick={() => {
+                  haptics.selection();
+                  onOpenBoards(w.cartelaNumber);
+                }}
+                aria-label={`${t("viewWinningCard")} #${w.cartelaNumber}`}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black tabular-nums transition active:scale-95",
+                  w.isMine
+                    ? "border-emerald-400/60 bg-emerald-500/25 text-emerald-100 dark:text-emerald-200"
+                    : iWon
+                      ? "border-white/25 bg-white/15 text-white hover:bg-white/25"
+                      : "border-border bg-card text-foreground hover:border-amber-500/60",
+                )}
+              >
+                <Award className="h-3 w-3 text-amber-400" />
+                <span>#{w.cartelaNumber}</span>
+                <span className="opacity-80">· {formatEtb(w.amount)}</span>
+              </button>
+            ) : (
+              <span
+                key={w.gameCartelaId}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black tabular-nums",
+                  w.isMine
+                    ? "border-emerald-400/60 bg-emerald-500/25 text-emerald-100 dark:text-emerald-200"
+                    : iWon
+                      ? "border-white/20 bg-white/10 text-white"
+                      : "border-border bg-card text-foreground",
+                )}
+              >
+                <Award className="h-3 w-3 text-amber-400" />
+                <span>#{w.cartelaNumber}</span>
+                <span className="opacity-80">· {formatEtb(w.amount)}</span>
+              </span>
+            ),
+          )}
         </div>
       )}
     </div>

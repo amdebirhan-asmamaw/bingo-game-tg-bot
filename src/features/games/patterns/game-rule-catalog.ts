@@ -1,4 +1,11 @@
-export type RuleLocale = "en" | "am" | "ti" | "om";
+import {
+  pickRuleLocaleText,
+  RULE_DESCRIPTION_TRANSLATIONS,
+  SAMPLE_LABEL_TRANSLATIONS,
+  type RuleLocale,
+} from "./rule-i18n";
+
+export type { RuleLocale };
 
 export interface LocalizedRuleName {
   en: string;
@@ -617,11 +624,37 @@ export function getLocalizedRuleName(
   return fallbackName || key.replaceAll("_", " ");
 }
 
-export function getRulePreviewSamples(ruleKey?: string | null): RulePreviewSample[] {
+export function getRulePreviewSamples(
+  ruleKey?: string | null,
+  locale: string = "en",
+): RulePreviewSample[] {
   const key = normalizeRuleKey(ruleKey);
-  return (
+  const base =
     GAME_RULE_CATALOG.find((entry) => entry.key === key)?.samples ?? [
       { label: "Any Line", cells: row(0) },
-    ]
-  );
+    ];
+  return base.map((sample) => ({
+    ...sample,
+    label: pickRuleLocaleText(SAMPLE_LABEL_TRANSLATIONS[sample.label], locale, sample.label),
+  }));
+}
+
+export function getLocalizedRuleSamples(
+  ruleKey?: string | null,
+  locale: string = "en",
+): RulePreviewSample[] {
+  return getRulePreviewSamples(ruleKey, locale);
+}
+
+export function getLocalizedRuleDescription(
+  ruleKey?: string | null,
+  locale: string = "en",
+  fallbackDescription?: string | null,
+): string | null {
+  const key = normalizeRuleKey(ruleKey);
+  const entry = RULE_DESCRIPTION_TRANSLATIONS[key];
+  if (entry) {
+    return pickRuleLocaleText(entry, locale, fallbackDescription);
+  }
+  return fallbackDescription?.trim() ? fallbackDescription : null;
 }

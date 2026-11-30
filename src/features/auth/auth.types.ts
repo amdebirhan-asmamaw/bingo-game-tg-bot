@@ -79,7 +79,6 @@ export interface TelegramAuthStartNeedsPhone {
 export type TelegramStartResponse = TelegramAuthStartSuccess | TelegramAuthStartNeedsPhone;
 
 export type AuthModalMode =
-  | "guest_prompt"
   | "login"
   | "register"
   | "forgot_password"

@@ -351,6 +351,27 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
                   ? { checkingNumbers: [], winnerNumbers, blockedNumbers: [] }
                   : undefined
               }
+              onWinnerCartelaTapped={(cartelaNumber) => {
+                const wins = winsByNumber.get(cartelaNumber) ?? [];
+                const mine = entry.myCartelas.find((c) => c.cartelaNumber === cartelaNumber);
+                const firstWin = wins[0];
+                const fallbackCartela: HistoryCartelaBoard | null = firstWin
+                  ? {
+                      id: firstWin.result.gameCartelaId,
+                      cartelaId: firstWin.result.cartelaId,
+                      cartelaNumber: firstWin.result.cartelaNumber,
+                      isWinner: true,
+                      status: "WINNER",
+                      matrix: firstWin.result.matrix,
+                    }
+                  : null;
+                const target = mine ?? fallbackCartela;
+                if (!target) return;
+                setDetailSelection({
+                  cartela: target,
+                  initialRoundIndex: firstWin?.roundIndex ?? null,
+                });
+              }}
             />
           )}
         </div>

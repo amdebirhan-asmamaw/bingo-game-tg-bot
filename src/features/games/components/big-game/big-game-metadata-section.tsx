@@ -4,6 +4,7 @@ import React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { BigGameRoundSummary, GameSession } from "../../games.types";
 import { getLocalizedRuleName } from "../../patterns/game-rule-catalog";
+import { RulePatternPopover } from "../top-bar/rule-pattern-popover";
 import { formatEtb } from "@/lib/utils/money.util";
 
 interface BigGameMetadataSectionProps {
@@ -50,7 +51,10 @@ export function BigGameMetadataSection({
       {ruleName && (
         <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">
           <span className="font-bold text-muted-foreground">{t("rule")}</span>
-          <span className="font-black text-amber-700 dark:text-[#F5C542]">{ruleName}</span>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-black text-amber-700 dark:text-[#F5C542]">{ruleName}</span>
+            <RulePatternPopover ruleKey={rule} ruleName={ruleName} />
+          </div>
         </div>
       )}
 

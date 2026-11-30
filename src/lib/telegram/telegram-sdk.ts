@@ -45,8 +45,10 @@ export interface SharedTelegramContact {
 /** `requestContact` exists from Bot API 6.9. */
 export function canRequestTelegramContact(): boolean {
   const webApp = getTelegramWebApp();
-  return Boolean(webApp?.requestContact && webApp.isVersionAtLeast?.("6.9"));
+  return Boolean(webApp?.requestContact && (webApp.isVersionAtLeast?.("6.9") ?? true));
 }
+
+const REQUEST_CONTACT_TIMEOUT_MS = 25_000;
 
 /**
  * Ask Telegram to share the user's own phone number (Telegram shows its own consent
@@ -57,13 +59,29 @@ export function requestTelegramContact(): Promise<SharedTelegramContact> {
   const webApp = getTelegramWebApp();
   if (!webApp?.requestContact) return Promise.resolve({ shared: false });
   return new Promise((resolve) => {
-    webApp.requestContact((success, result) => {
-      if (!success || result?.status !== "sent") {
-        resolve({ shared: false });
-        return;
-      }
-      resolve({ shared: true, response: result.response || undefined });
-    });
+    let settled = false;
+    const finish = (outcome: SharedTelegramContact) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timerId);
+      resolve(outcome);
+    };
+
+    const timerId = setTimeout(() => {
+      finish({ shared: false });
+    }, REQUEST_CONTACT_TIMEOUT_MS);
+
+    try {
+      webApp.requestContact((success, result) => {
+        if (!success || result?.status !== "sent") {
+          finish({ shared: false });
+          return;
+        }
+        finish({ shared: true, response: result.response || undefined });
+      });
+    } catch {
+      finish({ shared: false });
+    }
   });
 }
 

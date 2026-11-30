@@ -23,6 +23,7 @@ interface GameCompactInfoBarProps {
   ruleName: string;
   myRegisteredCount: number;
   variant: "registrationOpen" | "livePlay";
+  onViewRound?: (roundIndex: number, cartelaNumber?: number) => void;
   className?: string;
 }
 
@@ -37,6 +38,7 @@ export function GameCompactInfoBar({
   ruleName,
   myRegisteredCount,
   variant,
+  onViewRound,
   className,
 }: GameCompactInfoBarProps) {
   const t = useTranslations("arena");
@@ -68,18 +70,17 @@ export function GameCompactInfoBar({
   return (
     <div className={cn("space-y-1.5", className)}>
       {variant === "registrationOpen" ? (
-        <div className="grid grid-cols-4 divide-x divide-border/70 rounded-xl border border-border/80 bg-card/90 py-1.5 text-center">
+        <div className="grid grid-cols-[1.5fr_0.9fr_1fr_0.75fr] items-center divide-x divide-border/70 rounded-xl border border-border/80 bg-card/90 py-1">
           <div className="min-w-0 px-1.5 text-left">
-            <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-              {t("gameRule")}
-            </p>
-            <div className="flex items-center gap-0.5">
-              <span className="truncate text-[11px] font-black text-foreground">{ruleName}</span>
-              <RulePatternPopover ruleKey={ruleKey} ruleName={ruleName} />
-            </div>
+            <RulePatternPopover
+              ruleKey={ruleKey}
+              ruleName={ruleName}
+              variant="chip"
+              eyebrow={t("gameRule")}
+            />
           </div>
 
-          <div className="min-w-0 px-1.5">
+          <div className="min-w-0 px-1.5 text-center">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
               {t("entryFee")}
             </p>
@@ -88,7 +89,7 @@ export function GameCompactInfoBar({
             </p>
           </div>
 
-          <div className="min-w-0 px-1.5">
+          <div className="min-w-0 px-1.5 text-center">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
               {chainPrizes ? t("totalPrize") : t("prizePool")}
             </p>
@@ -97,7 +98,7 @@ export function GameCompactInfoBar({
             </p>
           </div>
 
-          <div className="min-w-0 px-1.5">
+          <div className="min-w-0 px-1.5 text-center">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
               {t("myRegShort")}
             </p>
@@ -107,15 +108,14 @@ export function GameCompactInfoBar({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-[1.5fr_1fr_auto] divide-x divide-border/70 rounded-xl border border-live-cluster-border bg-live-cluster py-1.5">
-          <div className="min-w-0 px-2.5">
-            <p className="truncate text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-              {t("nowPlaying")} {code ? `· #${code}` : ""}
-            </p>
-            <div className="flex items-center gap-1">
-              <span className="truncate text-xs font-black text-foreground">{ruleName}</span>
-              <RulePatternPopover ruleKey={ruleKey} ruleName={ruleName} />
-            </div>
+        <div className="grid grid-cols-[1.6fr_1fr_auto] items-center divide-x divide-border/70 rounded-xl border border-live-cluster-border bg-live-cluster py-1">
+          <div className="min-w-0 px-1.5">
+            <RulePatternPopover
+              ruleKey={ruleKey}
+              ruleName={ruleName}
+              variant="chip"
+              eyebrow={`${t("nowPlaying")}${code ? ` · #${code}` : ""}`}
+            />
           </div>
 
           <div className="min-w-0 px-2.5">
@@ -191,7 +191,19 @@ export function GameCompactInfoBar({
       )}
 
       {isChain && roundsOpen && (
-        <ChainRoundsSheet session={session} open onClose={() => setRoundsOpen(false)} />
+        <ChainRoundsSheet
+          session={session}
+          open
+          onClose={() => setRoundsOpen(false)}
+          onViewRound={
+            onViewRound
+              ? (roundIndex, cartelaNumber) => {
+                  setRoundsOpen(false);
+                  onViewRound(roundIndex, cartelaNumber);
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   );

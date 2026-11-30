@@ -310,7 +310,7 @@ export default function BigGameHubPage() {
             type="button"
             onClick={() => {
               haptics.selection();
-              openAuthModal("guest_prompt");
+              openAuthModal("login");
             }}
             className="inline-flex items-center gap-1.5 rounded-2xl bg-[#F5C542] px-5 py-2.5 text-xs font-black text-[#2B0A57] shadow-md active:scale-95"
           >

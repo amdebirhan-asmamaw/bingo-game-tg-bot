@@ -69,7 +69,7 @@ export default function WalletOverviewPage() {
               type="button"
               onClick={() => {
                 haptics.selection();
-                openAuthModal("guest_prompt");
+                openAuthModal("login");
               }}
               className="w-full rounded-2xl bg-purple-700 py-3.5 text-sm font-black text-white shadow-lg transition hover:bg-purple-600 active:scale-95 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
             >

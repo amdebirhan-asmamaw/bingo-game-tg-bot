@@ -272,9 +272,9 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   }, [reviewItems, inPlayMode, registerSelected]);
 
   const handleHoldSingle = useStableCallback((item: PickerItem) =>
-    requireAuth(() => void holdSingle(item), "guest_prompt"),
+    requireAuth(() => void holdSingle(item), "login"),
   );
-  const handleReview = () => requireAuth(openReview, "guest_prompt");
+  const handleReview = () => requireAuth(openReview, "login");
 
   const handleOwnedGridTap = useStableCallback((item: PickerItem) => {
     const found = myCartelas.find((c) => c.cartelaId === item.id || c.cartelaNumber === item.cartelaNumber);

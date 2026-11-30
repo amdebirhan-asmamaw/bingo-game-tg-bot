@@ -77,7 +77,7 @@ export function Header() {
             type="button"
             onClick={() => {
               haptics.selection();
-              openAuthModal("guest_prompt");
+              openAuthModal("login");
             }}
             className="flex items-center gap-1 rounded-full bg-gradient-to-r from-purple-700 to-indigo-600 px-2.5 py-1 text-xs font-bold text-white shadow-sm transition active:scale-95 dark:from-amber-500 dark:to-amber-600 dark:text-slate-950"
           >

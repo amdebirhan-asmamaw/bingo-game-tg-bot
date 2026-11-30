@@ -281,7 +281,12 @@ export function useArenaSocketSync({
         } else if (isTerminalStatus(next.status)) {
           dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: null });
           if (next.status === "FINISHED" || next.status === "NO_WINNER") {
-            invalidate(gameKeys.winnerResults(sessionId));
+            invalidate(
+              gameKeys.session(sessionId),
+              gameKeys.chainRounds(sessionId),
+              gameKeys.chainRoundWinners(sessionId),
+              gameKeys.winnerResults(sessionId),
+            );
           }
           onRoundEnded();
         }
@@ -294,6 +299,14 @@ export function useArenaSocketSync({
         upsertSession(queryClient, next);
         patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, next) ?? prev);
         if (isTerminalStatus(next.status)) {
+          if (next.status === "FINISHED" || next.status === "NO_WINNER") {
+            invalidate(
+              gameKeys.session(sessionId),
+              gameKeys.chainRounds(sessionId),
+              gameKeys.chainRoundWinners(sessionId),
+              gameKeys.winnerResults(sessionId),
+            );
+          }
           onRoundEnded();
         }
       }),
@@ -359,13 +372,28 @@ export function useArenaSocketSync({
         serverClock.syncWithServer(parseServerTimestamp(payload));
         const next = parseSessionPayload(payload);
         if (!next || next.id !== sessionId) return;
-        upsertSession(queryClient, next);
-        patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, next) ?? prev);
-        if (next.winnerResults) {
-          queryClient.setQueryData(gameKeys.winnerResultsScoped(sessionId, LIVE_WINNER_SCOPE), next.winnerResults);
-        } else {
-          invalidate(gameKeys.winnerResults(sessionId));
+        const enrichedWinnerResults = next.winnerResults?.map((r) =>
+          r.isMine || !isMine(r.gameCartelaId) ? r : { ...r, isMine: true },
+        );
+        const normalizedNext = enrichedWinnerResults
+          ? { ...next, winnerResults: enrichedWinnerResults }
+          : next;
+        upsertSession(queryClient, normalizedNext);
+        patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, normalizedNext) ?? prev);
+        if (enrichedWinnerResults) {
+          queryClient.setQueryData(
+            gameKeys.winnerResultsScoped(sessionId, LIVE_WINNER_SCOPE),
+            enrichedWinnerResults,
+          );
         }
+        // Always refetch authenticated winner-results + chain plan/round-winners on terminal finish:
+        // public `game:finished` omits `owner` and chain round metadata.
+        invalidate(
+          gameKeys.session(sessionId),
+          gameKeys.chainRounds(sessionId),
+          gameKeys.chainRoundWinners(sessionId),
+          gameKeys.winnerResults(sessionId),
+        );
         onRoundEnded();
       }),
 
@@ -423,7 +451,12 @@ export function useArenaSocketSync({
           winnerWindowEndsAt: null,
         });
         patchSessionEverywhere(queryClient, sessionId, patchChainStart);
-        invalidate(gameKeys.session(sessionId), gameKeys.chainRounds(sessionId), cartelaKeys.myCartelas(sessionId));
+        invalidate(
+          gameKeys.session(sessionId),
+          gameKeys.chainRounds(sessionId),
+          gameKeys.chainRoundWinners(sessionId),
+          cartelaKeys.myCartelas(sessionId),
+        );
       }),
 
       socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, (payload) => {

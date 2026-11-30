@@ -11,4 +11,3 @@ export * from "./components/views/login-view";
 export * from "./components/views/register-view";
 export * from "./components/views/forgot-password-view";
 export * from "./components/views/connect-telegram-view";
-export * from "./components/views/guest-prompt-view";

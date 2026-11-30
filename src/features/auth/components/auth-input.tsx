@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useState, useId } from "react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { Eye, EyeOff } from "lucide-react";
 
 export interface AuthInputProps
   extends React.InputHTMLAttributes<HTMLInputElement> {
   label: string;
+  labelRight?: React.ReactNode;
   error?: string;
   helperText?: string;
   icon?: React.ReactNode;
@@ -17,6 +19,7 @@ export const AuthInput = React.forwardRef<HTMLInputElement, AuthInputProps>(
   (
     {
       label,
+      labelRight,
       error,
       helperText,
       icon,
@@ -29,6 +32,7 @@ export const AuthInput = React.forwardRef<HTMLInputElement, AuthInputProps>(
     ref,
   ) => {
     const id = useId();
+    const tAuthModal = useTranslations("authModal");
     const [showPassword, setShowPassword] = useState(false);
 
     const resolvedType = isPassword
@@ -39,12 +43,15 @@ export const AuthInput = React.forwardRef<HTMLInputElement, AuthInputProps>(
 
     return (
       <div className="w-full space-y-1.5 text-left">
-        <label
-          htmlFor={id}
-          className="block text-xs font-bold tracking-tight text-foreground"
-        >
-          {label}
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor={id}
+            className="block text-xs font-extrabold tracking-tight text-foreground"
+          >
+            {label}
+          </label>
+          {labelRight}
+        </div>
 
         <div className="relative flex items-center">
           {icon && (
@@ -59,9 +66,9 @@ export const AuthInput = React.forwardRef<HTMLInputElement, AuthInputProps>(
             type={resolvedType}
             disabled={disabled}
             className={cn(
-              "w-full rounded-2xl border border-border bg-surface-raised px-4 py-3 text-sm font-medium text-foreground transition-all duration-150",
+              "w-full rounded-2xl border border-border/80 bg-surface-raised px-4 py-3 text-sm font-medium text-foreground shadow-2xs transition-all duration-150",
               "placeholder:text-muted-foreground/60",
-              "focus:border-purple-600 focus:bg-card focus:outline-none focus:ring-2 focus:ring-purple-600/20 dark:focus:border-amber-500 dark:focus:ring-amber-500/20",
+              "focus:border-[#4C1D95] focus:bg-card focus:outline-none focus:ring-2 focus:ring-[#4C1D95]/18 dark:focus:border-[#F5C542] dark:focus:ring-[#F5C542]/20",
               "disabled:cursor-not-allowed disabled:opacity-50",
               icon && "pl-11",
               isPassword && "pr-11",
@@ -77,8 +84,12 @@ export const AuthInput = React.forwardRef<HTMLInputElement, AuthInputProps>(
               tabIndex={-1}
               onClick={() => setShowPassword((prev) => !prev)}
               disabled={disabled}
-              className="absolute right-3.5 flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground active:scale-95 disabled:pointer-events-none"
-              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute right-3 flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-card/60 hover:text-foreground active:scale-95 disabled:pointer-events-none"
+              aria-label={
+                showPassword
+                  ? tAuthModal("hidePassword")
+                  : tAuthModal("showPassword")
+              }
             >
               {showPassword ? (
                 <EyeOff className="h-4 w-4" />

@@ -86,6 +86,15 @@ async function postAuth(path: string, body: Record<string, unknown>, fallbackMes
     if (code === AUTH_ERROR.USER_BLOCKED || code === AUTH_ERROR.PHONE_NOT_SUPPORTED) {
       throw new Error(encodeAuthError(code, message));
     }
+    if (
+      response.status === 404 ||
+      /^Cannot (?:POST|GET) \//i.test(message)
+    ) {
+      throw new Error(encodeAuthError(AUTH_ERROR.ROUTE_UNAVAILABLE, message));
+    }
+    if (response.status >= 502) {
+      throw new Error(encodeAuthError(AUTH_ERROR.UNAVAILABLE));
+    }
     throw new Error(message);
   }
   return raw;

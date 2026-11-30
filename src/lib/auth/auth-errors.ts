@@ -16,6 +16,8 @@ export const AUTH_ERROR = {
   TICKET_EXPIRED: "TICKET_EXPIRED",
   /** Backend unreachable or too slow. */
   UNAVAILABLE: "AUTH_UNAVAILABLE",
+  /** Expected Telegram endpoint isn't deployed on the backend yet (e.g. 404). */
+  ROUTE_UNAVAILABLE: "AUTH_ROUTE_UNAVAILABLE",
 } as const;
 
 export type AuthErrorCode = (typeof AUTH_ERROR)[keyof typeof AUTH_ERROR];

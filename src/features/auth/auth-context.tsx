@@ -88,7 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { data: session, status, update: updateSession } = useSession();
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("guest_prompt");
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>("login");
   const [pendingPhoneTicket, setPendingPhoneTicket] = useState<string | null>(null);
   const [pendingPhoneExpiresAt, setPendingPhoneExpiresAt] = useState<string | null>(null);
   const [isConnectingTelegram, setIsConnectingTelegram] = useState(false);
@@ -165,7 +165,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (result.status === "needs_phone") {
             setPendingPhoneTicket(result.ticket);
             setPendingPhoneExpiresAt(result.expiresAt || null);
-            setAuthModalMode("link_phone");
+            // Unlinked silent startup opens the direct Phone + Password sheet first
+            // (with compact Connect Telegram / Create Account options); explicit Telegram
+            // taps jump directly into phone-sharing verification.
+            setAuthModalMode(options?.silent ? "login" : "link_phone");
             setAuthModalOpen(true);
             return "needs_phone";
           }
@@ -258,7 +261,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const sessionExpiredMsg =
             t("sessionExpired") || "Session expired. Please sign in again.";
           toast.info(sessionExpiredMsg, { id: "auth-session-expired" });
-          setAuthModalMode("guest_prompt");
+          setAuthModalMode("login");
           setAuthModalOpen(true);
         }
       } finally {
@@ -345,7 +348,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isAuthenticated]);
 
   const openAuthModal = useCallback(
-    (mode: AuthModalMode = "guest_prompt", ticket: string | null = null) => {
+    (mode: AuthModalMode = "login", ticket: string | null = null) => {
       if (ticket) {
         setPendingPhoneTicket(ticket);
       }
@@ -365,7 +368,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const requireAuth = useStableCallback(
-    (onAuthorized: () => void, promptMode: AuthModalMode = "guest_prompt") => {
+    (onAuthorized: () => void, promptMode: AuthModalMode = "login") => {
       if (isAuthenticated) {
         onAuthorized();
         return;

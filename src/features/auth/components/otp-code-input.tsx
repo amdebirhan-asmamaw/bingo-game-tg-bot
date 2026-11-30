@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
 import { RefreshCw } from "lucide-react";
@@ -26,6 +27,7 @@ export function OtpCodeInput({
   onResend,
   resendCooldownSeconds = 60,
 }: OtpCodeInputProps) {
+  const tAuthModal = useTranslations("authModal");
   const [timeLeft, setTimeLeft] = useState(resendCooldownSeconds);
   const [isResending, setIsResending] = useState(false);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -134,13 +136,13 @@ export function OtpCodeInput({
             onPaste={handlePaste}
             onFocus={(e) => e.target.select()}
             className={cn(
-              "h-12 w-full rounded-2xl border border-border bg-surface-raised text-center text-lg font-black text-foreground shadow-sm transition-all duration-150",
-              "focus:border-purple-600 focus:bg-card focus:outline-none focus:ring-2 focus:ring-purple-600/25 dark:focus:border-amber-500 dark:focus:ring-amber-500/25",
+              "h-12 w-full rounded-2xl border border-border/80 bg-surface-raised text-center text-lg font-black text-foreground shadow-sm transition-all duration-150",
+              "focus:border-[#4C1D95] focus:bg-card focus:outline-none focus:ring-2 focus:ring-[#4C1D95]/20 dark:focus:border-[#F5C542] dark:focus:ring-[#F5C542]/20",
               "disabled:cursor-not-allowed disabled:opacity-50",
-              digits[i] && "border-purple-600/40 bg-purple-600/5 dark:border-amber-500/40 dark:bg-amber-500/5",
+              digits[i] && "border-[#4C1D95]/40 bg-[#4C1D95]/5 dark:border-[#F5C542]/40 dark:bg-[#F5C542]/5",
               error && "border-rose-500 text-rose-500 focus:border-rose-500 focus:ring-rose-500/20",
             )}
-            aria-label={`Digit ${i + 1} of verification code`}
+            aria-label={tAuthModal("digitAria", { digit: i + 1 })}
           />
         ))}
       </div>
@@ -154,18 +156,18 @@ export function OtpCodeInput({
       {onResend && (
         <div className="flex items-center justify-center pt-1">
           {timeLeft > 0 ? (
-            <span className="text-xs text-muted-foreground font-medium">
-              Resend code in <strong className="text-foreground">{timeLeft}s</strong>
+            <span className="text-xs font-medium text-muted-foreground">
+              {tAuthModal("resendIn", { seconds: timeLeft })}
             </span>
           ) : (
             <button
               type="button"
               disabled={isResending || disabled}
               onClick={handleResend}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 hover:text-purple-600 dark:text-amber-400 dark:hover:text-amber-300 active:scale-95 transition-transform"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4C1D95] transition-transform hover:opacity-85 active:scale-95 dark:text-[#F5C542]"
             >
               <RefreshCw className={cn("h-3.5 w-3.5", isResending && "animate-spin")} />
-              <span>{isResending ? "Sending code..." : "Resend Code"}</span>
+              <span>{isResending ? tAuthModal("sendingCode") : tAuthModal("resendCode")}</span>
             </button>
           )}
         </div>

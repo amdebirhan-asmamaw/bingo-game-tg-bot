@@ -1,16 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Award, CheckCircle2, ChevronDown, ChevronUp, Eye, Layers } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
 import { haptics } from "@/lib/telegram/haptics";
 import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
-import { useChainRoundsQuery } from "../../games.queries";
-import type { GameSession } from "../../games.types";
 import { chainPrizeSummary } from "../../chain-prizes";
+import { isTerminalStatus } from "../../games.mappers";
+import { useChainRoundsQuery, useChainRoundWinnersQuery } from "../../games.queries";
+import type { ChainRoundResult, GameSession } from "../../games.types";
 import { getLocalizedRuleName } from "../../patterns/game-rule-catalog";
 import { GameCompactInfoBar } from "./game-compact-info-bar";
 
@@ -19,7 +20,6 @@ const ChainRoundsSheet = dynamic(() => import("./chain-rounds-sheet").then((m) =
   ssr: false,
 });
 
-
 interface CollapsibleLiveTopSectionProps {
   session: GameSession;
   ruleKey: string;
@@ -27,15 +27,15 @@ interface CollapsibleLiveTopSectionProps {
   myRegisteredCount: number;
   expanded: boolean;
   lastFinishedChainRound?: ChainRoundEvent | null;
-  /** Open the winning card(s) of a decided chain round. */
-  onViewRound?: (roundIndex: number) => void;
+  /** Open the winning card(s) of a decided chain round, optionally focused on one cartela. */
+  onViewRound?: (roundIndex: number, cartelaNumber?: number) => void;
 }
 
 /**
  * Live Play top section (mirrors mobile `CollapsibleLiveTopSection`):
  * - The `NOW PLAYING · rule | PRIZE | REG` bar is always visible so players know the pattern
  * - The `CalledBallStrip` info button (`expanded`) opens the chain round plan
- * - Decided chain rounds can be tapped to view their winning card(s)
+ * - Decided chain rounds (and every individual winner chip) can be tapped to view their winning card(s)
  */
 export function CollapsibleLiveTopSection({
   session,
@@ -52,12 +52,59 @@ export function CollapsibleLiveTopSection({
   const [roundsSheetOpen, setRoundsSheetOpen] = useState(false);
 
   const isChain = Boolean(session.isChainGame);
+  const isTerminal = isTerminalStatus(session.status);
   const { data: fetchedRounds = [] } = useChainRoundsQuery(session.id, isChain);
+  const { data: chainWinners } = useChainRoundWinnersQuery(
+    session.id,
+    Boolean(isChain && (isTerminal || (session.roundIndex ?? session.currentRound ?? 1) > 1)),
+  );
 
   const roundCount = Math.max(1, session.roundCount ?? 1);
   const currentRound = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
-  const roundResults = fetchedRounds.length > 0 ? fetchedRounds : (session.roundResults ?? []);
   const prizes = isChain ? chainPrizeSummary(session, fetchedRounds) : null;
+
+  // Merge `chainRounds`, `session.roundResults`, and `chainWinners` so decided rounds
+  // (including R2 and R3 on terminal finish) never go missing if one endpoint lagged.
+  const mergedRounds = useMemo<ChainRoundResult[]>(() => {
+    if (!isChain) return [];
+    const byRound = new Map<number, ChainRoundResult>();
+    const seed = (list: readonly ChainRoundResult[] | undefined) => {
+      if (!list) return;
+      for (const r of list) byRound.set(r.roundIndex, r);
+    };
+    seed(session.roundResults);
+    seed(fetchedRounds);
+
+    if (chainWinners?.rounds) {
+      for (const rw of chainWinners.rounds) {
+        const existing = byRound.get(rw.roundIndex);
+        const mappedWinners = rw.winnerResults.map((w) => ({
+          gameCartelaId: w.gameCartelaId,
+          cartelaNumber: w.cartelaNumber,
+          amount: w.amount,
+          owner: w.isMine ? ("ME" as const) : ("OTHER" as const),
+        }));
+        byRound.set(rw.roundIndex, {
+          roundIndex: rw.roundIndex,
+          gameRuleKey: existing?.gameRule?.key ?? existing?.gameRuleKey ?? rw.gameRuleKey ?? null,
+          gameRuleName: existing?.gameRule?.name ?? existing?.gameRuleName ?? rw.gameRuleName ?? null,
+          gameRule: existing?.gameRule ?? null,
+          prizeAmount: existing?.prizeAmount ?? rw.prizeAmount,
+          outcome: rw.outcome ?? rw.status,
+          state: rw.outcome ?? (rw.winnerResults.length > 0 ? "WON" : rw.status),
+          isDecided: true,
+          winners: mappedWinners.length > 0 ? mappedWinners : (existing?.winners ?? []),
+        });
+      }
+    }
+
+    return [...byRound.values()].sort((a, b) => a.roundIndex - b.roundIndex);
+  }, [isChain, session.roundResults, fetchedRounds, chainWinners]);
+
+  const decidedRounds = useMemo(
+    () => mergedRounds.filter((r) => r.isDecided !== false && (r.state === "WON" || r.state === "FORFEITED" || r.state === "NO_WINNER" || (r.winners && r.winners.length > 0) || (isTerminal && r.roundIndex <= currentRound))),
+    [mergedRounds, isTerminal, currentRound],
+  );
 
   return (
     <div className="space-y-1.5">
@@ -67,6 +114,7 @@ export function CollapsibleLiveTopSection({
         ruleName={ruleName}
         myRegisteredCount={myRegisteredCount}
         variant="livePlay"
+        onViewRound={onViewRound}
       />
 
       {isChain && (
@@ -108,10 +156,18 @@ export function CollapsibleLiveTopSection({
               <div className="grid grid-cols-5 gap-1">
                 {Array.from({ length: roundCount }, (_, idx) => {
                   const rNum = idx + 1;
-                  const entry = roundResults.find((r) => r.roundIndex === rNum);
-                  const decided = entry != null && entry.isDecided !== false;
-                  const current = rNum === currentRound && !decided;
-                  const done = decided || rNum < currentRound;
+                  const entry = mergedRounds.find((r) => r.roundIndex === rNum);
+                  const stateUpper = String(entry?.state ?? entry?.outcome ?? "").toUpperCase();
+                  const decided =
+                    entry != null &&
+                    (entry.isDecided === true ||
+                      stateUpper === "WON" ||
+                      stateUpper === "FORFEITED" ||
+                      stateUpper === "NO_WINNER");
+                  const isEndedRound =
+                    isTerminal && (session.status === "FINISHED" ? rNum <= currentRound : decided);
+                  const done = decided || isEndedRound || rNum < currentRound;
+                  const current = !isTerminal && rNum === currentRound && !decided;
                   const stepPrize = prizes?.perRound[idx] ?? entry?.prizeAmount ?? session.roundPrizes?.[idx];
                   return (
                     <button
@@ -155,14 +211,12 @@ export function CollapsibleLiveTopSection({
                 <span className="text-[9px] font-bold text-muted-foreground">{t("chainRulesAndPrizes")} →</span>
               </button>
 
-              {roundResults
-                .filter((r) => r.isDecided !== false)
-                .map((res) => {
-                  const hasWinners = Boolean(res.winners && res.winners.length > 0);
-                  return (
+              {decidedRounds.map((res) => {
+                const hasWinners = Boolean(res.winners && res.winners.length > 0);
+                return (
                   <div key={res.roundIndex} className="flex items-center justify-between gap-2 text-[10px]">
                     <span className="flex min-w-0 items-center gap-1 truncate text-muted-foreground">
-                      <Award className="h-3 w-3 text-amber-500" />
+                      <Award className="h-3 w-3 shrink-0 text-amber-500" />
                       R{res.roundIndex} ·{" "}
                       {getLocalizedRuleName(
                         res.gameRule?.key ?? res.gameRuleKey,
@@ -170,8 +224,29 @@ export function CollapsibleLiveTopSection({
                         res.gameRule?.name ?? res.gameRuleName,
                       )}
                     </span>
-                    <span className="flex shrink-0 items-center gap-1.5 font-black text-foreground tabular-nums">
-                      {hasWinners ? res.winners!.map((w) => `#${w.cartelaNumber}`).join(", ") : t("noWinnerTitle")}
+                    <span className="flex shrink-0 flex-wrap items-center justify-end gap-1 font-black text-foreground tabular-nums">
+                      {hasWinners ? (
+                        res.winners!.map((w) =>
+                          onViewRound ? (
+                            <button
+                              key={w.gameCartelaId ?? w.cartelaNumber}
+                              type="button"
+                              onClick={() => {
+                                haptics.selection();
+                                onViewRound(res.roundIndex, w.cartelaNumber);
+                              }}
+                              aria-label={`${t("viewWinningCard")} #${w.cartelaNumber}`}
+                              className="rounded-md border border-amber-500/40 bg-card px-1.5 py-0.5 text-[10px] font-black text-foreground active:scale-95"
+                            >
+                              #{w.cartelaNumber}
+                            </button>
+                          ) : (
+                            <span key={w.gameCartelaId ?? w.cartelaNumber}>#{w.cartelaNumber}</span>
+                          ),
+                        )
+                      ) : (
+                        <span className="text-muted-foreground">{t("noWinnerTitle")}</span>
+                      )}
                       {hasWinners && onViewRound && (
                         <button
                           type="button"
@@ -187,8 +262,8 @@ export function CollapsibleLiveTopSection({
                       )}
                     </span>
                   </div>
-                  );
-                })}
+                );
+              })}
             </div>
           )}
         </div>
@@ -201,9 +276,9 @@ export function CollapsibleLiveTopSection({
           onClose={() => setRoundsSheetOpen(false)}
           onViewRound={
             onViewRound
-              ? (roundIndex) => {
+              ? (roundIndex, cartelaNumber) => {
                   setRoundsSheetOpen(false);
-                  onViewRound(roundIndex);
+                  onViewRound(roundIndex, cartelaNumber);
                 }
               : undefined
           }

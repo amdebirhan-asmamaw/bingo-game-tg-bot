@@ -1,5 +1,29 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { SessionProvider as NextAuthSessionProvider } from "next-auth/react";
+import { NextIntlClientProvider } from "next-intl";
+
+const SessionProvider = NextAuthSessionProvider as React.ComponentType<{
+  session: null;
+  children?: React.ReactNode;
+}>;
+const IntlProvider = NextIntlClientProvider as React.ComponentType<{
+  locale: string;
+  messages: typeof enMessages;
+  children?: React.ReactNode;
+}>;
+import enMessages from "../messages/en.json";
+import amMessages from "../messages/am.json";
+import omMessages from "../messages/om.json";
+import tiMessages from "../messages/ti.json";
+import { TmaProvider } from "../lib/telegram/tma-provider";
+import { AuthProvider } from "../features/auth/auth-context";
+import { AuthModalContent } from "../features/auth/components/auth-modal";
 import {
   SESSION_EXPIRY_COOLDOWN_MS,
   SessionExpiryCoordinator,
@@ -221,5 +245,89 @@ describe("Authentication Flow & BFF Guards", () => {
       "Welcome bonus was already claimed on this device.",
     );
     assert.equal(getWelcomeBonusDeniedMessage(null), null);
+  });
+
+  it("renders direct Phone + Password Sign In inputs by default without 3 choice buttons", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderSheet = (
+      mode: "login" | "register" | "link_phone" | "forgot_password",
+      locale: "en" | "am" = "en",
+    ) =>
+      renderToStaticMarkup(
+        React.createElement(
+          SessionProvider,
+          { session: null },
+          React.createElement(
+            TmaProvider,
+            null,
+            React.createElement(
+              QueryClientProvider,
+              { client: qc },
+              React.createElement(
+                IntlProvider,
+                { locale, messages: locale === "am" ? amMessages : enMessages },
+                React.createElement(
+                  AuthProvider,
+                  null,
+                  React.createElement(AuthModalContent, {
+                    authModalMode: mode,
+                    pendingPhoneTicket: mode === "link_phone" ? "ticket-1" : null,
+                    pendingPhoneExpiresAt: null,
+                    openAuthModal: () => {},
+                    closeAuthModal: () => {},
+                    refetchUser: async () => undefined,
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+    const loginEn = renderSheet("login", "en");
+    assert.match(loginEn, /type="tel"/);
+    assert.match(loginEn, /type="password"/);
+    assert.match(loginEn, /role="tab"[^>]*aria-selected="true"[^>]*>Sign In<\/button>/);
+    assert.match(loginEn, /Forgot password\?/);
+    assert.doesNotMatch(loginEn, /Join Friends Bingo to Play/);
+    assert.doesNotMatch(loginEn, /Sign In with Phone/);
+
+    const loginAm = renderSheet("login", "am");
+    assert.match(loginAm, /የኢትዮጵያ ስልክ ቁጥር/);
+    assert.match(loginAm, /የይለፍ ቃል/);
+    assert.match(loginAm, /ግባ/);
+    assert.match(loginAm, /መለያ ፍጠር/);
+
+    const registerEn = renderSheet("register", "en");
+    assert.match(registerEn, /Step 1 of 2/);
+    assert.match(registerEn, /10 Free Bonus Cartelas/);
+    assert.match(registerEn, /Continue to Verification/);
+
+    const linkPhoneEn = renderSheet("link_phone", "en");
+    assert.match(linkPhoneEn, /Use phone &amp; password instead/);
+  });
+
+  it("keeps authModal & telegramConnect keys consistent across en, am, om, ti", () => {
+    const bundles = [enMessages, amMessages, omMessages, tiMessages];
+    const baseAuthModalKeys = Object.keys(enMessages.authModal).sort();
+    const baseTelegramKeys = Object.keys(enMessages.telegramConnect).sort();
+    for (const bundle of bundles) {
+      assert.deepEqual(Object.keys(bundle.authModal).sort(), baseAuthModalKeys);
+      assert.deepEqual(Object.keys(bundle.telegramConnect).sort(), baseTelegramKeys);
+    }
+
+    const root = join(process.cwd(), "src");
+    for (const rel of [
+      "features/auth/auth-context.tsx",
+      "components/shared/header.tsx",
+      "features/wallet/components/wallet-guest-gate.tsx",
+      "features/games/components/arena/arena-registration-panel.tsx",
+      "features/games/components/live-arena-view.tsx",
+      "app/[locale]/play/big-game/page.tsx",
+      "app/[locale]/wallet/page.tsx",
+    ]) {
+      const content = readFileSync(join(root, rel), "utf8");
+      assert.ok(!content.includes("guest_prompt"), `${rel} should default to direct login`);
+    }
   });
 });

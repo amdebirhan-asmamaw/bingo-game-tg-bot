@@ -250,7 +250,9 @@ export function HistoryCartelaDetailSheet({
                                 : "border border-border bg-surface-raised text-foreground",
                       )}
                     >
-                      {isFree ? <span className="text-[8px] font-black">{t("arena.free")}</span> : num}
+                      <span className={cn("relative z-20", isFree && "text-[8px] font-black")}>
+                        {isFree ? t("arena.free") : num}
+                      </span>
                     </div>
                   );
                 })}

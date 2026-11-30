@@ -22,7 +22,7 @@ export function CartelaPatternOverlaySvg({ overlay }: { overlay: CartelaPatternO
     <svg
       viewBox="0 0 100 100"
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+      className="pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible"
     >
       {overlay.squares.map((sq, idx) => {
         const inset = 1.6;
@@ -40,7 +40,8 @@ export function CartelaPatternOverlaySvg({ overlay }: { overlay: CartelaPatternO
             rx={3}
             fill="none"
             stroke="#E53935"
-            strokeWidth={1.8}
+            strokeOpacity={0.9}
+            strokeWidth={1.5}
           />
         );
       })}
@@ -55,7 +56,8 @@ export function CartelaPatternOverlaySvg({ overlay }: { overlay: CartelaPatternO
             r={7.8}
             fill="none"
             stroke="#E53935"
-            strokeWidth={1.7}
+            strokeOpacity={0.9}
+            strokeWidth={1.5}
           />
         );
       })}
@@ -72,8 +74,8 @@ export function CartelaPatternOverlaySvg({ overlay }: { overlay: CartelaPatternO
             <polyline
               points={points}
               fill="none"
-              stroke="rgba(0,0,0,0.22)"
-              strokeWidth={3.2}
+              stroke="rgba(0,0,0,0.16)"
+              strokeWidth={2.2}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -81,7 +83,8 @@ export function CartelaPatternOverlaySvg({ overlay }: { overlay: CartelaPatternO
               points={points}
               fill="none"
               stroke="#E53935"
-              strokeWidth={2.0}
+              strokeOpacity={0.86}
+              strokeWidth={1.4}
               strokeLinecap="round"
               strokeLinejoin="round"
             />

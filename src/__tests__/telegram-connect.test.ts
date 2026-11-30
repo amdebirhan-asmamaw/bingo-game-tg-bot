@@ -32,6 +32,11 @@ test("unknown errors decode to a plain message; coded ones keep their message", 
   );
   assert.equal(unsupported.code, AUTH_ERROR.PHONE_NOT_SUPPORTED);
   assert.equal(unsupported.message, "Only Ethio Telecom numbers");
+  const routeUnavailable = new AuthFlowError(
+    decodeAuthError(encodeAuthError(AUTH_ERROR.ROUTE_UNAVAILABLE, "Cannot POST /auth/telegram/complete-contact")),
+    "fallback",
+  );
+  assert.equal(routeUnavailable.code, AUTH_ERROR.ROUTE_UNAVAILABLE);
   assert.equal(new AuthFlowError(decodeAuthError(AUTH_ERROR.CONTACT_PENDING), "fallback").message, "fallback");
 });
 

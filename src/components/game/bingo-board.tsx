@@ -125,11 +125,9 @@ export function BingoBoard({
               key={idx}
               className={cn("flex items-center justify-center", CELL_SIZE[size], cellClass(state, size))}
             >
-              {isFree ? (
-                <span className={size === "md" ? "text-[8px] font-black" : undefined}>{freeLabel ?? "★"}</span>
-              ) : (
-                (value ?? "")
-              )}
+              <span className={cn("relative z-20", isFree && size === "md" && "text-[8px] font-black")}>
+                {isFree ? (freeLabel ?? "★") : (value ?? "")}
+              </span>
             </div>
           );
         })}

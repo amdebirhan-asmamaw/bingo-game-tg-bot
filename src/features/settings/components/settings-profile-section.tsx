@@ -17,6 +17,7 @@ import { formatEtb } from "@/lib/utils/money.util";
 
 export function SettingsProfileSection() {
   const t = useTranslations();
+  const tAuthModal = useTranslations("authModal");
   const { user, isLoading: isUserLoading, isAuthenticated, openAuthModal } = useAuth();
   const { data: wallet } = useWalletQuery();
 
@@ -58,9 +59,9 @@ export function SettingsProfileSection() {
           <UserIcon className="h-7 w-7" />
         </div>
         <div>
-          <h2 className="text-base font-black text-foreground">Guest Player</h2>
+          <h2 className="text-base font-black text-foreground">{tAuthModal("guestCardTitle")}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Sign in to sync your wallet, customize your avatar, and manage security & gameplay preferences.
+            {tAuthModal("guestCardSubtitle")}
           </p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 pt-1">
@@ -72,7 +73,7 @@ export function SettingsProfileSection() {
             }}
             className="rounded-2xl bg-[#4C1D95] py-2.5 text-xs font-black text-white shadow-sm transition active:scale-95 dark:bg-[#F5C542] dark:text-[#0D0A14]"
           >
-            Sign In
+            {tAuthModal("signInAction")}
           </button>
           <button
             type="button"
@@ -82,7 +83,7 @@ export function SettingsProfileSection() {
             }}
             className="rounded-2xl border border-border bg-surface-raised py-2.5 text-xs font-bold text-foreground transition active:scale-95"
           >
-            Create Account
+            {tAuthModal("createAccountAction")}
           </button>
         </div>
       </div>
