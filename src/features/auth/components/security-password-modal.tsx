@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { Modal } from "@/components/ui/modal";
 import { useChangePasswordMutation, useRequestSetPasswordOtpMutation, useSetPasswordMutation } from "../auth.queries";
 import { getAuthErrorMessage } from "../auth-errors";
 import { OtpCodeInput } from "./otp-code-input";
@@ -128,8 +129,7 @@ function SecurityPasswordModalForm({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in-0">
-      <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl space-y-4">
+    <Modal onClose={onClose} className="max-w-sm space-y-4 p-5">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div className="flex items-center gap-2">
@@ -264,7 +264,6 @@ function SecurityPasswordModalForm({
             )}
           </form>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

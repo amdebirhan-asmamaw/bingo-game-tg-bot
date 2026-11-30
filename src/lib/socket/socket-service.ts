@@ -1,5 +1,6 @@
 import { io, Socket } from "socket.io-client";
 import { resolveSocketUrl } from "@/config/app-config";
+import { getDeviceId } from "@/lib/auth/device-id";
 import { apiClient } from "@/lib/http/api-client";
 import { SocketTokenCache } from "./socket-token-cache";
 
@@ -7,7 +8,6 @@ export type SocketEventListener = (data: unknown) => void;
 type StatusListener = (connected: boolean) => void;
 type ReconnectListener = () => void;
 
-const DEVICE_ID_STORAGE_KEY = "fb_tma_device_id";
 const JOIN_ACK_TIMEOUT_MS = 3_000;
 const JOIN_RETRY_DELAY_MS = 1_500;
 const MAX_JOIN_RETRIES = 4;
@@ -19,22 +19,6 @@ const MAX_AUTH_FAILURES = 2;
 const AUTH_RETRY_AFTER_GUEST_MS = 30_000;
 const LIVENESS_ACK_TIMEOUT_MS = 2_000;
 const LIVENESS_MIN_INTERVAL_MS = 3_000;
-
-function getOrCreateDeviceId(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    const existing = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
-    if (existing) return existing;
-    const generated =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `tma-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
-    return generated;
-  } catch {
-    return "";
-  }
-}
 
 async function fetchScopedSocketToken(): Promise<string> {
   try {
@@ -127,7 +111,8 @@ class SocketService {
       path: "/socket.io",
       // Fresh server-minted access token from the HTTP-only session on every (re)connect.
       auth: (cb) => {
-        const deviceId = this.deviceIdOverride || getOrCreateDeviceId();
+        // Same per-install id as the auth session (one device, one id on the backend).
+        const deviceId = this.deviceIdOverride || getDeviceId();
         const send = (token: string) => {
           this.connectedWithToken = Boolean(token);
           cb({

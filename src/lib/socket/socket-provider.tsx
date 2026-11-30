@@ -1,20 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useSyncExternalStore } from "react";
 import { useSession } from "next-auth/react";
 import { socketService } from "./socket-service";
-
-interface SocketContextType {
-  isConnected: boolean;
-  joinSession: (sessionId: string) => void;
-  leaveSession: (sessionId: string) => void;
-  on: (event: string, callback: (data: unknown) => void) => () => void;
-}
-
-// Stable functions: consumers can safely list them as effect dependencies.
-const joinSession = (sessionId: string) => socketService.joinSession(sessionId);
-const leaveSession = (sessionId: string) => socketService.leaveSession(sessionId);
-const on = (event: string, callback: (data: unknown) => void) => socketService.on(event, callback);
 
 const subscribeStatus = (onChange: () => void) => socketService.onStatusChange(() => onChange());
 const getStatus = () => socketService.isConnected();
@@ -35,15 +23,12 @@ export function useInSessionRoom(): boolean {
   return useSyncExternalStore(subscribeRoomMembership, getRoomMembership, getServerRoomMembership);
 }
 
-const SocketContext = createContext<SocketContextType>({
-  isConnected: false,
-  joinSession,
-  leaveSession,
-  on,
-});
-
+/**
+ * Owns the socket lifecycle (connect, resume, auth handshake). Status is read with
+ * `useSocketConnected()` / `useInSessionRoom()` (external store), not through context,
+ * so a connect/disconnect re-renders only the components that show it.
+ */
 export function SocketProvider({ children }: { children: React.ReactNode }) {
-  const isConnected = useSocketConnected();
   const { data: session, status } = useSession();
   const prevAuthKeyRef = useRef<string | null>(null);
 
@@ -78,14 +63,5 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     prevAuthKeyRef.current = authKey;
   }, [status, session?.authenticated, session?.error, session?.user?.id]);
 
-  const value = React.useMemo(
-    () => ({ isConnected, joinSession, leaveSession, on }),
-    [isConnected],
-  );
-
-  return <SocketContext.Provider value={value}>{children}</SocketContext.Provider>;
-}
-
-export function useSocket() {
-  return useContext(SocketContext);
+  return <>{children}</>;
 }

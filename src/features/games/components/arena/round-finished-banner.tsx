@@ -5,7 +5,7 @@ import { ArrowRight, Award, LayoutGrid, Timer, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { fireConfetti } from "@/lib/effects/confetti";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import type { SessionWinnerResult } from "../../games.types";
 
@@ -66,7 +66,7 @@ export function RoundFinishedBanner({
               {noWinner
                 ? t("noWinnerTitle")
                 : iWon
-                  ? `${t("youWon")} +${myTotal.toLocaleString()} ${CURRENCY}`
+                  ? `${t("youWon")} +${formatEtb(myTotal)}`
                   : t("roundFinishedTitle")}
             </p>
             <p
@@ -134,7 +134,7 @@ export function RoundFinishedBanner({
             >
               <Award className="h-3 w-3 text-amber-400" />
               <span>#{w.cartelaNumber}</span>
-              <span className="opacity-80">· {w.amount.toLocaleString()} {CURRENCY}</span>
+              <span className="opacity-80">· {formatEtb(w.amount)}</span>
             </span>
           ))}
         </div>

@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { leaderboardApi, type LeaderboardPeriod } from "@/features/leaderboard/leaderboard.api";
+import type { LeaderboardPeriod } from "@/features/leaderboard/leaderboard.api";
+import { useChampionsQuery } from "@/features/leaderboard/leaderboard.queries";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
 
@@ -19,11 +19,7 @@ export default function LeaderboardPage() {
   const t = useTranslations();
   const [period, setPeriod] = useState<LeaderboardPeriod>("TODAY");
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["leaderboard", "champions", period],
-    queryFn: () => leaderboardApi.getChampions(period),
-    staleTime: 1000 * 60 * 2,
-  });
+  const { data, isLoading, isError, refetch } = useChampionsQuery(period);
 
   const entries = data?.entries ?? [];
   const top1 = entries.find((i) => i.rank === 1);

@@ -8,7 +8,7 @@ import { haptics } from "@/lib/telegram/haptics";
 import { resolveBigGamePhase } from "../domain/big-game-phase";
 import { useBigGameCurrentQuery, useDisplayConfig } from "../games.queries";
 import type { GameSession, OperationsSnapshot } from "../games.types";
-import { useServerNow } from "../hooks/use-server-now";
+import { useRerenderAt } from "../hooks/use-server-now";
 
 const DISMISS_STORAGE_KEY = "fb_big_game_prompt_dismissed_key";
 
@@ -50,7 +50,12 @@ export function BigGameLivePromptBanner({
   const t = useTranslations("arena");
   const { data: displayConfig } = useDisplayConfig();
   const { data: bigGame } = useBigGameCurrentQuery();
-  const nowMs = useServerNow();
+  // The Big Game phase only changes at these deadlines: no 1s re-render of the banner.
+  const nowMs = useRerenderAt([
+    bigGame?.session?.registrationOpensAt,
+    bigGame?.session?.scheduledStartAt,
+    bigGame?.session?.nextRoundStartsAt,
+  ]);
   const [dismissedKey, setDismissedKey] = useState<string | null>(() => readDismissedKey());
 
   const computed = useMemo(() => {

@@ -8,7 +8,19 @@ export const cartelaKeys = {
   myCartelas: (sessionId: string) => [...cartelaKeys.all, "my", sessionId] as const,
   catalog: () => [...cartelaKeys.all, "catalog"] as const,
   board: (cartelaId: string) => [...cartelaKeys.all, "board", cartelaId] as const,
+  sessionBoard: (cartelaId: string, sessionId?: string) =>
+    [...cartelaKeys.all, "board", cartelaId, sessionId ?? null] as const,
 };
+
+/** One cartela's board (immutable): shared by the bulk review, history and previews. */
+export function useCartelaBoardQuery(cartelaId: string | null | undefined, sessionId?: string, enabled = true) {
+  return useQuery({
+    queryKey: cartelaKeys.sessionBoard(cartelaId ?? "", sessionId),
+    queryFn: () => cartelasApi.getBoard(cartelaId!, sessionId),
+    enabled: Boolean(cartelaId) && enabled,
+    staleTime: 10 * 60_000,
+  });
+}
 
 export function useMyCartelas(sessionId?: string) {
   const { data: session, status } = useSession();

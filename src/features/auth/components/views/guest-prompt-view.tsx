@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import React from "react";
 import { AuthModalMode } from "../../auth.types";
 import { useTma } from "@/lib/telegram/tma-provider";
-import { useAuth } from "../../use-auth";
+import { useAuth, useAuthModal } from "../../use-auth";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
 import { Send, LogIn, UserPlus, Sparkles } from "lucide-react";
@@ -16,7 +16,8 @@ interface GuestPromptViewProps {
 
 export function GuestPromptView({ onSuccess, onNavigate }: GuestPromptViewProps) {
   const { isTma, initData } = useTma();
-  const { connectWithTelegram, isConnectingTelegram } = useAuth();
+  const { connectWithTelegram } = useAuth();
+  const { isConnectingTelegram } = useAuthModal();
   const tConnect = useTranslations("telegramConnect");
 
   // One shared sign-in request (auth context): a linked account signs in, an

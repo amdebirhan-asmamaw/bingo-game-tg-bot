@@ -1,7 +1,8 @@
 "use client";
 
 import { memo, useMemo, useRef } from "react";
-import { Check } from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { Check, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSecondsUntil } from "@/features/games/hooks/use-server-now";
 import { haptics } from "@/lib/telegram/haptics";
@@ -86,39 +87,54 @@ function HoldTimerBadge({ expiresAt }: { expiresAt: string }) {
   const seconds = useSecondsUntil(expiresAt);
   if (seconds <= 0) return null;
   return (
-    <span className="pointer-events-none absolute -right-0.5 -top-1 rounded-full bg-[#F5C542] px-1 text-[8px] font-black leading-tight tabular-nums text-[#2B0A57] shadow-sm">
+    <span className="pointer-events-none absolute -right-0.5 -top-1 rounded-full bg-[#F5C542] px-1 text-[8px] font-black leading-tight tabular-nums text-[#2B0A57]">
       {seconds}s
     </span>
   );
 }
 
 const LONG_PRESS_MS = 450;
+const COLUMNS = 8;
+/** Row height before measuring (cell ~36px + 4px gap). */
+const ESTIMATED_ROW_PX = 40;
 
-const PickerCell = memo(function PickerCell({
-  item,
-  selected,
-  selectMode,
-  disabled,
-  labels,
-  onSelectTap,
-  onSinglePreviewTap,
-  onOwnedTap,
-  onLongPress,
-  dimmed = false,
-}: {
-  item: PickerItem;
+interface PickerCellProps {
+  // Primitive props only: socket/poll updates rebuild item objects, but a cell whose
+  // own values didn't change skips re-rendering (with stable callbacks from the parent).
+  id: string;
+  cartelaNumber: number;
+  state: PickerCellState;
+  expiresAt?: string;
   selected: boolean;
   selectMode: boolean;
   disabled: boolean;
+  dimmed: boolean;
+  pending: boolean;
   labels: ChipLabels;
   onSelectTap: (id: string) => void;
   onSinglePreviewTap: (item: PickerItem) => void;
   onOwnedTap?: (item: PickerItem) => void;
   /** Mobile: long-press an available card to start multi-select with it. */
   onLongPress?: (item: PickerItem) => void;
-  dimmed?: boolean;
-}) {
-  const spec = resolveChipVisual(item, selected, selectMode, disabled, labels);
+}
+
+const PickerCell = memo(function PickerCell({
+  id,
+  cartelaNumber,
+  state,
+  expiresAt,
+  selected,
+  selectMode,
+  disabled,
+  dimmed,
+  pending,
+  labels,
+  onSelectTap,
+  onSinglePreviewTap,
+  onOwnedTap,
+  onLongPress,
+}: PickerCellProps) {
+  const spec = resolveChipVisual({ id, cartelaNumber, state, expiresAt }, selected, selectMode, disabled, labels);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
 
@@ -128,12 +144,12 @@ const PickerCell = memo(function PickerCell({
   };
   const startPress = () => {
     longPressed.current = false;
-    if (!onLongPress || selectMode || item.state !== "available" || disabled) return;
+    if (!onLongPress || selectMode || state !== "available" || disabled) return;
     cancelPress();
     pressTimer.current = setTimeout(() => {
       longPressed.current = true;
       haptics.impact("medium");
-      onLongPress(item);
+      onLongPress({ id, cartelaNumber, state, expiresAt });
     }, LONG_PRESS_MS);
   };
 
@@ -143,26 +159,28 @@ const PickerCell = memo(function PickerCell({
       return;
     }
     haptics.selection();
-    if (item.state === "mine") {
-      onOwnedTap?.(item);
+    const tapped: PickerItem = { id, cartelaNumber, state, expiresAt };
+    if (state === "mine") {
+      onOwnedTap?.(tapped);
       return;
     }
-    if (item.state === "heldByMe") {
-      onSinglePreviewTap(item);
+    if (state === "heldByMe") {
+      onSinglePreviewTap(tapped);
       return;
     }
     if (selectMode) {
-      onSelectTap(item.id);
+      onSelectTap(id);
     } else {
-      onSinglePreviewTap(item);
+      onSinglePreviewTap(tapped);
     }
   };
 
   return (
     <button
       type="button"
-      disabled={!spec.interactive}
+      disabled={!spec.interactive || pending}
       aria-pressed={selected}
+      aria-busy={pending || undefined}
       onClick={handleClick}
       onPointerDown={startPress}
       onPointerUp={cancelPress}
@@ -170,29 +188,34 @@ const PickerCell = memo(function PickerCell({
       onPointerCancel={cancelPress}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        "relative flex aspect-[1.2/1] w-full touch-manipulation select-none items-center justify-center rounded-[10px] border px-0.5 transition [-webkit-touch-callout:none] active:scale-95",
+        // Many of these on screen: transform-only transition, no shadows/rings (cheap paint).
+        "relative flex aspect-[1.2/1] w-full touch-manipulation select-none items-center justify-center rounded-[10px] border px-0.5 transition-transform [-webkit-touch-callout:none] active:scale-95",
         dimmed && "opacity-40",
         spec.isTextStatus ? "text-[9px] font-extrabold tracking-tight" : "text-[11px] font-black tabular-nums",
         selected
-          ? "border-[#F5C542] bg-[#F5C542] text-[#2B0A57] shadow-sm ring-1 ring-[#F5C542]/70"
-          : item.state === "available"
-            ? "border-chip-available-border bg-chip-available text-white shadow-xs"
-            : item.state === "mine"
+          ? "border-[#2B0A57]/40 bg-[#F5C542] text-[#2B0A57]"
+          : state === "available"
+            ? "border-chip-available-border bg-chip-available text-white"
+            : state === "mine"
               ? "border-emerald-500/55 bg-emerald-500/20 text-emerald-800 dark:text-emerald-300"
-              : item.state === "heldByMe"
+              : state === "heldByMe"
                 ? "border-[#F5C542] bg-amber-500/20 text-amber-800 dark:text-[#F5C542]"
                 : "border-border/50 bg-surface-muted/85 text-muted-foreground/65",
       )}
     >
-      <span className="truncate leading-none">{spec.primaryText}</span>
+      {pending ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+      ) : (
+        <span className="truncate leading-none">{spec.primaryText}</span>
+      )}
 
       {spec.showCheckBadge && (
-        <span className="pointer-events-none absolute -right-0.5 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#2B0A57] text-[#F5C542] shadow-sm">
+        <span className="pointer-events-none absolute -right-0.5 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#2B0A57] text-[#F5C542]">
           <Check className="h-2.5 w-2.5 stroke-[3.5]" />
         </span>
       )}
 
-      {spec.showHoldTimer && item.expiresAt && <HoldTimerBadge expiresAt={item.expiresAt} />}
+      {spec.showHoldTimer && expiresAt && <HoldTimerBadge expiresAt={expiresAt} />}
     </button>
   );
 });
@@ -208,13 +231,17 @@ interface CartelaPickerGridProps {
   onLongPressSelect?: (item: PickerItem) => void;
   /** Selection cap reached: unselected available cards are dimmed (tapping explains why). */
   capReached?: boolean;
+  /** Card whose single hold request is in flight (shows a spinner). */
+  pendingId?: string | null;
   isLoading?: boolean;
   disabled?: boolean;
 }
 
 /**
- * Unconditional 8-column registration grid matching mobile `RegistrationCartelaGrid`
+ * 8-column registration grid matching mobile `RegistrationCartelaGrid`
  * (`crossAxisCount: 8, crossAxisSpacing: 4, mainAxisSpacing: 4, childAspectRatio: 1.2`).
+ * The whole catalog (up to ~10k cards) scrolls continuously, but rows are virtualized:
+ * only the rows on screen (plus a small overscan) are mounted.
  */
 export function CartelaPickerGrid({
   items,
@@ -226,6 +253,7 @@ export function CartelaPickerGrid({
   onOwnedPreview,
   onLongPressSelect,
   capReached = false,
+  pendingId = null,
   isLoading = false,
   disabled = false,
 }: CartelaPickerGridProps) {
@@ -244,6 +272,16 @@ export function CartelaPickerGrid({
     () => buildPickerBatch(items, shuffledIds, "", items.length),
     [items, shuffledIds],
   );
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line react-hooks/incompatible-library -- React Compiler is off; read directly each render
+  const virtualizer = useVirtualizer({
+    count: Math.ceil(visible.length / COLUMNS),
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ESTIMATED_ROW_PX,
+    overscan: 6,
+    initialRect: { width: 360, height: 420 },
+  });
 
   if (isLoading) {
     return (
@@ -264,24 +302,51 @@ export function CartelaPickerGrid({
   }
 
   return (
-    <div className="max-h-[54dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-1.5 shadow-sm">
-    <div data-testid="registration-cartela-grid" className="grid grid-cols-8 gap-1">
-      {visible.map((item) => (
-        <PickerCell
-          key={item.id}
-          item={item}
-          selected={selectedIds.has(item.id)}
-          selectMode={selectMode}
-          disabled={disabled}
-          labels={labels}
-          onSelectTap={onToggleSelect}
-          onSinglePreviewTap={onHoldPreview}
-          onOwnedTap={onOwnedPreview}
-          onLongPress={onLongPressSelect}
-          dimmed={capReached && selectMode && !selectedIds.has(item.id) && item.state === "available"}
-        />
-      ))}
-    </div>
+    <div
+      ref={scrollRef}
+      className="max-h-[54dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-1.5"
+    >
+      <div
+        data-testid="registration-cartela-grid"
+        className="relative w-full"
+        style={{ height: virtualizer.getTotalSize() }}
+      >
+        {virtualizer.getVirtualItems().map((row) => {
+          const rowItems = visible.slice(row.index * COLUMNS, row.index * COLUMNS + COLUMNS);
+          return (
+            <div
+              key={row.key}
+              data-index={row.index}
+              ref={virtualizer.measureElement}
+              className="absolute left-0 top-0 grid w-full grid-cols-8 gap-1 pb-1"
+              style={{ transform: `translateY(${row.start}px)` }}
+            >
+              {rowItems.map((item) => {
+                const selected = selectedIds.has(item.id);
+                return (
+                  <PickerCell
+                    key={item.id}
+                    id={item.id}
+                    cartelaNumber={item.cartelaNumber}
+                    state={item.state}
+                    expiresAt={item.expiresAt}
+                    selected={selected}
+                    selectMode={selectMode}
+                    disabled={disabled}
+                    dimmed={capReached && selectMode && !selected && item.state === "available"}
+                    pending={pendingId === item.id}
+                    labels={labels}
+                    onSelectTap={onToggleSelect}
+                    onSinglePreviewTap={onHoldPreview}
+                    onOwnedTap={onOwnedPreview}
+                    onLongPress={onLongPressSelect}
+                  />
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

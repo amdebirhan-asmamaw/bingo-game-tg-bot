@@ -1,11 +1,12 @@
 "use client";
 
+import { BingoBoard, PREVIEW_CELLS } from "@/components/game/bingo-board";
 import React, { useMemo, useState } from "react";
 import { BookOpen, Palette, Search, Sparkles, Ticket } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Link } from "@/i18n/navigation";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { useBigGameCurrentQuery, useCurrentOperations } from "@/features/games";
 import { evaluateCartelaRule } from "@/features/games/cartela-pattern-evaluator";
 import { readPersistedMarks } from "@/features/games/hooks/use-arena-marks";
@@ -278,26 +279,15 @@ export default function CartelasPage() {
                 className="flex items-center gap-3 rounded-2xl border border-border bg-surface-raised p-3"
               >
                 {/* Mini 5x5 Blueprint */}
-                <div className="grid shrink-0 grid-cols-5 gap-0.5 rounded-xl border border-border bg-card p-1.5">
-                  {Array.from({ length: 25 }, (_, cellIdx) => {
-                    const hit = activeCells.has(cellIdx);
-                    const isCenter = cellIdx === FREE_CELL_INDEX;
-                    return (
-                      <div
-                        key={cellIdx}
-                        className={`flex h-3 w-3 items-center justify-center rounded-[3px] text-[7px] font-black ${
-                          hit
-                            ? "bg-amber-500 text-slate-950"
-                            : isCenter
-                              ? "bg-emerald-500/30 text-emerald-500"
-                              : "bg-surface-muted"
-                        }`}
-                      >
-                        {isCenter ? "★" : ""}
-                      </div>
-                    );
-                  })}
-                </div>
+                <BingoBoard
+                  className="shrink-0 rounded-xl border border-border bg-card p-1.5"
+                  cells={PREVIEW_CELLS}
+                  size="xs"
+                  showHeader={false}
+                  stateOf={(cellIdx) =>
+                    activeCells.has(cellIdx) ? "hit" : cellIdx === FREE_CELL_INDEX ? "free" : "plain"
+                  }
+                />
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-xs font-extrabold leading-tight text-foreground">

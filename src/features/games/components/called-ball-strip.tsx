@@ -3,7 +3,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { ChevronUp, Info, LayoutGrid, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useSocket } from "@/lib/socket/socket-provider";
+import { useSocketConnected } from "@/lib/socket/socket-provider";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
 import { useSecondsUntil } from "../hooks/use-server-now";
@@ -83,7 +83,7 @@ export const CalledBallStrip = memo(function CalledBallStrip({
   sticky = true,
 }: CalledBallStripProps) {
   const t = useTranslations("arena");
-  const { isConnected } = useSocket();
+  const isConnected = useSocketConnected();
   const [showBoard, setShowBoard] = useState(lockExpanded);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -92,9 +92,11 @@ export const CalledBallStrip = memo(function CalledBallStrip({
 
   // Keep the newest previous balls visible at the front whenever a new ball arrives.
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollLeft = 0;
-    }
+    // Next frame: don't force a synchronous layout right after the cards re-rendered.
+    const id = requestAnimationFrame(() => {
+      if (scrollRef.current && scrollRef.current.scrollLeft !== 0) scrollRef.current.scrollLeft = 0;
+    });
+    return () => cancelAnimationFrame(id);
   }, [latest?.order]);
 
   const hasClaimChips =
@@ -107,7 +109,7 @@ export const CalledBallStrip = memo(function CalledBallStrip({
   return (
     <div
       className={cn(
-        "space-y-1.5 rounded-2xl border border-live-cluster-border bg-live-cluster/95 p-2 shadow-sm backdrop-blur-md",
+        "space-y-1.5 rounded-2xl border border-live-cluster-border bg-live-cluster p-2 shadow-sm",
         sticky && "sticky top-12 z-30",
       )}
     >

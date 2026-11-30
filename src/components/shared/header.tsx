@@ -4,11 +4,11 @@ import React from "react";
 import Image from "next/image";
 import { Bell, Headphones, KeyRound, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { useBroadcastsQuery } from "@/features/notifications";
 import { useSupportUnreadCountQuery } from "@/features/support";
 import { useWalletQuery } from "@/features/wallet";
-import { useSocket } from "@/lib/socket/socket-provider";
+import { useSocketConnected } from "@/lib/socket/socket-provider";
 import { SoundToggle } from "./sound-toggle";
 import { LanguageSwitcher } from "./language-switcher";
 import { Link } from "@/i18n/navigation";
@@ -21,7 +21,7 @@ export function Header() {
   const { data: wallet } = useWalletQuery();
   const { data: broadcasts } = useBroadcastsQuery();
   const { data: supportUnread = 0 } = useSupportUnreadCountQuery();
-  const { isConnected } = useSocket();
+  const isConnected = useSocketConnected();
 
   const unreadNotifications = broadcasts?.unreadCount ?? 0;
   const liveBalance = wallet?.balance ?? user?.wallet?.balance ?? 0;
@@ -30,7 +30,7 @@ export function Header() {
   const displayName = isAuthenticated ? user?.fullName?.split(" ")[0] || "Player" : null;
 
   return (
-    <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-border bg-card/95 px-2.5 backdrop-blur-md transition-colors">
+    <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-border bg-card px-2.5">
       <Link href="/play" onClick={() => haptics.selection()} className="flex min-w-0 items-center gap-2">
         <div className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface-raised shadow-sm">
           <Image

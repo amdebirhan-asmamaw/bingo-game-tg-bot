@@ -5,11 +5,11 @@ import dynamic from "next/dynamic";
 import { CheckCircle2, Clock, Eye, EyeOff, Loader2, Lock, ShieldCheck, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { formatLimit, WITHDRAW_MAX, WITHDRAW_MIN } from "../../domain/wallet-limits";
 import { useWithdrawFlow, type WithdrawCard } from "../../hooks/use-withdraw-flow";
 import { useMyWithdrawalsQuery } from "../../wallet.queries";
@@ -132,7 +132,7 @@ function ConfirmWithdrawDialog({ flow }: { flow: ReturnType<typeof useWithdrawFl
           <dd className="truncate text-right font-black tabular-nums text-foreground">{flow.receiver.trim()}</dd>
           <dt className="text-muted-foreground">{t("withdrawAmount")}</dt>
           <dd className="text-right font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-            {Number(flow.amount).toLocaleString()} {CURRENCY}
+            {formatEtb(Number(flow.amount))}
           </dd>
         </dl>
 

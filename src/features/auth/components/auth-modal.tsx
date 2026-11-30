@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { useAuth } from "../use-auth";
+import { Modal } from "@/components/ui/modal";
+import { useAuth, useAuthModal } from "../use-auth";
 import { AuthModalMode } from "../auth.types";
 import { LoginView } from "./views/login-view";
 import { RegisterView } from "./views/register-view";
@@ -12,15 +13,8 @@ import { haptics } from "@/lib/telegram/haptics";
 import { X, ArrowLeft } from "lucide-react";
 
 export function AuthModal() {
-  const {
-    authModalOpen,
-    authModalMode,
-    pendingPhoneTicket,
-    pendingPhoneExpiresAt,
-    openAuthModal,
-    closeAuthModal,
-    refetchUser,
-  } = useAuth();
+  const { authModalOpen, authModalMode, pendingPhoneTicket, pendingPhoneExpiresAt } = useAuthModal();
+  const { openAuthModal, closeAuthModal, refetchUser } = useAuth();
 
   if (!authModalOpen) return null;
 
@@ -89,20 +83,11 @@ function AuthModalContent({
     currentMode === "forgot_password" ? "login" : "guest_prompt";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-md animate-in fade-in duration-200">
-      {/* Backdrop overlay */}
-      <div
-        className="fixed inset-0"
-        onClick={handleClose}
-        aria-hidden="true"
-      />
-
-      {/* Modal Container */}
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="relative z-10 w-full max-w-sm rounded-t-3xl sm:rounded-3xl border border-border bg-card p-6 text-foreground shadow-2xl animate-in slide-in-from-bottom duration-250 sm:slide-in-from-bottom-4 transition-colors max-h-[90vh] overflow-y-auto"
-      >
+    <Modal
+      onClose={handleClose}
+      placement="sheetOnMobile"
+      className="max-h-[90vh] max-w-sm overflow-y-auto p-6"
+    >
         {/* Header Controls: Back & Close Buttons */}
         <div className="mb-2 flex items-center justify-between">
           {showBackButton ? (
@@ -174,7 +159,6 @@ function AuthModalContent({
             onBackToSignIn={() => handleNavigate("guest_prompt")}
           />
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

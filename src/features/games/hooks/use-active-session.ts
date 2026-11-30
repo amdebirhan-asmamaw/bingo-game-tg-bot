@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAuth } from "@/features/auth/use-auth";
 import { useCurrentOperations, useGameSession } from "../games.queries";
 import {
@@ -69,9 +69,11 @@ export function useActiveSession(
       : sessionId
         ? findSessionInOperations(operations, sessionId)
         : null;
-  const session = mergeSessionViews(
-    fromOpsOrOverride,
-    detail && detail.id === sessionId ? detail : null,
+  const matchingDetail = detail && detail.id === sessionId ? detail : null;
+  // Same inputs → same object: memoized children don't re-render on unrelated renders.
+  const session = useMemo(
+    () => mergeSessionViews(fromOpsOrOverride, matchingDetail),
+    [fromOpsOrOverride, matchingDetail],
   );
 
   const nowMs = useRerenderAt([

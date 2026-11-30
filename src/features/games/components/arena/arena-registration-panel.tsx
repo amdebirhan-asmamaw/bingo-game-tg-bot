@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -22,8 +22,9 @@ import {
   type PickerItem,
 } from "@/features/cartelas";
 import type { WalletInfo } from "@/features/wallet/wallet.types";
+import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import {
   useCancelReservationMutation,
   useConfirmReservationMutation,
@@ -58,7 +59,7 @@ function errorMessage(err: unknown, fallback: string): string {
  * - long-press, or the Select toggle → multi-select; the selection is local only
  * - Review → one bulk registration; cards taken meanwhile come back as failures
  */
-export function ArenaRegistrationPanel({
+export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   session,
   wallet,
   inPlayMode = false,
@@ -83,6 +84,8 @@ export function ArenaRegistrationPanel({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [isRegistering, setIsRegistering] = useState(false);
   const [previewOwnedCard, setPreviewOwnedCard] = useState<Cartela | null>(null);
+  /** Card whose single hold request is in flight: instant feedback before the round trip. */
+  const [pendingHoldId, setPendingHoldId] = useState<string | null>(null);
 
   // One random order per catalog load; the reshuffle button draws a new one.
   const shuffledIds = useMemo(
@@ -95,6 +98,8 @@ export function ArenaRegistrationPanel({
     () => buildPickerItems(catalog, registration, myCartelas),
     [catalog, registration, myCartelas],
   );
+  /** id → cartela number, rebuilt only when the catalog / registration changes (not per tap). */
+  const numberById = useMemo(() => new Map(items.map((i) => [i.id, i.cartelaNumber])), [items]);
   const ownedCount = useMemo(() => items.filter((i) => i.state === "mine").length, [items]);
   const heldCount = useMemo(() => items.filter((i) => i.state === "heldByMe").length, [items]);
   // Held cards are on their way to being bought: they use up the per-player allowance.
@@ -138,17 +143,16 @@ export function ArenaRegistrationPanel({
   const cost = costFor(selectedIds.size, usingTickets);
   const paymentSource = usingTickets ? "BIG_GAME_TICKET" : "MONEY_WALLET";
 
-  const handleToggle = useCallback(
-    (id: string) => {
-      const outcome = toggle(id);
-      if (outcome === "capped") {
-        haptics.notification("warning");
-        toast.error(selectedIds.size >= remaining ? t("maxCartelasReached") : t("insufficientForMore"));
-      }
-      return outcome;
-    },
-    [toggle, selectedIds.size, remaining, t],
-  );
+  // Grid callbacks keep one identity for the panel's lifetime: a tap re-renders only
+  // the tapped cell, never the whole (virtualized) grid.
+  const handleToggle = useStableCallback((id: string) => {
+    const outcome = toggle(id);
+    if (outcome === "capped") {
+      haptics.notification("warning");
+      toast.error(selectedIds.size >= remaining ? t("maxCartelasReached") : t("insufficientForMore"));
+    }
+    return outcome;
+  });
 
   const handleSelectModeChange = useCallback(
     (enabled: boolean) => {
@@ -161,13 +165,11 @@ export function ArenaRegistrationPanel({
     [clear],
   );
 
-  const handleLongPressSelect = useCallback(
-    (item: PickerItem) => {
-      setSelectMode(true);
-      if (!selectedIds.has(item.id)) handleToggle(item.id);
-    },
-    [selectedIds, handleToggle],
-  );
+  const handleLongPressSelect = useStableCallback((item: PickerItem) => {
+    if (selectionCap <= 0) return;
+    setSelectMode(true);
+    if (!selectedIds.has(item.id)) handleToggle(item.id);
+  });
 
   const handleShuffle = useCallback(() => {
     if (catalog.length > 0) setShuffleSeed((s) => s + 1);
@@ -181,6 +183,8 @@ export function ArenaRegistrationPanel({
         toast.error(remaining <= 0 ? t("maxCartelasReached") : t("insufficientForMore"));
         return;
       }
+      // Feedback on tap, not after the network round trip.
+      setPendingHoldId(item.id);
       try {
         const res = await reserveMutation.mutateAsync({
           sessionId,
@@ -188,11 +192,13 @@ export function ArenaRegistrationPanel({
           cartelaId: item.id,
           cartelaNumber: item.cartelaNumber,
         });
-        haptics.selection();
         setPreviewOwnedCard(null);
         setReservation(res);
       } catch (err) {
+        haptics.notification("error");
         toast.error(errorMessage(err, t("holdFailed")));
+      } finally {
+        setPendingHoldId((curr) => (curr === item.id ? null : curr));
       }
     },
     [reservation, selectionCap, remaining, reserveMutation, sessionId, session.slotId, t],
@@ -202,7 +208,6 @@ export function ArenaRegistrationPanel({
   const registerSelected = useCallback(
     async (ids: string[]) => {
       if (ids.length === 0) return;
-      const numberOf = new Map(items.map((i) => [i.id, i.cartelaNumber]));
       setIsRegistering(true);
       let okIds: string[] = [];
       let failed: Array<{ reason?: string }> = [];
@@ -211,7 +216,7 @@ export function ArenaRegistrationPanel({
           const result = await bulkMutation.mutateAsync({
             sessionId,
             slotId: session.slotId,
-            cartelas: ids.map((id) => ({ cartelaId: id, cartelaNumber: numberOf.get(id) ?? 0 })),
+            cartelas: ids.map((id) => ({ cartelaId: id, cartelaNumber: numberById.get(id) ?? 0 })),
             paymentSource,
           });
           okIds = result.registered.map((c) => c.cartelaId);
@@ -245,15 +250,13 @@ export function ArenaRegistrationPanel({
         toast.error(failed[0]?.reason || t("someCartelasFailed", { count: failed.length }));
       }
     },
-    [items, session.slotId, sessionId, paymentSource, bulkMutation, singleMutation, remove, t],
+    [numberById, session.slotId, sessionId, paymentSource, bulkMutation, singleMutation, remove, t],
   );
 
+  // O(selected), not O(catalog): built from the selection, not by filtering every card.
   const reviewItems = useMemo(
-    () =>
-      items
-        .filter((i) => selectedIds.has(i.id))
-        .map((i) => ({ cartelaId: i.id, cartelaNumber: i.cartelaNumber })),
-    [items, selectedIds],
+    () => [...selectedIds].map((id) => ({ cartelaId: id, cartelaNumber: numberById.get(id) ?? 0 })),
+    [selectedIds, numberById],
   );
 
   const openReview = useCallback(() => {
@@ -268,16 +271,15 @@ export function ArenaRegistrationPanel({
     setReviewOpen(true);
   }, [reviewItems, inPlayMode, registerSelected]);
 
-  const handleHoldSingle = (item: PickerItem) => requireAuth(() => void holdSingle(item), "guest_prompt");
+  const handleHoldSingle = useStableCallback((item: PickerItem) =>
+    requireAuth(() => void holdSingle(item), "guest_prompt"),
+  );
   const handleReview = () => requireAuth(openReview, "guest_prompt");
 
-  const handleOwnedGridTap = useCallback(
-    (item: PickerItem) => {
-      const found = myCartelas.find((c) => c.cartelaId === item.id || c.cartelaNumber === item.cartelaNumber);
-      if (found) setPreviewOwnedCard(found);
-    },
-    [myCartelas],
-  );
+  const handleOwnedGridTap = useStableCallback((item: PickerItem) => {
+    const found = myCartelas.find((c) => c.cartelaId === item.id || c.cartelaNumber === item.cartelaNumber);
+    if (found) setPreviewOwnedCard(found);
+  });
 
   const handleConfirmSingle = (reservationId: string) => {
     if (session.isBigGame && reservation && reservation.id === reservationId) {
@@ -361,8 +363,9 @@ export function ArenaRegistrationPanel({
         onToggleSelect={handleToggle}
         onHoldPreview={handleHoldSingle}
         onOwnedPreview={handleOwnedGridTap}
-        onLongPressSelect={selectionCap > 0 ? handleLongPressSelect : undefined}
+        onLongPressSelect={handleLongPressSelect}
         capReached={selectedIds.size >= selectionCap}
+        pendingId={pendingHoldId}
         isLoading={catalogLoading}
         disabled={isBusy || remaining <= 0}
       />
@@ -403,7 +406,7 @@ export function ArenaRegistrationPanel({
           totalCostLabel={
             cost.ticketsUsed > 0
               ? `${cost.ticketsUsed} ${t("tickets")}`
-              : `${cost.cashCost.toLocaleString()} ${CURRENCY}`
+              : formatEtb(cost.cashCost)
           }
           canUseTickets={canUseTickets}
           ticketBalance={wallet?.bigGameTicketBalance ?? 0}
@@ -418,4 +421,4 @@ export function ArenaRegistrationPanel({
       )}
     </div>
   );
-}
+});

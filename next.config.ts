@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     // Import only the icons actually used instead of the whole icon packs.
-    optimizePackageImports: ["lucide-react", "@phosphor-icons/react"],
+    optimizePackageImports: ["lucide-react"],
   },
   async headers() {
     return [

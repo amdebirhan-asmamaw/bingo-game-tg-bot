@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { useCashbackConfigQuery, useWalletQuery } from "../wallet.queries";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { CURRENCY, formatEtb } from "@/lib/utils/money.util";
 
 export function BalanceCard() {
   const { data: wallet, isLoading } = useWalletQuery();
@@ -40,7 +40,7 @@ export function BalanceCard() {
             <span className="truncate">{t("holdBalance")}</span>
           </div>
           <p className="mt-1 text-xs font-black text-foreground tabular-nums">
-            {(wallet?.lockedBalance ?? 0).toLocaleString()} {CURRENCY}
+            {formatEtb(wallet?.lockedBalance ?? 0)}
           </p>
         </div>
 

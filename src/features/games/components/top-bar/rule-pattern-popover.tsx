@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Info } from "lucide-react";
 import { FREE_CELL_INDEX } from "@/features/cartelas/cartela-evaluator";
 import { haptics } from "@/lib/telegram/haptics";
-import { BINGO_COLUMN_COLORS, BINGO_LETTERS } from "@/lib/theme/bingo-colors";
+import { BingoBoard, PREVIEW_CELLS } from "@/components/game/bingo-board";
 import { cn } from "@/lib/utils";
 import { getRulePreviewSamples } from "../../patterns/game-rule-catalog";
 
@@ -96,42 +96,13 @@ export function RulePatternPreviewGrid({
   cells: readonly number[];
   className?: string;
 }) {
-  const activeCells = new Set(cells);
+  const active = new Set(cells);
   return (
-    <div className={className}>
-      <div className="mb-1 grid grid-cols-5 gap-[2px]">
-        {BINGO_LETTERS.map((l) => (
-          <div
-            key={l}
-            className="flex h-4 items-center justify-center rounded text-[9px] font-black"
-            style={{ color: BINGO_COLUMN_COLORS[l], backgroundColor: `${BINGO_COLUMN_COLORS[l]}24` }}
-          >
-            {l}
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-5 gap-[2px]">
-        {Array.from({ length: 25 }, (_, idx) => {
-          const isFree = idx === FREE_CELL_INDEX;
-          const isHit = activeCells.has(idx);
-          return (
-            <div
-              key={idx}
-              className={cn(
-                "flex aspect-square items-center justify-center rounded-[4px] text-[8px] font-black",
-                isHit
-                  ? "bg-amber-400 text-slate-950"
-                  : isFree
-                    ? "bg-emerald-600 text-white"
-                    : "border border-border/60 bg-surface-raised",
-              )}
-            >
-              {isFree ? "★" : ""}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <BingoBoard
+      className={className}
+      cells={PREVIEW_CELLS}
+      size="sm"
+      stateOf={(idx) => (active.has(idx) ? "hit" : idx === FREE_CELL_INDEX ? "free" : "plain")}
+    />
   );
 }

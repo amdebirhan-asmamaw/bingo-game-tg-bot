@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { flattenCartelaMatrix, FREE_CELL_INDEX } from "@/features/cartelas/cartela-evaluator";
 import {
   evaluateCartelaRule,
@@ -114,52 +114,71 @@ export function marksReducer(state: MarksMap, action: MarksAction): MarksMap {
   }
 }
 
-/** Results are cached by marks-array identity, so only cartelas whose marks changed re-evaluate. */
+/**
+ * Results are cached by marks-array identity (plus rule and lookahead), so only
+ * cartelas whose marks changed re-evaluate. Arrays below are kept stable per card.
+ */
 const evaluationCache = new WeakMap<readonly number[], Map<string, CartelaPatternEvaluation>>();
 
 function evaluateCached(
   cartelaId: string,
   marks: readonly number[],
   rule: GameRuleType,
+  lookahead = true,
 ): CartelaPatternEvaluation {
   let byKey = evaluationCache.get(marks);
   if (!byKey) {
     byKey = new Map();
     evaluationCache.set(marks, byKey);
   }
-  const key = `${rule}:${cartelaId}`;
+  const key = `${rule}:${cartelaId}:${lookahead ? 1 : 0}`;
   let result = byKey.get(key);
   if (!result) {
     const set = new Set(marks);
     set.add(FREE_CELL_INDEX);
-    result = evaluateCartelaRule(cartelaId, set, rule);
+    result = evaluateCartelaRule(cartelaId, set, rule, { lookahead });
     byKey.set(key, result);
   }
   return result;
 }
 
-/** Progress against called numbers only, keyed by the card's called-number signature. */
-const progressCache = new Map<string, CartelaPatternEvaluation>();
-const PROGRESS_CACHE_LIMIT = 600;
+/** Called-cell indices per card, one stable array per (card, called-numbers signature). */
+const calledCellsCache = new Map<string, { key: string; cells: readonly number[] }>();
+/** Auto-mark display (called ∪ manual) per card, stable while its inputs are unchanged. */
+const unionCache = new Map<string, { called: readonly number[]; manual: readonly number[]; marks: readonly number[] }>();
+const CARD_CACHE_LIMIT = 2_000;
 
-function evaluateCalledProgress(
+function trimCache(cache: Map<string, unknown>): void {
+  if (cache.size > CARD_CACHE_LIMIT) cache.clear();
+}
+
+function calledCellsFor(
   cartelaId: string,
   cells: readonly (number | null)[],
   calledKey: string,
   calledNumbers: ReadonlySet<number>,
-  rule: GameRuleType,
-): CartelaPatternEvaluation {
-  const key = `${rule}:${cartelaId}:${calledKey}`;
-  const hit = progressCache.get(key);
-  if (hit) return hit;
-  const indices = new Set<number>([FREE_CELL_INDEX]);
+): readonly number[] {
+  const hit = calledCellsCache.get(cartelaId);
+  if (hit && hit.key === calledKey) return hit.cells;
+  const out: number[] = [];
   cells.forEach((n, idx) => {
-    if (n !== null && calledNumbers.has(n)) indices.add(idx);
+    if (n !== null && calledNumbers.has(n)) out.push(idx);
   });
-  const result = evaluateCartelaRule(cartelaId, indices, rule);
-  if (progressCache.size >= PROGRESS_CACHE_LIMIT) progressCache.clear();
-  progressCache.set(key, result);
-  return result;
+  const value = out.length === 0 ? EMPTY_MARKS : out;
+  trimCache(calledCellsCache);
+  calledCellsCache.set(cartelaId, { key: calledKey, cells: value });
+  return value;
+}
+
+/** Called cells plus the player's own dabs; the called array itself when dabs add nothing. */
+function autoMarksFor(cartelaId: string, called: readonly number[], manual: readonly number[]): readonly number[] {
+  if (manual.length === 0 || manual.every((i) => called.includes(i))) return called;
+  const hit = unionCache.get(cartelaId);
+  if (hit && hit.called === called && hit.manual === manual) return hit.marks;
+  const marks = [...called, ...manual.filter((i) => !called.includes(i))];
+  trimCache(unionCache);
+  unionCache.set(cartelaId, { called, manual, marks });
+  return marks;
 }
 
 export interface CalledProgress extends CartelaPatternEvaluation {
@@ -172,6 +191,16 @@ interface MarkableCartela {
   matrix: number[][];
 }
 
+const PERSIST_DEBOUNCE_MS = 800;
+
+/**
+ * Per-card marks and pattern progress for the live arena.
+ *
+ * With auto-mark on, the displayed marks are derived during render (called cells ∪
+ * the player's own dabs) instead of a second state update after every ball: one
+ * render per ball, no "called → marked" flicker, and the called-number evaluation is
+ * reused when the dabs add nothing. Only the player's own dabs are stored/persisted.
+ */
 export function useArenaMarks<C extends MarkableCartela>(
   cartelas: C[],
   calledNumbers: ReadonlySet<number>,
@@ -183,9 +212,35 @@ export function useArenaMarks<C extends MarkableCartela>(
     readPersistedMarks(key),
   );
 
+  // Persist off the hot path: debounced, and flushed when the webview is hidden/closed.
+  const pendingWrite = useRef<{ key: string; marks: MarksMap } | null>(null);
   useEffect(() => {
-    if (persistenceKey) writePersistedMarks(persistenceKey, marks);
+    if (!persistenceKey) return;
+    pendingWrite.current = { key: persistenceKey, marks };
+    const id = setTimeout(() => {
+      const pending = pendingWrite.current;
+      pendingWrite.current = null;
+      if (pending) writePersistedMarks(pending.key, pending.marks);
+    }, PERSIST_DEBOUNCE_MS);
+    return () => clearTimeout(id);
   }, [persistenceKey, marks]);
+  useEffect(() => {
+    const flush = () => {
+      const pending = pendingWrite.current;
+      pendingWrite.current = null;
+      if (pending) writePersistedMarks(pending.key, pending.marks);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   const cellsById = useMemo(() => {
     const map = new Map<string, readonly (number | null)[]>();
@@ -193,8 +248,13 @@ export function useArenaMarks<C extends MarkableCartela>(
     return map;
   }, [cartelas]);
 
+  // Turning auto-mark off keeps what was on the cards: absorb the called cells once.
+  const autoMarkRef = useRef(autoMarkEnabled);
   useEffect(() => {
-    if (autoMarkEnabled) dispatch({ type: "autoMark", cells: cellsById, called: calledNumbers });
+    if (autoMarkRef.current && !autoMarkEnabled) {
+      dispatch({ type: "autoMark", cells: cellsById, called: calledNumbers });
+    }
+    autoMarkRef.current = autoMarkEnabled;
   }, [autoMarkEnabled, cellsById, calledNumbers]);
 
   // Comma-joined called numbers present on each card: memoised cards re-render only
@@ -213,20 +273,17 @@ export function useArenaMarks<C extends MarkableCartela>(
     () =>
       cartelas.map((cartela) => {
         const calledKey = calledOnCardKeys.get(cartela.id) ?? "";
-        const progress = evaluateCalledProgress(
-          cartela.id,
-          cellsById.get(cartela.id) ?? [],
-          calledKey,
-          calledNumbers,
-          rule,
-        );
-        const cardMarks = marks[cartela.id] ?? EMPTY_MARKS;
+        const called = calledCellsFor(cartela.id, cellsById.get(cartela.id) ?? [], calledKey, calledNumbers);
+        const manual = marks[cartela.id] ?? EMPTY_MARKS;
+        const cardMarks = autoMarkEnabled ? autoMarksFor(cartela.id, called, manual) : manual;
         const evalResult = evaluateCached(cartela.id, cardMarks, rule);
+        // BINGO readiness follows called numbers only; same array → same evaluation.
+        const progress = cardMarks === called ? evalResult : evaluateCached(cartela.id, called, rule, false);
         return {
           cartela,
           marks: cardMarks,
           evalResult,
-          // Sorting follows the player's dabs; BINGO readiness (`progress`) follows called numbers.
+          // Sorting follows what's marked on the card; BINGO readiness (`progress`) follows called numbers.
           sort: {
             hasLocalPatternComplete: evalResult.hasLocalPatternComplete,
             isOneAway: evalResult.isOneAway,
@@ -236,11 +293,11 @@ export function useArenaMarks<C extends MarkableCartela>(
           },
           progress: {
             ...progress,
-            markedCount: (calledKey ? calledKey.split(",").length : 0) + 1,
+            markedCount: called.length + 1,
           } satisfies CalledProgress,
         };
       }),
-    [cartelas, marks, rule, calledOnCardKeys, cellsById, calledNumbers],
+    [cartelas, marks, rule, calledOnCardKeys, cellsById, calledNumbers, autoMarkEnabled],
   );
 
   const toggleMark = useCallback(

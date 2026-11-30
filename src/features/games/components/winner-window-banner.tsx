@@ -3,7 +3,7 @@
 import { Eye, Timer, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ChainRoundWinnerEvent } from "@/lib/socket/socket-payloads";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
 import { useSecondsUntil } from "../hooks/use-server-now";
@@ -72,7 +72,7 @@ export function WinnerWindowBanner({ endsAt, isChainPause = false, onView, winne
               <Trophy className="h-3 w-3 text-amber-500" />#{w.cartelaNumber}
               {w.amount != null && (
                 <span className="opacity-80">
-                  · {Number(w.amount).toLocaleString()} {CURRENCY}
+                  · {formatEtb(Number(w.amount))}
                 </span>
               )}
             </span>

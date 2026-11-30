@@ -251,7 +251,8 @@ class SoundEffectsManager {
 
   public announceBall(letter: string, number: number) {
     void this.playSound("ball_called");
-    this.speakPhrase(`${letter} ${number}`);
+    // Speech synthesis can block for a few ms: keep it out of the socket handler / render path.
+    setTimeout(() => this.speakPhrase(`${letter} ${number}`), 0);
   }
 }
 

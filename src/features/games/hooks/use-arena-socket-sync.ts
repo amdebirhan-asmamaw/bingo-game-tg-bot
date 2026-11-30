@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type Dispatch } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/use-auth";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
@@ -66,15 +66,31 @@ function patchOperationsSession(
 ): void {
   queryClient.setQueryData<OperationsSnapshot>(gameKeys.operations(), (ops) => {
     if (!ops) return ops;
-    return {
-      ...ops,
-      liveGame: ops.liveGame?.id === sessionId ? patch(ops.liveGame) : ops.liveGame,
-      checkingGame: ops.checkingGame?.id === sessionId ? patch(ops.checkingGame) : ops.checkingGame,
-      registrationOpenGame:
-        ops.registrationOpenGame?.id === sessionId
-          ? patch(ops.registrationOpenGame)
-          : ops.registrationOpenGame,
-    };
+    const liveGame = ops.liveGame?.id === sessionId ? patch(ops.liveGame) : ops.liveGame;
+    const checkingGame = ops.checkingGame?.id === sessionId ? patch(ops.checkingGame) : ops.checkingGame;
+    const registrationOpenGame =
+      ops.registrationOpenGame?.id === sessionId ? patch(ops.registrationOpenGame) : ops.registrationOpenGame;
+    // Untouched snapshot keeps its identity: no re-render for every operations subscriber.
+    if (
+      liveGame === ops.liveGame &&
+      checkingGame === ops.checkingGame &&
+      registrationOpenGame === ops.registrationOpenGame
+    ) {
+      return ops;
+    }
+    return { ...ops, liveGame, checkingGame, registrationOpenGame };
+  });
+}
+
+/** Patch the session detail and its operations entry in one notification (one re-render). */
+function patchSessionEverywhere(
+  queryClient: QueryClient,
+  sessionId: string,
+  patch: (prev: GameSession) => GameSession,
+): void {
+  notifyManager.batch(() => {
+    patchSession(queryClient, sessionId, patch);
+    patchOperationsSession(queryClient, sessionId, patch);
   });
 }
 
@@ -243,8 +259,7 @@ export function useArenaSocketSync({
           calledNumbersCount: Math.max(prev.calledNumbersCount ?? 0, event.ball.order),
           noWinnerGraceEndsAt: event.noWinnerGraceEndsAt ?? prev.noWinnerGraceEndsAt ?? null,
         });
-        patchSession(queryClient, sessionId, applyCalledPatch);
-        patchOperationsSession(queryClient, sessionId, applyCalledPatch);
+        patchSessionEverywhere(queryClient, sessionId, applyCalledPatch);
 
         if (event.ball.order > lastAnnouncedOrderRef.current) {
           lastAnnouncedOrderRef.current = event.ball.order;
@@ -364,8 +379,7 @@ export function useArenaSocketSync({
           finishedAt: prev.finishedAt ?? new Date(serverClock.getSyncedNow()).toISOString(),
         });
         // Guests have no session detail cache: patch the operations entry too.
-        patchSession(queryClient, sessionId, applyCancel);
-        patchOperationsSession(queryClient, sessionId, applyCancel);
+        patchSessionEverywhere(queryClient, sessionId, applyCancel);
         onRoundEnded();
       }),
 
@@ -380,8 +394,7 @@ export function useArenaSocketSync({
           roundPausedUntil: event.pausedUntil,
           winnerWindowEndsAt: null,
         });
-        patchSession(queryClient, sessionId, patchChainFinish);
-        patchOperationsSession(queryClient, sessionId, patchChainFinish);
+        patchSessionEverywhere(queryClient, sessionId, patchChainFinish);
         latestRef.current.onChainRoundFinished?.(event);
         invalidate(
           gameKeys.session(sessionId),
@@ -409,8 +422,7 @@ export function useArenaSocketSync({
           roundPausedUntil: null,
           winnerWindowEndsAt: null,
         });
-        patchSession(queryClient, sessionId, patchChainStart);
-        patchOperationsSession(queryClient, sessionId, patchChainStart);
+        patchSessionEverywhere(queryClient, sessionId, patchChainStart);
         invalidate(gameKeys.session(sessionId), gameKeys.chainRounds(sessionId), cartelaKeys.myCartelas(sessionId));
       }),
 
@@ -424,8 +436,7 @@ export function useArenaSocketSync({
           registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
           registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
         });
-        patchSession(queryClient, sessionId, applyPrize);
-        patchOperationsSession(queryClient, sessionId, applyPrize);
+        patchSessionEverywhere(queryClient, sessionId, applyPrize);
       }),
 
       socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, (payload) => {
@@ -433,7 +444,10 @@ export function useArenaSocketSync({
         if (!event || event.sessionId !== sessionId) return;
         serverClock.syncWithServer(event.serverNow);
         if (event.reason === "auto_call_changed") {
-          patchSession(queryClient, sessionId, (prev) => ({ ...prev, nextAutoCallAt: event.nextAutoCallAt }));
+          // Usually already applied by game:number_called: keep identity when unchanged.
+          patchSession(queryClient, sessionId, (prev) =>
+            prev.nextAutoCallAt === event.nextAutoCallAt ? prev : { ...prev, nextAutoCallAt: event.nextAutoCallAt },
+          );
         } else if (event.reason !== "number_called") {
           invalidate(gameKeys.session(sessionId));
         }
@@ -450,8 +464,7 @@ export function useArenaSocketSync({
             registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
             registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
           });
-          patchSession(queryClient, sessionId, applyCount);
-          patchOperationsSession(queryClient, sessionId, applyCount);
+          patchSessionEverywhere(queryClient, sessionId, applyCount);
         }
 
         const prevReg = queryClient.getQueryData<SessionRegistrationState>(

@@ -3,7 +3,7 @@
 import React from "react";
 import { Bell, CheckCheck, Megaphone, ShieldAlert, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import {
   useBroadcastsQuery,
   useDismissBroadcastMutation,

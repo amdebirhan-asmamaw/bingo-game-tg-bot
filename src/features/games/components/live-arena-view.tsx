@@ -12,17 +12,18 @@ import { useWalletQuery } from "@/features/wallet/wallet.queries";
 import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
 import { haptics } from "@/lib/telegram/haptics";
 import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
-import { isChainRoundArmed, patternUsesRoundBall, resolveChainRoundBaseline } from "../chain-round-armed";
-import { mergeRoundWinnerRows, normalizeChainPlayableCartelas } from "../chain-round-results";
-import { LIVE_WINNER_SCOPE, useChainRoundsQuery, useWinnerResultsQuery } from "../games.queries";
+import { normalizeChainPlayableCartelas } from "../chain-round-results";
+import { useChainRoundsQuery } from "../games.queries";
 import type { GameSession } from "../games.types";
 import { dismissFinishedSession, useActiveSession } from "../hooks/use-active-session";
 import { useArenaFeatureFlags, useArenaLifecycleEffects, useClaimFeedback } from "../hooks/use-arena-effects";
 import { useArenaMarks } from "../hooks/use-arena-marks";
 import { useArenaSocketSync } from "../hooks/use-arena-socket-sync";
+import { useChainRoundGate } from "../hooks/use-chain-round-gate";
 import { useClosingReconcile } from "../hooks/use-closing-reconcile";
 import { useNextGameCountdown } from "../hooks/use-next-game-countdown";
 import { useRerenderAt } from "../hooks/use-server-now";
+import { useRoundWinners } from "../hooks/use-round-winners";
 import {
   isChainRoundPauseActive,
   resolveLivePresentationPhase,
@@ -56,38 +57,6 @@ const BALL_PHASES = new Set([
   "interRoundPause",
   "review",
 ]);
-
-/** Re-ask for a finished round's winner rows while some are still missing (≈ pause length). */
-const ROUND_WINNERS_RETRY_MS = [1_000, 2_000, 4_000, 6_000, 6_000] as const;
-
-/** Auto-shown round winners close after this, or when the pause ends if sooner. */
-const ROUND_WINNERS_AUTO_CLOSE_MS = 8_000;
-
-const ROUND_START_STORAGE_PREFIX = "fb_chain_round_start:";
-
-function readRoundStart(key: string): number | null {
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    const value = raw == null ? NaN : Number(raw);
-    return Number.isInteger(value) && value >= 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeRoundStart(key: string, order: number): void {
-  try {
-    window.sessionStorage.setItem(key, String(order));
-  } catch {
-    // Storage unavailable: the in-memory value still applies for this visit.
-  }
-}
-
-function autoCloseAtFor(pausedUntil: string | null | undefined): string {
-  const byTimer = Date.now() + ROUND_WINNERS_AUTO_CLOSE_MS;
-  const byPause = pausedUntil ? new Date(pausedUntil).getTime() : NaN;
-  return new Date(Number.isFinite(byPause) ? Math.min(byTimer, byPause) : byTimer).toISOString();
-}
 
 interface LiveArenaViewProps {
   sessionIdProp?: string;
@@ -251,6 +220,9 @@ function LiveArenaActiveSession({
     nextAutoCallAt: isAutoCalling ? (session.nextAutoCallAt ?? null) : null,
     onChainRoundFinished: setLastFinishedChainRound,
   });
+  // Stable handlers for the memoized ball strip (it would otherwise re-render on every arena render).
+  const handleStripResync = useCallback(() => void resync(true), [resync]);
+  const handleToggleGameInfo = useCallback(() => setGameInfoExpanded((v) => !v), []);
 
   // A gap in ball orders means a missed socket event: re-fetch the authoritative list.
   useEffect(() => {
@@ -288,77 +260,17 @@ function LiveArenaActiveSession({
   const socketDeadlineNow = useRerenderAt([liveState.winnerWindowEndsAt]);
   const claimNowMs = Math.max(nowMs, socketDeadlineNow);
 
-  // Chain rounds share one ball draw: BINGO arms only after this round's first new ball.
-  const ballsLoaded = liveState.lastSyncAt > 0;
-  const roundStartStorageKey = `${ROUND_START_STORAGE_PREFIX}${sessionId}:${currentRound}`;
-  const roundStartOrder =
-    liveState.roundStartRound == null || liveState.roundStartRound === currentRound
-      ? liveState.roundStartOrder
-      : null;
-  // Reload / missed boundary event: restore this round's start, else freeze it at the
-  // current ball (BINGO waits for the next one rather than trusting old balls).
-  useEffect(() => {
-    if (!isChainGame || currentRound <= 1 || !ballsLoaded) return;
-    if (liveState.roundStartRound === currentRound && liveState.roundStartOrder != null) {
-      writeRoundStart(roundStartStorageKey, liveState.roundStartOrder);
-      return;
-    }
-    dispatch({
-      type: "SEED_ROUND_START",
-      round: currentRound,
-      order: readRoundStart(roundStartStorageKey) ?? liveState.highestOrder,
-    });
-  }, [
+  // Chain rounds: BINGO arms after the round's first new ball; old-ball patterns aren't ready.
+  const { roundArmed, entries: arenaEntries } = useChainRoundGate({
+    sessionId,
     isChainGame,
     currentRound,
-    ballsLoaded,
-    liveState.roundStartRound,
-    liveState.roundStartOrder,
-    liveState.highestOrder,
-    roundStartStorageKey,
-  ]);
-  const gateRoundResults = chainPlan?.length ? chainPlan : session.roundResults;
-  const roundArmed = isChainRoundArmed({
-    isChainGame,
-    roundIndex: currentRound,
-    roundResults: gateRoundResults,
-    calledBalls: liveState.calledBalls,
-    roundStartOrder,
+    liveState,
+    dispatch,
+    roundResults: chainPlan?.length ? chainPlan : session.roundResults,
+    evaluations,
+    cellsById,
   });
-  /** Numbers drawn in the current chain round (null outside chain rounds ≥ 2). */
-  const roundNumbers = useMemo(() => {
-    if (!isChainGame || currentRound <= 1) return null;
-    const baseline = resolveChainRoundBaseline({
-      roundIndex: currentRound,
-      roundResults: gateRoundResults,
-      calledBalls: liveState.calledBalls,
-      roundStartOrder,
-    });
-    if (baseline == null) return null;
-    return new Set(liveState.calledBalls.filter((b) => b.order > baseline).map((b) => b.number));
-  }, [isChainGame, currentRound, gateRoundResults, liveState.calledBalls, roundStartOrder]);
-  // A pattern completed only by earlier rounds' balls can't win this round: don't light
-  // BINGO for it (the server would reject it as a late claim and block the card).
-  const arenaEntries = useMemo(() => {
-    if (!roundNumbers) return evaluations;
-    return evaluations.map((entry) => {
-      const cells = cellsById.get(entry.cartela.id) ?? [];
-      const staleDab =
-        entry.evalResult.isClaimReady &&
-        !patternUsesRoundBall(entry.evalResult.completedPatternCells, cells, roundNumbers);
-      const staleCalled =
-        entry.progress.hasLocalPatternComplete &&
-        !patternUsesRoundBall(entry.progress.completedPatternCells, cells, roundNumbers);
-      if (!staleDab && !staleCalled) return entry;
-      return {
-        ...entry,
-        evalResult: staleDab ? { ...entry.evalResult, isClaimReady: false } : entry.evalResult,
-        progress: staleCalled
-          ? { ...entry.progress, hasLocalPatternComplete: false, isClaimReady: false }
-          : entry.progress,
-      };
-    });
-  }, [evaluations, cellsById, roundNumbers]);
 
   const claimsOpen =
     getClaimBlocker({
@@ -403,97 +315,24 @@ function LiveArenaActiveSession({
     claimsOpen,
   });
 
-  const isInterRoundPause = phase === "interRoundPause";
-  // Chain inter-round pause: show the finished round's winners right away (mobile
-  // `_maybeAutoShowChainInterRoundWinnerDialog`), once per round. During the pause the
-  // session already points at the next round, so the finished one is the previous.
-  const finishedRound = Math.max(1, currentRound - 1);
-  const resultsReady =
-    session.status === "FINISHED" || session.status === "WINNER_WINDOW" || isInterRoundPause;
-  // Pause rows live in their own cache entry: winner-window rows (fetched while only the
-  // first claimer had won) must never stand in for the finished round's winners.
-  const { data: fetchedResults, refetch: refetchResults } = useWinnerResultsQuery(
+  const {
+    isInterRoundPause,
+    finishedRound,
+    finishedRoundPlan,
+    finishedRoundWinners,
+    interRound,
+    interRoundResults,
+    winnerResults,
+  } = useRoundWinners({
     sessionId,
-    resultsReady && (isInterRoundPause || !session.winnerResults?.length),
-    isInterRoundPause ? `round:${finishedRound}` : LIVE_WINNER_SCOPE,
-  );
-  const sessionWinnerResults = session.winnerResults;
-  const rawWinnerResults = useMemo(
-    () => (sessionWinnerResults?.length ? sessionWinnerResults : (fetchedResults ?? [])),
-    [sessionWinnerResults, fetchedResults],
-  );
-
-  // A socket event from an earlier round (missed later events) must not name the winners.
-  const finishedRoundEvent =
-    lastFinishedChainRound && (lastFinishedChainRound.finishedRoundIndex ?? finishedRound) === finishedRound
-      ? lastFinishedChainRound
-      : null;
-  const finishedRoundPlan = chainPlan?.find((r) => r.roundIndex === finishedRound && r.isDecided);
-  const finishedRoundWinners = useMemo(
-    () =>
-      finishedRoundPlan?.winners?.length
-        ? {
-            winners: finishedRoundPlan.winners.map((w) => ({
-              cartelaId: w.gameCartelaId ?? undefined,
-              cartelaNumber: w.cartelaNumber,
-              amount: w.amount,
-            })),
-          }
-        : finishedRoundEvent,
-    [finishedRoundPlan, finishedRoundEvent],
-  );
-  const interRound = useMemo(
-    () =>
-      isInterRoundPause
-        ? mergeRoundWinnerRows(fetchedResults ?? [], finishedRoundWinners)
-        : { results: [], missingNumbers: [] },
-    [isInterRoundPause, fetchedResults, finishedRoundWinners],
-  );
-  const interRoundResults = interRound.results;
-
-  // Rows still missing for named winners: the fetch raced the round's finalization.
-  // Re-ask with a short backoff for the length of the pause.
-  const missingWinnersKey = interRound.missingNumbers.join(",");
-  useEffect(() => {
-    if (!isInterRoundPause || !missingWinnersKey) return;
-    let attempt = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    const retry = () => {
-      void refetchResults();
-      attempt += 1;
-      if (attempt < ROUND_WINNERS_RETRY_MS.length) timer = setTimeout(retry, ROUND_WINNERS_RETRY_MS[attempt]);
-    };
-    timer = setTimeout(retry, ROUND_WINNERS_RETRY_MS[0]);
-    return () => clearTimeout(timer);
-  }, [isInterRoundPause, missingWinnersKey, refetchResults]);
-
-  // Final chain round: same reconciliation against that round's winner list.
-  const finalRoundPlan = useMemo(() => {
-    if (!isChainGame || !chainPlan) return null;
-    const decided = chainPlan.filter((r) => r.isDecided && r.winners?.length);
-    return decided.length > 0 ? decided.reduce((a, b) => (b.roundIndex > a.roundIndex ? b : a)) : null;
-  }, [isChainGame, chainPlan]);
-  const winnerResults = useMemo(
-    () =>
-      phase === "review" && finalRoundPlan
-        ? mergeRoundWinnerRows(rawWinnerResults, {
-            winners: (finalRoundPlan.winners ?? []).map((w) => ({
-              cartelaId: w.gameCartelaId ?? undefined,
-              cartelaNumber: w.cartelaNumber,
-              amount: w.amount,
-            })),
-          }).results
-        : rawWinnerResults,
-    [phase, finalRoundPlan, rawWinnerResults],
-  );
-  const autoShownPauseRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isInterRoundPause || interRoundResults.length === 0) return;
-    const pauseKey = `${sessionId}:${finishedRound}`;
-    if (autoShownPauseRef.current === pauseKey) return;
-    autoShownPauseRef.current = pauseKey;
-    setBoards({ round: null, interRound: true, autoCloseAt: autoCloseAtFor(session.roundPausedUntil) });
-  }, [isInterRoundPause, interRoundResults.length, sessionId, finishedRound, session.roundPausedUntil]);
+    session,
+    phase,
+    currentRound,
+    isChainGame,
+    chainPlan,
+    lastFinishedChainRound,
+    onAutoShow: (autoCloseAt) => setBoards({ round: null, interRound: true, autoCloseAt }),
+  });
   // The round winners popup belongs to the pause: hidden once the next round starts.
   const visibleBoards = boards?.interRound && !isInterRoundPause ? null : boards;
 
@@ -704,9 +543,9 @@ function LiveArenaActiveSession({
               nextAutoCallAt={isPlaying ? session.nextAutoCallAt : null}
               isPaused={isPlaying && (liveState.checking != null || !session.nextAutoCallAt) && calledCount > 0}
               isSyncing={liveState.isSyncing}
-              onResync={() => void resync(true)}
+              onResync={handleStripResync}
               gameInfoExpanded={gameInfoExpanded}
-              onToggleGameInfo={() => setGameInfoExpanded((v) => !v)}
+              onToggleGameInfo={handleToggleGameInfo}
               claimSummary={claimSummary}
               onWinnerCartelaTapped={
                 winnerResults.length > 0 || isChainGame ? () => openBoards() : undefined

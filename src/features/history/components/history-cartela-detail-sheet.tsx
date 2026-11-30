@@ -1,12 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Award } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { flattenCartelaMatrix, FREE_CELL_INDEX } from "@/features/cartelas/cartela-evaluator";
-import { cartelasApi } from "@/features/cartelas/cartelas.api";
+import { useCartelaBoardQuery } from "@/features/cartelas/cartelas.queries";
 import { columnsToMatrix } from "@/features/cartelas/cartelas.mappers";
 import { InlineCallerBoard } from "@/features/games/components/inline-caller-board";
 import { BingoBall } from "@/features/games/components/ui/bingo-ball";
@@ -15,9 +14,10 @@ import { buildCartelaPatternOverlay } from "@/features/games/patterns/cartela-pa
 import { CartelaPatternOverlaySvg } from "@/features/games/patterns/components/cartela-pattern-overlay-svg";
 import { getLocalizedRuleName } from "@/features/games/patterns/game-rule-catalog";
 import { resolveWinnerPatternCells } from "@/features/games/winner-pattern-cells";
-import { BINGO_COLUMN_COLORS, BINGO_LETTERS, letterForBall } from "@/lib/theme/bingo-colors";
+import { BingoHeaderRow } from "@/components/game/bingo-board";
+import { letterForBall } from "@/lib/theme/bingo-colors";
 import { cn } from "@/lib/utils";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import type { HistoryCartelaBoard, SessionCalledBall } from "../history.api";
 
 /** One win of this cartela: a round of a chain game, or the game itself. */
@@ -93,12 +93,11 @@ export function HistoryCartelaDetailSheet({
     [cartela, win?.result.matrix],
   );
 
-  const { data: fetchedBoard, isLoading: isBoardLoading } = useQuery({
-    queryKey: ["history", "cartela-board", cartela.cartelaId, sessionId],
-    queryFn: () => cartelasApi.getBoard(cartela.cartelaId, sessionId),
-    enabled: localMatrix == null && Boolean(cartela.cartelaId),
-    staleTime: 10 * 60_000,
-  });
+  const { data: fetchedBoard, isLoading: isBoardLoading } = useCartelaBoardQuery(
+    cartela.cartelaId,
+    sessionId,
+    localMatrix == null,
+  );
 
   const matrix = localMatrix ?? (hasPlayableNumbers(fetchedBoard?.matrix) ? fetchedBoard.matrix : null);
 
@@ -215,24 +214,14 @@ export function HistoryCartelaDetailSheet({
                 : t("arena.winner")}
             </span>
             <span className="font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-              +{win.result.amount.toLocaleString()} {CURRENCY}
+              +{formatEtb(win.result.amount)}
             </span>
           </div>
         )}
 
         {cells ? (
           <div className="mx-auto w-full max-w-[240px]">
-            <div className="mb-1 grid grid-cols-5 gap-[3px]">
-              {BINGO_LETTERS.map((l) => (
-                <div
-                  key={l}
-                  className="flex h-5 items-center justify-center rounded text-[11px] font-black"
-                  style={{ color: BINGO_COLUMN_COLORS[l], backgroundColor: `${BINGO_COLUMN_COLORS[l]}29` }}
-                >
-                  {l}
-                </div>
-              ))}
-            </div>
+            <BingoHeaderRow className="mb-1" />
             <div className="relative">
               <div className="grid grid-cols-5 gap-[3px]">
                 {cells.map((num, idx) => {

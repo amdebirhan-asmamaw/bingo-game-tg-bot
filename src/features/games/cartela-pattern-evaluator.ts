@@ -466,6 +466,17 @@ function matchesConstraints(tmpl: StaticTemplate, c?: PatternConstraints): boole
   return true;
 }
 
+/** One immutable instance per static template: no Set allocation per solve. */
+const INSTANCES = new Map<StaticTemplate, PatternInstance>();
+function instanceOf(tmpl: StaticTemplate): PatternInstance {
+  let inst = INSTANCES.get(tmpl);
+  if (!inst) {
+    inst = { ...tmpl, cellSet: new Set(tmpl.cells) };
+    INSTANCES.set(tmpl, inst);
+  }
+  return inst;
+}
+
 function getCompletedInstances(
   markedSet: Set<number>,
   kind: PatternKind,
@@ -475,17 +486,7 @@ function getCompletedInstances(
   const results: PatternInstance[] = [];
   for (const tmpl of templates) {
     if (!matchesConstraints(tmpl, constraints)) continue;
-    if (tmpl.cells.every((idx) => markedSet.has(idx))) {
-      results.push({
-        id: tmpl.id,
-        kind: tmpl.kind,
-        cells: tmpl.cells,
-        cellSet: new Set(tmpl.cells),
-        touchesFree: tmpl.touchesFree,
-        usesDiagonal: tmpl.usesDiagonal,
-        directionGroup: tmpl.directionGroup,
-      });
-    }
+    if (tmpl.cells.every((idx) => markedSet.has(idx))) results.push(instanceOf(tmpl));
   }
   return results;
 }
@@ -499,26 +500,6 @@ function cellsOverlap(a: PatternInstance, b: PatternInstance): boolean {
 
 function containsPattern(outer: PatternInstance, inner: PatternInstance): boolean {
   return inner.cells.every((idx) => outer.cellSet.has(idx));
-}
-
-function choose<T>(items: T[], count: number): T[][] {
-  if (count === 0) return [[]];
-  if (items.length < count) return [];
-  const res: T[][] = [];
-  const cur: T[] = [];
-  function walk(start: number) {
-    if (cur.length === count) {
-      res.push([...cur]);
-      return;
-    }
-    for (let i = start; i <= items.length - (count - cur.length); i += 1) {
-      cur.push(items[i]);
-      walk(i + 1);
-      cur.pop();
-    }
-  }
-  walk(0);
-  return res;
 }
 
 function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[] | null {
@@ -538,70 +519,69 @@ function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[
     return Array.from(new Set(picked.flatMap((i) => i.cells)));
   }
 
-  const selected: PatternInstance[] = [];
-  const selectedReq = new Map<string, ComboRequirement>();
+  /** Picks from earlier requirements, with the requirement each came from. */
+  const selected: Array<{ inst: PatternInstance; req: ComboRequirement }> = [];
+  /** Picks for the requirement currently being filled. */
+  const group: PatternInstance[] = [];
 
-  function canPickGroup(combo: PatternInstance[], req: ComboRequirement): boolean {
-    if (req.constraints?.parallelOnly && combo.length > 0) {
-      const dir = combo[0].directionGroup;
-      if (!dir || dir === "DIAGONAL" || combo.some((x) => x.directionGroup !== dir)) {
-        return false;
-      }
+  /**
+   * Can `cand` join the current group? Same rules as checking a whole combination,
+   * applied one pick at a time so dead branches are cut before they're enumerated.
+   */
+  function canAdd(cand: PatternInstance, req: ComboRequirement): boolean {
+    if (req.constraints?.parallelOnly) {
+      const dir = cand.directionGroup;
+      if (!dir || dir === "DIAGONAL") return false;
+      if (group.length > 0 && group[0].directionGroup !== dir) return false;
     }
 
     if (spec.overlap === "DISALLOW") {
-      for (let i = 0; i < combo.length; i += 1) {
-        for (let j = i + 1; j < combo.length; j += 1) {
-          if (cellsOverlap(combo[i], combo[j])) return false;
-        }
-        for (const ex of selected) {
-          if (cellsOverlap(combo[i], ex)) return false;
-        }
-      }
+      for (const g of group) if (cellsOverlap(g, cand)) return false;
+      for (const ex of selected) if (cellsOverlap(cand, ex.inst)) return false;
     } else if (spec.overlap === "MIXED") {
-      const blockedOverlap = new Set(req.mustNotOverlapGroups ?? []);
-      const blockedContain = new Set(req.mustNotBeContainedInGroups ?? []);
-
-      for (let i = 0; i < combo.length; i += 1) {
-        if (req.group && blockedOverlap.has(req.group)) {
-          for (let j = i + 1; j < combo.length; j += 1) {
-            if (cellsOverlap(combo[i], combo[j])) return false;
-          }
-        }
-        for (const ex of selected) {
-          const exReq = selectedReq.get(ex.id);
-          if (exReq?.group && blockedOverlap.has(exReq.group) && cellsOverlap(combo[i], ex)) {
-            return false;
-          }
-          if (exReq?.group && blockedContain.has(exReq.group) && containsPattern(ex, combo[i])) {
-            return false;
-          }
-        }
+      const blockedOverlap = req.mustNotOverlapGroups;
+      const blockedContain = req.mustNotBeContainedInGroups;
+      if (req.group && blockedOverlap?.includes(req.group)) {
+        for (const g of group) if (cellsOverlap(g, cand)) return false;
+      }
+      for (const ex of selected) {
+        const exGroup = ex.req.group;
+        if (!exGroup) continue;
+        if (blockedOverlap?.includes(exGroup) && cellsOverlap(cand, ex.inst)) return false;
+        if (blockedContain?.includes(exGroup) && containsPattern(ex.inst, cand)) return false;
       }
     }
-
     return true;
   }
 
-  function backtrack(poolIdx: number): number[] | null {
+  function fill(poolIdx: number, start: number): number[] | null {
     if (poolIdx >= pools.length) {
-      return Array.from(new Set(selected.flatMap((s) => s.cells)));
+      return Array.from(new Set(selected.flatMap((s) => s.inst.cells)));
     }
     const { req, candidates } = pools[poolIdx];
-    const combos = choose(candidates, req.count);
-    for (const c of combos) {
-      if (!canPickGroup(c, req)) continue;
-      selected.push(...c);
-      c.forEach((p) => selectedReq.set(p.id, req));
-      const found = backtrack(poolIdx + 1);
+    if (group.length === req.count) {
+      // Requirement satisfied: move its picks to `selected` and fill the next one.
+      const picks = group.splice(0, group.length);
+      picks.forEach((inst) => selected.push({ inst, req }));
+      const found = fill(poolIdx + 1, 0);
       if (found) return found;
-      selected.splice(selected.length - c.length, c.length);
-      c.forEach((p) => selectedReq.delete(p.id));
+      selected.splice(selected.length - picks.length, picks.length);
+      group.push(...picks);
+      return null;
+    }
+    const need = req.count - group.length;
+    for (let i = start; i <= candidates.length - need; i += 1) {
+      const cand = candidates[i];
+      if (!canAdd(cand, req)) continue;
+      group.push(cand);
+      const found = fill(poolIdx, i + 1);
+      group.pop();
+      if (found) return found;
     }
     return null;
   }
 
-  return backtrack(0);
+  return fill(0, 0);
 }
 
 function solveRuleSpec(spec: RuleSpec, markedSet: Set<number>): number[] | null {
@@ -651,11 +631,54 @@ function estimateMissingCells(spec: RuleSpec, markedSet: Set<number>): number {
   return Math.max(0, Math.min(25, missingSum));
 }
 
+/**
+ * Cells whose marking could complete the rule: only a cell that is the single missing
+ * cell of some relevant template can turn an incomplete card complete. Testing just
+ * these (instead of all unmarked cells) gives the same one-away set, far cheaper.
+ */
+function oneAwayCandidates(spec: RuleSpec, markedSet: Set<number>): number[] {
+  if (spec.type === "FULL_HOUSE") {
+    if (markedSet.size !== 24) return [];
+    for (let i = 0; i < 25; i += 1) if (!markedSet.has(i)) return [i];
+    return [];
+  }
+  const out = new Set<number>();
+  const consider = (cells: readonly number[]) => {
+    let missing = -1;
+    for (const idx of cells) {
+      if (markedSet.has(idx)) continue;
+      if (missing !== -1) return;
+      missing = idx;
+    }
+    if (missing !== -1) out.add(missing);
+  };
+  if (spec.type === "GROUP") {
+    spec.variants.forEach(consider);
+  } else {
+    for (const req of spec.requires) {
+      for (const tmpl of ALL_STATIC_TEMPLATES[req.kind] || []) {
+        if (matchesConstraints(tmpl, req.constraints)) consider(tmpl.cells);
+      }
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+export interface EvaluateOptions {
+  /**
+   * Compute the one-away cells (used for sorting / hints). Off when only "is the
+   * pattern complete, and which cells" matters (BINGO readiness): much cheaper.
+   */
+  lookahead?: boolean;
+}
+
 export function evaluateCartelaRule(
   cartelaId: string,
   markedIndices: Set<number>,
   ruleType: GameRuleType = "ONE_LINE",
+  options: EvaluateOptions = {},
 ): CartelaPatternEvaluation {
+  const lookahead = options.lookahead ?? true;
   const normalizedMarked = new Set<number>(markedIndices);
   normalizedMarked.add(FREE_CELL_INDEX);
 
@@ -675,9 +698,8 @@ export function evaluateCartelaRule(
 
   // Exact single-cell lookahead for 1-away across ANY combo/group/house rule
   const oneAwayCellIndices: number[] = [];
-  if (!hasLocalPatternComplete) {
-    for (let cellIdx = 0; cellIdx < 25; cellIdx += 1) {
-      if (normalizedMarked.has(cellIdx)) continue;
+  if (!hasLocalPatternComplete && lookahead) {
+    for (const cellIdx of oneAwayCandidates(spec, normalizedMarked)) {
       normalizedMarked.add(cellIdx);
       const hits = solveRuleSpec(spec, normalizedMarked) !== null;
       normalizedMarked.delete(cellIdx);

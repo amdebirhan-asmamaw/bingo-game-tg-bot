@@ -48,3 +48,13 @@ export function formatMoney(amount: number | string | null | undefined): string 
     maximumFractionDigits: 2,
   })} ${CURRENCY}`;
 }
+
+/**
+ * Display an amount in birr the way the app shows prizes and balances:
+ * "1,250 ETB", "12.5 ETB" (up to 2 decimals, no forced trailing zeros).
+ * The single formatter for UI amounts; missing / invalid values show as 0.
+ */
+export function formatEtb(amount: number | string | null | undefined): string {
+  const value = Number(amount ?? 0);
+  return `${(Number.isFinite(value) ? value : 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${CURRENCY}`;
+}

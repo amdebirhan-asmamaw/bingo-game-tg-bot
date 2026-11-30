@@ -1,15 +1,20 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, Ticket, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth/auth-context";
-import { historyApi, type AttendedGameEntry } from "@/features/history/history.api";
-import { GameHistoryDetailModal } from "@/features/history/components/game-history-detail-modal";
+import { useAuth } from "@/features/auth/use-auth";
+import type { AttendedGameEntry } from "@/features/history/history.api";
+import { useMyHistoryQuery } from "@/features/history/history.queries";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
+
+const GameHistoryDetailModal = dynamic(
+  () => import("@/features/history/components/game-history-detail-modal").then((m) => m.GameHistoryDetailModal),
+  { ssr: false },
+);
 
 export default function GameHistoryPage() {
   const t = useTranslations();
@@ -17,12 +22,7 @@ export default function GameHistoryPage() {
   const [page, setPage] = useState(1);
   const [selectedEntry, setSelectedEntry] = useState<AttendedGameEntry | null>(null);
 
-  const { data, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ["history", "my-history", page],
-    queryFn: () => historyApi.getMyHistory(page, 20),
-    enabled: isAuthenticated,
-    staleTime: 60_000,
-  });
+  const { data, isLoading, isError, isFetching, refetch } = useMyHistoryQuery(page, isAuthenticated);
 
   const entries = data?.items ?? [];
   const pagination = data?.pagination;
@@ -136,7 +136,7 @@ export default function GameHistoryPage() {
 
               <div className="shrink-0 text-right pl-2">
                 <p className="text-sm font-black text-amber-600 dark:text-amber-400 tabular-nums">
-                  {entry.prizeAmount.toLocaleString()} {CURRENCY}
+                  {formatEtb(entry.prizeAmount)}
                 </p>
                 <span className="text-[10px] font-bold text-purple-700 dark:text-amber-400">
                   Replay →

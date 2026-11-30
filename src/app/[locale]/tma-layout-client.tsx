@@ -6,20 +6,34 @@ import { Header } from "@/components/shared/header";
 import { BottomNav } from "@/components/shared/bottom-nav";
 import { useTma } from "@/lib/telegram/tma-provider";
 import dynamic from "next/dynamic";
-import { AuthProvider, useAuth } from "@/features/auth/auth-context";
+import { AuthProvider, useAuth, useAuthModal } from "@/features/auth/auth-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, usePathname } from "@/i18n/navigation";
 import { authKeys } from "@/features/auth/auth.queries";
-import { AccountBanOverlay } from "@/features/security/components/account-ban-overlay";
-import { BroadcastTopBanner, ForcedBroadcastOverlay } from "@/features/notifications";
+import { BroadcastTopBanner } from "@/features/notifications/components/broadcast-top-banner";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { WalletRealtimeSync } from "@/features/wallet/wallet.queries";
-import { CashbackCelebrationBanner } from "@/features/wallet/components/cashback-celebration-banner";
 import { GamesRealtimeSync } from "@/features/games/games.queries";
 import { NotificationsRealtimeSync } from "@/features/notifications/notifications.queries";
 import { FeatureSettingsRealtimeSync } from "@/features/settings/settings.queries";
 import { SupportRealtimeSync } from "@/features/support/support.queries";
+import { ReconnectResync } from "@/features/realtime/reconnect-resync";
+
+// Rarely shown overlays: their code loads after first paint, not in the shell bundle.
+const AccountBanOverlay = dynamic(
+  () => import("@/features/security/components/account-ban-overlay").then((m) => m.AccountBanOverlay),
+  { ssr: false },
+);
+const ForcedBroadcastOverlay = dynamic(
+  () => import("@/features/notifications/components/forced-broadcast-overlay").then((m) => m.ForcedBroadcastOverlay),
+  { ssr: false },
+);
+const CashbackCelebrationBanner = dynamic(
+  () =>
+    import("@/features/wallet/components/cashback-celebration-banner").then((m) => m.CashbackCelebrationBanner),
+  { ssr: false },
+);
 
 // Login / register / phone-link views (and the phone-number input) load only when opened.
 const AuthModal = dynamic(
@@ -30,7 +44,8 @@ const AuthModal = dynamic(
 function TmaInnerContent({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const { isReady, startParam } = useTma();
-  const { user: currentUser, isLoading: isAuthLoading, authModalOpen, blockedReason } = useAuth();
+  const { user: currentUser, isLoading: isAuthLoading, blockedReason } = useAuth();
+  const { authModalOpen } = useAuthModal();
   const [realtimeBan, setRealtimeBan] = useState<{ isBanned: boolean; reason?: string } | null>(
     null,
   );
@@ -127,6 +142,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       <NotificationsRealtimeSync />
       <FeatureSettingsRealtimeSync />
       <SupportRealtimeSync />
+      <ReconnectResync />
       <Header />
       <CashbackCelebrationBanner />
       <BroadcastTopBanner />
@@ -137,7 +153,7 @@ function TmaInnerContent({ children }: { children: React.ReactNode }) {
       <ForcedBroadcastOverlay />
 
       {/* Account Ban Modal Overlay */}
-      <AccountBanOverlay isBanned={isBanned} reason={banReason} />
+      {isBanned ? <AccountBanOverlay isBanned reason={banReason} /> : null}
 
       {/* Unified Authentication & Phone Link Modal */}
       {authModalOpen ? <AuthModal /> : null}

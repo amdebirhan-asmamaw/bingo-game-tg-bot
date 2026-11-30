@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { getLocalNotificationPreferences } from "@/features/notifications/notification-preferences";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
@@ -44,7 +44,7 @@ export function SupportRealtimeSync(): null {
     const unsubs = [
       socketService.on(SOCKET_EVENTS.SUPPORT_REPLY, onSupportReply),
       socketService.on(SOCKET_EVENTS.SUPPORT_UPDATED, refreshSupport),
-      socketService.onReconnect(refreshSupport),
+      // Reconnect resync: handled once for the whole app by `ReconnectResync`.
     ];
     return () => unsubs.forEach((unsub) => unsub());
   }, [isAuthenticated, queryClient, t]);

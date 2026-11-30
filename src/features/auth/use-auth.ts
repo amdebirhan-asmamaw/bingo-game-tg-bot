@@ -1,1 +1,1 @@
-export { useAuth } from "./auth-context";
+export { useAuth, useAuthModal } from "./auth-context";

@@ -1,15 +1,21 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ChevronRight, Gift, Layers, Sparkles, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import type { GameSession } from "../../games.types";
 import { chainPrizeSummary } from "../../chain-prizes";
-import { ChainRoundsSheet } from "./chain-rounds-sheet";
 import { RulePatternPopover } from "./rule-pattern-popover";
+
+// Opened on tap only: keep it (and its pattern previews) out of the live bundle.
+const ChainRoundsSheet = dynamic(() => import("./chain-rounds-sheet").then((m) => m.ChainRoundsSheet), {
+  ssr: false,
+});
+
 
 interface GameCompactInfoBarProps {
   session: GameSession;
@@ -78,7 +84,7 @@ export function GameCompactInfoBar({
               {t("entryFee")}
             </p>
             <p className="truncate text-[11px] font-black tabular-nums text-foreground">
-              {isBonus ? t("free") : `${session.entryFee.toLocaleString()} ${CURRENCY}`}
+              {isBonus ? t("free") : formatEtb(session.entryFee)}
             </p>
           </div>
 
@@ -87,7 +93,7 @@ export function GameCompactInfoBar({
               {chainPrizes ? t("totalPrize") : t("prizePool")}
             </p>
             <p className="truncate text-[11px] font-black tabular-nums text-amber-600 dark:text-amber-400">
-              {(chainPrizes?.total ?? prizeDisplay).toLocaleString()} {CURRENCY}
+              {formatEtb(chainPrizes?.total ?? prizeDisplay)}
             </p>
           </div>
 
@@ -117,7 +123,7 @@ export function GameCompactInfoBar({
               {chainPrizes ? t("roundPrize") : t("prizePool")}
             </p>
             <p className="truncate text-xs font-black tabular-nums text-amber-600 dark:text-amber-400">
-              {(chainPrizes?.currentRound ?? prizeDisplay).toLocaleString()} {CURRENCY}
+              {formatEtb(chainPrizes?.currentRound ?? prizeDisplay)}
             </p>
             {chainPrizes && (
               <p className="truncate text-[9px] font-bold tabular-nums text-muted-foreground">

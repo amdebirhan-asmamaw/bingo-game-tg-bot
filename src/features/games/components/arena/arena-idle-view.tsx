@@ -4,7 +4,7 @@ import { Sparkles, Ticket } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import type { QueueSlot } from "../../games.types";
 import { getLocalizedRuleName } from "../../patterns/game-rule-catalog";
 
@@ -43,7 +43,7 @@ export function ArenaIdleView({ queue }: { queue: readonly QueueSlot[] }) {
                     {slot.ruleKey ? getLocalizedRuleName(slot.ruleKey, locale, slot.name ?? undefined) : slot.name ?? t("nextGame")}
                   </p>
                   <p className="text-[11px] tabular-nums text-muted-foreground">
-                    {slot.category === "BONUS" ? t("freeEntry") : `${t("entryFee")}: ${slot.entryFee.toLocaleString()} ${CURRENCY}`}
+                    {slot.category === "BONUS" ? t("freeEntry") : `${t("entryFee")}: ${formatEtb(slot.entryFee)}`}
                   </p>
                 </div>
                 <span className="rounded-lg border border-border bg-card px-2.5 py-1 text-[10px] font-bold uppercase text-muted-foreground">

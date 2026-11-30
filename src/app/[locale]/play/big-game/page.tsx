@@ -33,11 +33,11 @@ import type { BigGameCurrentState, OperationsSnapshot } from "@/features/games/g
 import { ArenaRegistrationPanel } from "@/features/games/components/arena/arena-registration-panel";
 import { LiveArenaView } from "@/features/games/components/live-arena-view";
 import { RegistrationOpenCluster } from "@/features/games/components/top-bar/registration-open-cluster";
-import { useRerenderAt, useServerNow } from "@/features/games/hooks/use-server-now";
+import { useRerenderAt } from "@/features/games/hooks/use-server-now";
 import { getLocalizedRuleName } from "@/features/games/patterns/game-rule-catalog";
 import { useWalletQuery } from "@/features/wallet";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 
 function getPublicBigGamePreview(operations: OperationsSnapshot | undefined) {
   const candidates = [
@@ -223,13 +223,14 @@ export default function BigGameHubPage() {
     [myNextRegCartelas, nextReg],
   );
 
-  useRerenderAt([
+  // Phase changes only at these deadlines: re-render then, not every second (a 1s
+  // page-level tick used to re-render the whole arena / registration grid).
+  const nowMs = useRerenderAt([
     session?.registrationOpensAt,
     session?.scheduledStartAt,
     session?.nextRoundStartsAt,
     nextReg?.scheduledStartAt,
   ]);
-  const nowMs = useServerNow();
 
   const tickets = wallet?.bigGameTicketBalance ?? bigGame?.bigGameTicketBalance ?? 0;
 
@@ -397,8 +398,7 @@ export default function BigGameHubPage() {
                     </span>
                   )}
                   <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black text-emerald-600 dark:text-emerald-300 tabular-nums">
-                    {Number(nextReg.fixedPrizeAmount ?? nextReg.prizePool).toLocaleString()}{" "}
-                    {CURRENCY}
+                    {formatEtb(nextReg.fixedPrizeAmount ?? nextReg.prizePool)}
                   </span>
                 </div>
               </div>

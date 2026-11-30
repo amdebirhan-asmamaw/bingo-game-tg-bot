@@ -10,7 +10,7 @@ import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { parseOperationUpdated } from "@/lib/socket/socket-payloads";
 import { useInSessionRoom, useSocketConnected } from "@/lib/socket/socket-provider";
-import { cartelaKeys, commitRegisteredCartelas } from "@/features/cartelas/cartelas.queries";
+import { commitRegisteredCartelas } from "@/features/cartelas/cartelas.queries";
 import { gamesApi } from "./games.api";
 import { serverClock } from "./live-state-engine";
 import { TIME_CONFIG_DEFAULTS } from "./games.mappers";
@@ -43,7 +43,7 @@ export const gameKeys = {
 const REFRESH_COALESCE_MS = 250;
 
 /** Operation updates that only move ball timing: no snapshot refetch needed. */
-const CHEAP_OPERATION_REASONS = new Set(["auto_call_changed", "number_called"]);
+export const CHEAP_OPERATION_REASONS: ReadonlySet<string> = new Set(["auto_call_changed", "number_called"]);
 
 function patchOperationsTiming(
   queryClient: QueryClient,
@@ -141,11 +141,7 @@ export function GamesRealtimeSync(): null {
       socketService.on(SOCKET_EVENTS.CHAIN_ROUND_STARTED, refreshOpsOnly),
       socketService.on(SOCKET_EVENTS.CHAIN_ROUND_FINISHED, refreshOpsOnly),
       socketService.on(SOCKET_EVENTS.MY_CARTELA_REGISTERED, refreshOpsOnly),
-      // Events may have been missed while offline: resync every game query.
-      socketService.onReconnect(() => {
-        void queryClient.invalidateQueries({ queryKey: gameKeys.all });
-        void queryClient.invalidateQueries({ queryKey: cartelaKeys.all });
-      }),
+      // Reconnect resync: handled once for the whole app by `ReconnectResync`.
     ];
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
@@ -157,16 +153,17 @@ export function GamesRealtimeSync(): null {
 }
 
 /**
- * Polling intervals: realtime events drive updates while the socket is up, so
- * only a slow safety-net poll runs; while joined inside a `session:<id>` room,
- * players leave `games:public` on the backend, so operations polls faster (10s)
- * to keep concurrent/next-round visibility fresh.
+ * Polling intervals: realtime events drive updates while the socket is up (plus the
+ * missed-ball watchdog and one reconnect resync), so only a slow safety-net poll runs.
+ * Inside a `session:<id>` room players leave `games:public` on the backend and miss
+ * lobby events, so operations / big game poll a bit faster there (20s) to surface the
+ * next game. Every refetch re-renders the arena, so these stay as slow as is safe.
  */
 const POLL = {
-  operations: { connectedPublic: 30_000, connectedInSession: 10_000, disconnected: 5_000 },
-  session: { connected: 30_000, disconnected: 5_000 },
-  registrationState: { connected: 15_000, disconnected: 4_000 },
-  bigGame: { connectedPublic: 30_000, connectedInSession: 10_000, disconnected: 8_000 },
+  operations: { connectedPublic: 60_000, connectedInSession: 20_000, disconnected: 5_000 },
+  session: { connected: 60_000, disconnected: 5_000 },
+  registrationState: { connected: 30_000, disconnected: 4_000 },
+  bigGame: { connectedPublic: 60_000, connectedInSession: 20_000, disconnected: 8_000 },
 } as const;
 
 export function useCurrentOperations() {

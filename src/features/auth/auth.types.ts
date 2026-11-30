@@ -141,3 +141,12 @@ export interface AuthContextValue {
   logout: () => Promise<void>;
   refetchUser: () => Promise<unknown>;
 }
+
+/** Auth-modal UI state: changes often, so it lives in its own context. */
+export type AuthModalState = Pick<
+  AuthContextValue,
+  "authModalOpen" | "authModalMode" | "pendingPhoneTicket" | "pendingPhoneExpiresAt" | "isConnectingTelegram"
+>;
+
+/** Who is signed in + auth actions (stable identities): what most screens need. */
+export type AuthSessionValue = Omit<AuthContextValue, keyof AuthModalState>;

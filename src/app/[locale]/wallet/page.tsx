@@ -12,13 +12,13 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import {
   BalanceCard,
   useTransactionsQuery,
 } from "@/features/wallet";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 
 export default function WalletOverviewPage() {
   const t = useTranslations();
@@ -190,7 +190,7 @@ export default function WalletOverviewPage() {
                     }`}
                   >
                     {isCredit ? "+" : "-"}
-                    {Math.abs(tx.amount).toLocaleString()} {CURRENCY}
+                    {formatEtb(Math.abs(tx.amount))}
                   </span>
                 </div>
               );

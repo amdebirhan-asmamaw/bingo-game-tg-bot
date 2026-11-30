@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authKeys } from "@/features/auth/auth.queries";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { type User } from "@/features/auth/auth.types";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS, type UserFeatureSettingsPayload } from "@/lib/socket/socket-events";
@@ -54,13 +54,9 @@ export function FeatureSettingsRealtimeSync(): null {
       );
     });
 
-    const unsubReconnect = socketService.onReconnect(() => {
-      void queryClient.invalidateQueries({ queryKey: settingsKeys.featureSettings() });
-    });
-
+    // Reconnect resync: handled once for the whole app by `ReconnectResync`.
     return () => {
       unsubFeature();
-      unsubReconnect();
     };
   }, [isAuthenticated, queryClient]);
 

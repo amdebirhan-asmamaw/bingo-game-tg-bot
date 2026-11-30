@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { BigGameRoundSummary } from "../../games.types";
 import { useBigGameSlotRoundWinnersQuery } from "../../games.queries";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 
 interface BigGameRoundHistoryProps {
   slotId?: string | null;
@@ -73,7 +73,7 @@ export function BigGameRoundHistory({
                 <div className="flex items-center justify-between text-xs font-black">
                   <span>Round {round.roundIndex}</span>
                   <span className="text-amber-600 dark:text-[#F5C542] tabular-nums">
-                    {Number(round.prizeAmount).toLocaleString()} {CURRENCY}
+                    {formatEtb(Number(round.prizeAmount))}
                   </span>
                 </div>
 
@@ -82,14 +82,14 @@ export function BigGameRoundHistory({
                     <p key={w.gameCartelaId} className="text-[11px] text-foreground tabular-nums">
                       🏆 #{w.cartelaNumber}{" "}
                       {w.isMine ? "(You)" : w.phoneNumber ? `· ${w.phoneNumber}` : ""} —{" "}
-                      {Number(w.amount).toLocaleString()} {CURRENCY}
+                      {formatEtb(Number(w.amount))}
                     </p>
                   ))
                 ) : hasSummaryWinners ? (
                   round.winners.map((w, idx) => (
                     <p key={idx} className="text-[11px] text-foreground tabular-nums">
                       🏆 #{w.cartelaNumber} {w.fullName ? `· ${w.fullName}` : ""} —{" "}
-                      {Number(w.amount).toLocaleString()} {CURRENCY}
+                      {formatEtb(Number(w.amount))}
                     </p>
                   ))
                 ) : (

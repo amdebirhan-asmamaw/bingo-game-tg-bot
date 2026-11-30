@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { Info } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
-import { BINGO_COLUMN_COLORS, BINGO_LETTERS } from "@/lib/theme/bingo-colors";
+import { BingoHeaderRow } from "@/components/game/bingo-board";
 import { useSelectedDabber } from "@/lib/theme/use-selected-dabber";
 import { cn } from "@/lib/utils";
 import { flattenCartelaMatrix, FREE_CELL_INDEX } from "../cartela-evaluator";
@@ -67,11 +67,13 @@ export function resolveCellVisual(
 }
 
 const CELL_CLASS: Record<Exclude<CellVisual, "marked">, string> = {
-  free: "bg-[#16A34A] text-white",
-  pattern: "bg-[#F5C542] text-[#2B0A57] ring-1 ring-white/85 font-black shadow-xs",
-  oneAway: "bg-rose-500/20 text-rose-600 ring-1 ring-rose-500 animate-pulse dark:text-rose-300",
-  last: "bg-[#F5C542] text-[#2B0A57] ring-1 ring-amber-600 font-black",
-  called: "bg-live-cell text-live-cell-text ring-1 ring-[#F5C542]/80",
+  // ~2,500 cells on screen with 100 cards: borders only (no ring/box-shadow, no
+  // per-cell pulse or transition) keep repaints cheap on every ball.
+  free: "bg-[#16A34A] text-white border border-transparent",
+  pattern: "bg-[#F5C542] text-[#2B0A57] border border-white/85 font-black",
+  oneAway: "bg-rose-500/20 text-rose-600 border border-rose-500 dark:text-rose-300",
+  last: "bg-[#F5C542] text-[#2B0A57] border border-amber-600 font-black",
+  called: "bg-live-cell text-live-cell-text border border-[#F5C542]/80",
   plain: "bg-live-cell text-live-cell-text border border-live-cell-border",
 };
 
@@ -152,8 +154,8 @@ export const CartelaCard = memo(function CartelaCard({
   return (
     <div
       className={cn(
-        "relative w-full border bg-live-card transition-colors duration-150",
-        isLive ? "rounded-xl p-1.5 shadow-xs" : "max-w-[340px] rounded-2xl p-2 shadow-md",
+        "relative w-full border bg-live-card",
+        isLive ? "rounded-xl p-1.5" : "max-w-[340px] rounded-2xl p-2 shadow-md",
         isWinner
           ? "border-emerald-500 ring-1 ring-emerald-500/35"
           : isBlocked
@@ -198,20 +200,7 @@ export const CartelaCard = memo(function CartelaCard({
       </div>
 
       {/* B-I-N-G-O colored letter strip */}
-      <div className="mb-[3px] grid grid-cols-5 gap-[3px]">
-        {BINGO_LETTERS.map((letter) => (
-          <div
-            key={letter}
-            className={cn(
-              "flex items-center justify-center rounded-[5px] font-black leading-none",
-              isLive ? "h-5 text-[11px]" : "h-6 text-xs",
-            )}
-            style={{ color: BINGO_COLUMN_COLORS[letter], backgroundColor: `${BINGO_COLUMN_COLORS[letter]}29` }}
-          >
-            {letter}
-          </div>
-        ))}
-      </div>
+      <BingoHeaderRow size={isLive ? "md" : "lg"} className="mb-[3px]" letterClassName="rounded-[5px]" />
 
       {/* 5×5 square number grid */}
       <div className="grid grid-cols-5 gap-[3px]">
@@ -231,10 +220,10 @@ export const CartelaCard = memo(function CartelaCard({
               onClick={() => onToggleMark?.(index)}
               aria-pressed={visual !== "plain" && visual !== "called"}
               className={cn(
-                "flex aspect-square items-center justify-center rounded-[6px] font-extrabold tabular-nums leading-none transition-colors duration-150",
+                "flex aspect-square items-center justify-center rounded-[6px] font-extrabold tabular-nums leading-none",
                 isLive ? "text-[12px]" : "text-[14px]",
                 interactive && visual !== "free" && "active:scale-95",
-                visual === "marked" ? cn(dabber.twBg, "text-white shadow-inner") : CELL_CLASS[visual],
+                visual === "marked" ? cn(dabber.twBg, "border border-transparent text-white") : CELL_CLASS[visual],
               )}
             >
               {visual === "free" ? (

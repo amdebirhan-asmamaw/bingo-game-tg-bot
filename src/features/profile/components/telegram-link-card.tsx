@@ -3,7 +3,7 @@
 import React from "react";
 import { Link2, Unlink, Send } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { useUnlinkTelegramMutation } from "@/features/auth/auth.queries";
 import { getTelegramInitData } from "@/lib/telegram/telegram-sdk";
 import { haptics } from "@/lib/telegram/haptics";

@@ -8,7 +8,7 @@ import { SOCKET_EVENTS, type RegistrationCashbackPayload } from "@/lib/socket/so
 import { socketService } from "@/lib/socket/socket-service";
 import { fireConfetti } from "@/lib/effects/confetti";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 
 /**
  * Celebratory banner shown when `wallet:registration_cashback` arrives for a
@@ -56,7 +56,7 @@ export function CashbackCelebrationBanner() {
             {t("cashbackBanner")}
           </p>
           <p className="mt-0.5 text-sm font-black text-foreground tabular-nums">
-            +{Number(reward.amount).toLocaleString()} {CURRENCY} credited!
+            +{formatEtb(Number(reward.amount))} credited!
           </p>
           {reward.sessionQualifyingCount != null && (
             <p className="text-[11px] text-muted-foreground">

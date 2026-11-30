@@ -5,7 +5,7 @@ import { Play, Sparkles, Ticket, Timer } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { useBigGameCurrentQuery, useCurrentOperations, useDisplayConfig } from "../games.queries";
 import { useSecondsUntil } from "../hooks/use-server-now";
 
@@ -75,7 +75,7 @@ export function BigGameAnnouncementBanner() {
             )}
           </div>
           <p className="truncate text-[11px] font-semibold text-muted-foreground tabular-nums">
-            {Number(prize).toLocaleString()} {CURRENCY}
+            {formatEtb(Number(prize))}
             {bigGameTicketBalance > 0 ? ` · ${bigGameTicketBalance} 🎟` : ""}
           </p>
         </div>

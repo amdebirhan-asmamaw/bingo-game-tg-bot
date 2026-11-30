@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Award, CheckCircle2, Eye, Hash, Layers, X } from "lucide-react";
 import { useLocale } from "next-intl";
 import {
@@ -13,13 +12,11 @@ import { CalledBallStrip } from "@/features/games/components/called-ball-strip";
 import type { CalledBall } from "@/features/games/live-state-engine";
 import { getLocalizedRuleName } from "@/features/games/patterns/game-rule-catalog";
 import { letterForBall } from "@/lib/theme/bingo-colors";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
-import {
-  historyApi,
-  type AttendedGameEntry,
-  type HistoryCartelaBoard,
-} from "../history.api";
-import { CURRENCY } from "@/lib/utils/money.util";
+import type { AttendedGameEntry, HistoryCartelaBoard } from "../history.api";
+import { useSessionReplayQuery } from "../history.queries";
+import { formatEtb } from "@/lib/utils/money.util";
 import { HistoryCartelaDetailSheet, type HistoryCartelaWin } from "./history-cartela-detail-sheet";
 
 interface GameHistoryDetailModalProps {
@@ -39,12 +36,7 @@ function patternLabel(key: string): string {
 }
 
 export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModalProps) {
-  const { data: replay, isLoading } = useQuery({
-    queryKey: ["history", "replay", entry?.id],
-    queryFn: () => historyApi.getSessionReplay(entry!.id),
-    enabled: Boolean(entry?.id),
-    staleTime: 5 * 60_000,
-  });
+  const { data: replay, isLoading } = useSessionReplayQuery(entry?.id);
   const locale = useLocale();
   const isChain = entry?.category === "CHAIN_GAME";
   const { data: chainRounds } = useChainRoundWinnersQuery(entry?.id, Boolean(entry?.id && isChain));
@@ -128,8 +120,8 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
     : entry.gameRuleName;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="max-h-[88vh] w-full max-w-sm overflow-y-auto rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl space-y-4">
+    <>
+      <Modal onClose={onClose} className="max-h-[88vh] max-w-sm space-y-4 overflow-y-auto p-5">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div>
             <h3 className="text-base font-black text-foreground">
@@ -156,7 +148,7 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
               Prize Pool
             </span>
             <p className="mt-0.5 text-xs font-black text-amber-500 tabular-nums">
-              {entry.prizeAmount.toLocaleString()} {CURRENCY}
+              {formatEtb(entry.prizeAmount)}
             </p>
           </div>
           <div>
@@ -164,7 +156,7 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
               Entry Fee
             </span>
             <p className="mt-0.5 text-xs font-black text-foreground tabular-nums">
-              {entry.entryFee.toLocaleString()} {CURRENCY}
+              {formatEtb(entry.entryFee)}
             </p>
           </div>
           <div>
@@ -225,7 +217,7 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                        +{w.amount.toLocaleString()} {CURRENCY}
+                        +{formatEtb(w.amount)}
                       </span>
                       <Eye className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
                     </div>
@@ -257,7 +249,7 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
                         : ""}
                     </span>
                     <span className="text-amber-500 tabular-nums">
-                      {r.prizeAmount.toLocaleString()} {CURRENCY}
+                      {formatEtb(r.prizeAmount)}
                     </span>
                   </div>
                   {r.winnerResults.length > 0 ? (
@@ -284,7 +276,7 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
                         >
                           <span className="truncate">
                             🏆 #{w.cartelaNumber} {w.isMine ? "(You)" : w.phoneNumber ? `· ${w.phoneNumber}` : ""} —{" "}
-                            {w.amount.toLocaleString()} {CURRENCY}
+                            {formatEtb(w.amount)}
                           </span>
                           <Eye className="h-3 w-3 shrink-0" />
                         </button>
@@ -370,7 +362,7 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
         >
           Close Replay
         </button>
-      </div>
+      </Modal>
 
       {detailSelection && (
         <HistoryCartelaDetailSheet
@@ -384,6 +376,6 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
           onClose={() => setDetailSelection(null)}
         />
       )}
-    </div>
+    </>
   );
 }

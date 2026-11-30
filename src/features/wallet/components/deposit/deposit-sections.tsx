@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { DEPOSIT_MAX, DEPOSIT_MIN, formatLimit, type ValidationError } from "../../domain/wallet-limits";
 import type { SmartDepositParseResult } from "../../domain/smart-deposit-parsers";
 import type { PaymentProvider } from "../../wallet.types";
@@ -210,7 +210,7 @@ export function DepositSmartSection({
               <>
                 <dt className="text-muted-foreground">{t("depositAmount")}</dt>
                 <dd className="font-black tabular-nums text-foreground">
-                  {Number(parsed.amount).toLocaleString()} {CURRENCY}
+                  {formatEtb(Number(parsed.amount))}
                 </dd>
               </>
             ) : null}

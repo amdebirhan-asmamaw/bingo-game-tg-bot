@@ -4,7 +4,8 @@ import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { socketService } from "@/lib/socket/socket-service";
-import { gameKeys } from "../games.queries";
+import { parseOperationUpdated } from "@/lib/socket/socket-payloads";
+import { CHEAP_OPERATION_REASONS, gameKeys } from "../games.queries";
 
 interface SocketPayload {
   category?: string;
@@ -88,6 +89,14 @@ export function useBigGameSocketSync(trackedIds?: {
       }
     };
 
+    // Sent after every ball: timing only (already patched in place by GamesRealtimeSync).
+    // Refetching both snapshots here cost two HTTP round trips per ball.
+    const handleOperationUpdated = (data: unknown) => {
+      const event = parseOperationUpdated(data);
+      if (event && CHEAP_OPERATION_REASONS.has(event.reason ?? "")) return;
+      handleStructural(data);
+    };
+
     const handleCancelled = (data: unknown) => {
       if (touchesBigGame(data, trackedRef.current)) {
         invalidate(true);
@@ -96,7 +105,6 @@ export function useBigGameSocketSync(trackedIds?: {
 
     const events = [
       SOCKET_EVENTS.GAME_STATUS_CHANGED,
-      SOCKET_EVENTS.GAME_OPERATION_UPDATED,
       SOCKET_EVENTS.GAME_FINISHED,
       SOCKET_EVENTS.SESSION_UPDATED,
       SOCKET_EVENTS.SESSION_CARTELAS_UPDATED,
@@ -111,12 +119,9 @@ export function useBigGameSocketSync(trackedIds?: {
     ];
 
     const unsubs = events.map((event) => socketService.on(event, handleStructural));
+    unsubs.push(socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, handleOperationUpdated));
     unsubs.push(socketService.on(SOCKET_EVENTS.GAME_CANCELLED, handleCancelled));
-    unsubs.push(
-      socketService.onReconnect(() => {
-        invalidate(true);
-      }),
-    );
+    // Reconnect resync (incl. big game + operations) is handled once by `ReconnectResync`.
 
     return () => {
       if (debounceTimerRef.current) {

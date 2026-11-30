@@ -4,7 +4,7 @@ import { Award, CheckCircle2, Eye, Layers, Lock, Play } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import { chainPrizeSummary } from "../../chain-prizes";
 import { useChainRoundsQuery } from "../../games.queries";
@@ -77,14 +77,14 @@ export function ChainRoundsSheet({ session, open, onClose, onViewRound }: ChainR
           {t("chainRoundsTitle", { count: roundCount })}
         </span>
       }
-      subtitle={t("chainTotalPrize", { amount: `${prizes.total.toLocaleString()} ${CURRENCY}` })}
+      subtitle={t("chainTotalPrize", { amount: formatEtb(prizes.total) })}
     >
       <div className="space-y-2.5">
         <div className="grid grid-cols-2 gap-1.5">
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">{t("totalPrize")}</p>
             <p className="text-sm font-black tabular-nums text-amber-700 dark:text-amber-300">
-              {prizes.total.toLocaleString()} {CURRENCY}
+              {formatEtb(prizes.total)}
             </p>
           </div>
           <div className="rounded-xl border border-border bg-surface-raised px-2.5 py-2">
@@ -116,7 +116,7 @@ export function ChainRoundsSheet({ session, open, onClose, onViewRound }: ChainR
                 </div>
                 <p className="truncate text-[11px] font-bold text-foreground">{round.ruleName ?? "—"}</p>
                 <p className="text-[11px] font-black tabular-nums text-amber-700 dark:text-amber-300">
-                  {round.prize.toLocaleString()} {CURRENCY}
+                  {formatEtb(round.prize)}
                 </p>
                 {round.winners.length > 0 && (
                   <div className="flex items-center justify-between gap-1.5">

@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { History, Loader2, ShieldCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { ErrorState } from "@/components/shared/error-state";
 import { Link } from "@/i18n/navigation";

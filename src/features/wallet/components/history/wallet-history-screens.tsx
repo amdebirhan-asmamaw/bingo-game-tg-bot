@@ -3,14 +3,14 @@
 import { useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { SubpageHeader } from "@/components/shared/telegram-back-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import type { PaginationMeta } from "@/types/pagination.types";
 import { useMyDepositsQuery, useMyWithdrawalsQuery, useTransactionsQuery } from "../../wallet.queries";
 import { PROVIDER_LABELS, isPaymentProvider, type WalletTransaction } from "../../wallet.types";
@@ -164,7 +164,7 @@ export function DepositHistoryScreen() {
                 </span>
               </div>
               <p className="text-xs tabular-nums text-foreground">
-                {t("depositAmountRow", { amount: `${Number(d.amount).toLocaleString()} ${CURRENCY}` })}
+                {t("depositAmountRow", { amount: formatEtb(Number(d.amount)) })}
               </p>
               <p className="truncate font-mono text-[11px] text-muted-foreground">
                 {t("depositRefRow", { ref: d.transactionRef })}
@@ -256,7 +256,7 @@ function TransactionRow({ tx }: { tx: WalletTransaction }) {
           )}
         >
           {isCredit ? "+" : "−"}
-          {Math.abs(tx.amount).toLocaleString()} {CURRENCY}
+          {formatEtb(Math.abs(tx.amount))}
         </p>
         {tx.balanceAfter !== undefined ? (
           <p className="text-[10px] tabular-nums text-muted-foreground">

@@ -14,10 +14,7 @@ import { signOut, useSession } from "next-auth/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import {
-  AuthContextValue,
-  AuthModalMode,
-} from "./auth.types";
+import type { AuthModalMode, AuthModalState, AuthSessionValue } from "./auth.types";
 import {
   authKeys,
   useCurrentUser,
@@ -35,8 +32,15 @@ import { useTma } from "@/lib/telegram/tma-provider";
 import { getWelcomeBonusDeniedMessage } from "./auth-errors";
 import { SessionExpiryCoordinator } from "./session-expiry-guard";
 import { releaseClaimStores } from "@/features/claims/claim-store";
+import { useStableCallback } from "@/lib/hooks/use-stable-callback";
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+/**
+ * Two contexts: the session (user + actions with stable identities) changes rarely;
+ * modal UI state changes on every open/close/step. ~35 screens read the session —
+ * they no longer re-render when the auth modal opens.
+ */
+const AuthContext = createContext<AuthSessionValue | null>(null);
+const AuthModalContext = createContext<AuthModalState | null>(null);
 
 export type TelegramConnectOutcome = "authenticated" | "needs_phone" | "blocked" | "failed";
 
@@ -148,7 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * - not linked → guest + the "share your Telegram number" step;
    * - blocked → ban screen; other failures → guest (silent) or a toast.
    */
-  const connectWithTelegram = useCallback(
+  const connectWithTelegram = useStableCallback(
     (options?: { silent?: boolean }): Promise<TelegramConnectOutcome> => {
       if (connectInFlightRef.current) return connectInFlightRef.current;
       const currentInitData = initDataRef.current;
@@ -202,7 +206,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       connectInFlightRef.current = promise;
       return promise;
     },
-    [expiryCoordinator, updateSession, refetchUser, t],
   );
   const connectRef = useRef(connectWithTelegram);
   useEffect(() => {
@@ -361,7 +364,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!options?.keepPendingAction) pendingActionRef.current = null;
   }, []);
 
-  const requireAuth = useCallback(
+  const requireAuth = useStableCallback(
     (onAuthorized: () => void, promptMode: AuthModalMode = "guest_prompt") => {
       if (isAuthenticated) {
         onAuthorized();
@@ -370,10 +373,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pendingActionRef.current = onAuthorized;
       openAuthModal(promptMode);
     },
-    [isAuthenticated, openAuthModal],
   );
 
-  const logout = useCallback(async () => {
+  const logout = useStableCallback(async () => {
     hasActiveSessionRef.current = false;
     socketService.setAuthContext(false);
     releaseClaimStores(null);
@@ -388,25 +390,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       queryClient.setQueryData(authKeys.currentUser(), null);
       queryClient.clear();
     }
-  }, [logoutMutation, t, queryClient, telegramUserId]);
+  });
 
-  const handleRefetchUser = useCallback(async () => {
+  const handleRefetchUser = useStableCallback(async () => {
     expiryCoordinator.reset();
     await updateSession();
     return refetchUser();
-  }, [expiryCoordinator, updateSession, refetchUser]);
+  });
 
-  const value: AuthContextValue = useMemo(
+  const isTelegramUser = Boolean(activeUser?.telegramId || isTma);
+  const sessionValue = useMemo<AuthSessionValue>(
     () => ({
       user: activeUser,
       isLoading,
       isAuthenticated,
-      isTelegramUser: Boolean(activeUser?.telegramId || isTma),
-      authModalOpen,
-      authModalMode,
-      pendingPhoneTicket,
-      pendingPhoneExpiresAt,
-      isConnectingTelegram,
+      isTelegramUser,
       blockedReason,
       connectWithTelegram,
       openAuthModal,
@@ -419,12 +417,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       activeUser,
       isLoading,
       isAuthenticated,
-      isTma,
-      authModalOpen,
-      authModalMode,
-      pendingPhoneTicket,
-      pendingPhoneExpiresAt,
-      isConnectingTelegram,
+      isTelegramUser,
       blockedReason,
       connectWithTelegram,
       openAuthModal,
@@ -434,14 +427,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       handleRefetchUser,
     ],
   );
+  const modalValue = useMemo<AuthModalState>(
+    () => ({
+      authModalOpen,
+      authModalMode,
+      pendingPhoneTicket,
+      pendingPhoneExpiresAt,
+      isConnectingTelegram,
+    }),
+    [authModalOpen, authModalMode, pendingPhoneTicket, pendingPhoneExpiresAt, isConnectingTelegram],
+  );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={sessionValue}>
+      <AuthModalContext.Provider value={modalValue}>{children}</AuthModalContext.Provider>
+    </AuthContext.Provider>
+  );
 }
 
-export function useAuth(): AuthContextValue {
+/** The signed-in user and auth actions (stable). Doesn't re-render on auth-modal changes. */
+export function useAuth(): AuthSessionValue {
   const context = useContext(AuthContext);
   if (!context) {
     throw new Error("useAuth must be used within an AuthProvider");
+  }
+  return context;
+}
+
+/** Auth-modal UI state: only the modal and its views need this. */
+export function useAuthModal(): AuthModalState {
+  const context = useContext(AuthModalContext);
+  if (!context) {
+    throw new Error("useAuthModal must be used within an AuthProvider");
   }
   return context;
 }

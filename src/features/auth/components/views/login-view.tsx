@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import React, { useState } from "react";
 import { AuthInput } from "../auth-input";
 import { useLoginMutation } from "../../auth.queries";
-import { useAuth } from "../../use-auth";
+import { useAuth, useAuthModal } from "../../use-auth";
 import { isValidEthiopianPhone } from "@/lib/utils/phone.util";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
@@ -26,7 +26,8 @@ export function LoginView({ onSuccess, onNavigate }: LoginViewProps) {
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const loginMutation = useLoginMutation();
-  const { connectWithTelegram, isConnectingTelegram } = useAuth();
+  const { connectWithTelegram } = useAuth();
+  const { isConnectingTelegram } = useAuthModal();
   const tConnect = useTranslations("telegramConnect");
 
   const validate = () => {

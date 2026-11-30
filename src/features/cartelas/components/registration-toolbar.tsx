@@ -5,7 +5,7 @@ import { Check, Gift, Shuffle, Ticket, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 
 interface RegistrationToolbarProps {
@@ -122,7 +122,7 @@ export function RegistrationToolbar({
             {shownBalance != null && (
               <span className="inline-flex items-center gap-1 rounded-lg border border-border/70 bg-card px-2 py-1 text-[11px] font-black tabular-nums text-amber-700 dark:text-[#F5C542]">
                 <Wallet className="h-3 w-3" />
-                {Math.max(0, shownBalance).toLocaleString()} {CURRENCY}
+                {formatEtb(Math.max(0, shownBalance))}
               </span>
             )}
           </div>

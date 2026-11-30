@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { useLocale } from "next-intl";
-import { useRouter, usePathname } from "@/i18n/navigation";
+import { useSwitchLocale } from "@/i18n/use-switch-locale";
 import { haptics } from "@/lib/telegram/haptics";
 
 const LOCALES = [
@@ -14,8 +14,7 @@ const LOCALES = [
 
 export function LanguageSwitcher() {
   const currentLocale = useLocale();
-  const router = useRouter();
-  const pathname = usePathname();
+  const setLocale = useSwitchLocale();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -34,14 +33,7 @@ export function LanguageSwitcher() {
   const switchLocale = (localeCode: "en" | "am" | "om" | "ti") => {
     haptics.selection();
     setOpen(false);
-    try {
-      localStorage.setItem("fb_locale_selected", localeCode);
-    } catch {
-      // Ignore storage errors
-    }
-    if (localeCode !== currentLocale) {
-      router.replace(pathname, { locale: localeCode });
-    }
+    setLocale(localeCode);
   };
 
   return (

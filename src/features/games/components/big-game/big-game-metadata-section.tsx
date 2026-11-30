@@ -4,7 +4,7 @@ import React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { BigGameRoundSummary, GameSession } from "../../games.types";
 import { getLocalizedRuleName } from "../../patterns/game-rule-catalog";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 
 interface BigGameMetadataSectionProps {
   session: GameSession;
@@ -59,7 +59,7 @@ export function BigGameMetadataSection({
         <div className="flex items-center justify-between py-1">
           <span className="font-medium text-muted-foreground">{t("totalPrize")}</span>
           <span className="font-black text-foreground tabular-nums">
-            {Number(session.fixedPrizeAmount).toLocaleString()} {CURRENCY}
+            {formatEtb(Number(session.fixedPrizeAmount))}
           </span>
         </div>
       )}
@@ -101,7 +101,7 @@ export function BigGameMetadataSection({
                         : "font-bold text-foreground tabular-nums"
                     }
                   >
-                    {Number(prize).toLocaleString()} {CURRENCY}
+                    {formatEtb(Number(prize))}
                   </span>
                 </div>
                 {isPast && (
@@ -117,7 +117,7 @@ export function BigGameMetadataSection({
         <div className="flex items-center justify-between py-1">
           <span className="font-medium text-muted-foreground">{t("thisRoundPrize")}</span>
           <span className="font-black text-foreground tabular-nums">
-            {Number(session.roundPrizeAmount).toLocaleString()} {CURRENCY}
+            {formatEtb(Number(session.roundPrizeAmount))}
           </span>
         </div>
       ) : null}
@@ -126,7 +126,7 @@ export function BigGameMetadataSection({
       <div className="flex items-center justify-between py-1">
         <span className="font-medium text-muted-foreground">{t("entryFee")}</span>
         <span className="font-black text-foreground tabular-nums">
-          {session.entryFee.toLocaleString()} {CURRENCY}
+          {formatEtb(session.entryFee)}
         </span>
       </div>
 

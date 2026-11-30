@@ -58,7 +58,10 @@ export function WalletRealtimeSync(): null {
       if (payload && typeof payload === "object") {
         const record = payload as Record<string, unknown>;
         if ("balance" in record) {
+          // The payload IS the fresh wallet: no balance refetch, just the transaction list.
           queryClient.setQueryData<WalletInfo>(walletKeys.balance(), normalizeWallet(record));
+          void queryClient.invalidateQueries({ queryKey: walletKeys.transactionsAll() });
+          return;
         }
       }
       invalidateWalletBalance(queryClient);
@@ -107,10 +110,7 @@ export function WalletRealtimeSync(): null {
       ),
       socketService.on(SOCKET_EVENTS.DEPOSIT_UPDATED, onDepositUpdated),
       socketService.on(SOCKET_EVENTS.WITHDRAWAL_UPDATED, onWithdrawalUpdated),
-      // Events may have been missed while offline: resync the whole wallet.
-      socketService.onReconnect(() => {
-        void queryClient.invalidateQueries({ queryKey: walletKeys.all });
-      }),
+      // Reconnect resync: handled once for the whole app by `ReconnectResync`.
     ];
     return () => unsubs.forEach((unsub) => unsub());
   }, [isEnabled, queryClient, t]);

@@ -192,8 +192,9 @@ export function ArenaCartelaList({
       <div data-testid="live-cartela-grid" className={LIVE_CARTELA_GRID_CLASS}>
         {sorted.map(({ cartela, marks, evalResult, progress }) => {
           const calledOnCardKey = calledOnCardKeys.get(cartela.id) ?? "";
+          // Substring test on the delimited key: no per-card array allocation per render.
           const lastOnCard =
-            lastCalledNumber != null && calledOnCardKey.split(",").includes(String(lastCalledNumber))
+            lastCalledNumber != null && `,${calledOnCardKey},`.includes(`,${lastCalledNumber},`)
               ? lastCalledNumber
               : null;
           return (

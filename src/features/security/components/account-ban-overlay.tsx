@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import React from "react";
 import { LogOut } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -44,8 +45,8 @@ export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-xl">
-      <div className="w-full max-w-sm rounded-3xl border border-rose-500/30 bg-card p-6 text-center shadow-2xl">
+    // Blocking: no onClose, so no backdrop / Escape dismissal.
+    <Modal backdropClassName="p-6" className="max-w-sm border-rose-500/30 p-6 text-center">
         <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-500/10 text-3xl text-rose-500 ring-4 ring-rose-500/20">
           🚫
         </div>
@@ -93,7 +94,6 @@ export function AccountBanOverlay({ reason, isBanned }: AccountBanOverlayProps) 
         <p className="mt-4 text-[10px] text-muted-foreground">
           Friends Bingo Official Security Guard
         </p>
-      </div>
-    </div>
+    </Modal>
   );
 }

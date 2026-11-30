@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Modal } from "@/components/ui/modal";
 import { AlertTriangle } from "lucide-react";
 import { useBroadcastsQuery } from "../notifications.queries";
 
@@ -11,8 +12,8 @@ export function ForcedBroadcastOverlay() {
   if (!forced || !forced.forcedLive) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-5 backdrop-blur-md">
-      <div className="w-full max-w-sm rounded-3xl border border-amber-500/35 bg-card p-6 text-center shadow-2xl">
+    // Blocking system notice above everything; not dismissible.
+    <Modal layer="system" backdropClassName="p-5" className="max-w-sm border-amber-500/35 p-6 text-center">
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500 border border-amber-500/25">
           <AlertTriangle className="h-7 w-7" />
         </div>
@@ -23,7 +24,6 @@ export function ForcedBroadcastOverlay() {
         <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
           {forced.body}
         </p>
-      </div>
-    </div>
+    </Modal>
   );
 }

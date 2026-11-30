@@ -1,18 +1,24 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Award, CheckCircle2, ChevronDown, ChevronUp, Eye, Layers } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import { useChainRoundsQuery } from "../../games.queries";
 import type { GameSession } from "../../games.types";
 import { chainPrizeSummary } from "../../chain-prizes";
 import { getLocalizedRuleName } from "../../patterns/game-rule-catalog";
-import { ChainRoundsSheet } from "./chain-rounds-sheet";
 import { GameCompactInfoBar } from "./game-compact-info-bar";
+
+// Opened on tap only: keep it (and its pattern previews) out of the live bundle.
+const ChainRoundsSheet = dynamic(() => import("./chain-rounds-sheet").then((m) => m.ChainRoundsSheet), {
+  ssr: false,
+});
+
 
 interface CollapsibleLiveTopSectionProps {
   session: GameSession;
@@ -88,7 +94,7 @@ export function CollapsibleLiveTopSection({
             </div>
 
             <div className="flex shrink-0 items-center gap-1 text-[11px] font-black text-amber-600 dark:text-amber-400 tabular-nums">
-              <span>{(prizes?.currentRound ?? 0).toLocaleString()} {CURRENCY}</span>
+              <span>{formatEtb(prizes?.currentRound ?? 0)}</span>
               {chainExpanded || expanded ? (
                 <ChevronUp className="h-3.5 w-3.5" />
               ) : (
@@ -145,7 +151,7 @@ export function CollapsibleLiveTopSection({
                 }}
                 className="flex w-full items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-black text-amber-700 active:scale-[0.99] dark:text-amber-300"
               >
-                <span>{t("chainTotalPrize", { amount: `${(prizes?.total ?? 0).toLocaleString()} ${CURRENCY}` })}</span>
+                <span>{t("chainTotalPrize", { amount: formatEtb(prizes?.total ?? 0) })}</span>
                 <span className="text-[9px] font-bold text-muted-foreground">{t("chainRulesAndPrizes")} →</span>
               </button>
 

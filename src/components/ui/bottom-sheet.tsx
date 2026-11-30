@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useOverlayBehavior } from "./modal";
 
 interface BottomSheetProps {
   open: boolean;
@@ -30,19 +31,7 @@ export function BottomSheet({
   className,
   children,
 }: BottomSheetProps) {
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissible) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open, dismissible, onClose]);
+  useOverlayBehavior(open, onClose, dismissible);
 
   if (!open) return null;
 

@@ -14,12 +14,14 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import {
   useFeatureSettingsQuery,
   useUpdateFeatureSettingsMutation,
 } from "@/features/settings";
-import { Link, usePathname, useRouter } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
+import type { Locale } from "@/i18n/routing";
+import { useSwitchLocale } from "@/i18n/use-switch-locale";
 import { haptics } from "@/lib/telegram/haptics";
 import { DABBER_OPTIONS, setSelectedDabber } from "@/lib/theme/dabber-theme";
 import { useSelectedDabber } from "@/lib/theme/use-selected-dabber";
@@ -28,8 +30,7 @@ import { useTheme } from "@/providers/theme-provider";
 export function SettingsPreferencesSection() {
   const t = useTranslations();
   const currentLocale = useLocale();
-  const router = useRouter();
-  const pathname = usePathname();
+  const setLocale = useSwitchLocale();
   const { theme, setTheme } = useTheme();
   const selectedDabber = useSelectedDabber();
 
@@ -39,10 +40,7 @@ export function SettingsPreferencesSection() {
 
   const handleLanguageChange = (newLocale: string) => {
     haptics.selection();
-    if (typeof window !== "undefined") {
-      localStorage.setItem("fb_locale_selected", newLocale);
-    }
-    router.replace(pathname, { locale: newLocale as "en" | "am" | "om" | "ti" });
+    setLocale(newLocale as Locale);
   };
 
   const handleToggleFeature = async (

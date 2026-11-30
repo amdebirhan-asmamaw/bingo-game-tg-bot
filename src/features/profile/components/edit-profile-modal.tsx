@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { Modal } from "@/components/ui/modal";
 import { AVATAR_PRESETS, saveAvatarId } from "../avatar-presets";
 import { haptics } from "@/lib/telegram/haptics";
 import { toast } from "sonner";
@@ -41,8 +42,7 @@ export function EditProfileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in-0">
-      <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl space-y-4">
+    <Modal onClose={onClose} className="max-w-sm space-y-4 p-5">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border pb-3">
           <div className="flex items-center gap-2">
@@ -140,7 +140,6 @@ export function EditProfileModal({
             Save Avatar
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

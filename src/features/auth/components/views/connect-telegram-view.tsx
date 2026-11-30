@@ -7,7 +7,7 @@ import { AUTH_ERROR, AuthFlowError, isTicketExpiredMessage } from "@/lib/auth/au
 import { haptics } from "@/lib/telegram/haptics";
 import { canRequestTelegramContact, requestTelegramContact } from "@/lib/telegram/telegram-sdk";
 import { useTelegramContactMutation } from "../../auth.queries";
-import { useAuth } from "../../use-auth";
+import { useAuth, useAuthModal } from "../../use-auth";
 import { showInteractiveBonusToast } from "../../welcome-bonus-feedback";
 
 /** Waiting for the contact the user shared in the bot chat (older Telegram clients). */
@@ -40,7 +40,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 export function ConnectTelegramView({ ticket, expiresAt, onSuccess, onBackToSignIn }: ConnectTelegramViewProps) {
   const t = useTranslations("telegramConnect");
-  const { connectWithTelegram, isConnectingTelegram } = useAuth();
+  const { connectWithTelegram } = useAuth();
+  const { isConnectingTelegram } = useAuthModal();
   const contactMutation = useTelegramContactMutation();
   const [state, setState] = useState<ConnectState>({ kind: "idle" });
   const contactSupported = canRequestTelegramContact();

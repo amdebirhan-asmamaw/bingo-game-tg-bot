@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { useSocketConnected } from "@/lib/socket/socket-provider";
@@ -106,12 +106,7 @@ export function NotificationsRealtimeSync(): null {
     };
   }, [isAuthenticated, queryClient]);
 
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    return socketService.onReconnect(() => {
-      void queryClient.invalidateQueries({ queryKey: notificationKeys.broadcasts() });
-    });
-  }, [isAuthenticated, queryClient]);
+  // Reconnect resync: handled once for the whole app by `ReconnectResync`.
 
   return null;
 }

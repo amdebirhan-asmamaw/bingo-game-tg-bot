@@ -1,11 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Eye, Ticket, Wallet, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
-import { cartelasApi } from "@/features/cartelas/cartelas.api";
+import { useCartelaBoardQuery } from "@/features/cartelas/cartelas.queries";
 import { CartelaCard } from "@/features/cartelas/components/cartela-card";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
@@ -59,12 +58,7 @@ export function BulkCartelaReviewSheet({
     [items],
   );
   const previewItem = items.find((item) => item.cartelaId === previewId) ?? null;
-  const { data: previewBoard, isLoading: previewLoading } = useQuery({
-    queryKey: ["cartelas", "board", previewItem?.cartelaId, sessionId],
-    queryFn: () => cartelasApi.getBoard(previewItem!.cartelaId, sessionId),
-    enabled: previewItem != null,
-    staleTime: 60_000,
-  });
+  const { data: previewBoard, isLoading: previewLoading } = useCartelaBoardQuery(previewItem?.cartelaId, sessionId);
 
   if (items.length === 0) return null;
 

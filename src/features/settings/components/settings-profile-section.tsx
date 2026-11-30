@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Pencil, Ticket, User as UserIcon, Wallet } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/use-auth";
 import {
   AVATAR_PRESETS,
   EditProfileModal,
@@ -13,7 +13,7 @@ import {
 import { useWalletQuery } from "@/features/wallet";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 
 export function SettingsProfileSection() {
   const t = useTranslations();
@@ -190,7 +190,7 @@ export function SettingsProfileSection() {
                 {t("available")}
               </p>
               <p className="mt-0.5 truncate text-[11px] font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-                {balance.toLocaleString()} {CURRENCY}
+                {formatEtb(balance)}
               </p>
             </div>
             <div className="rounded-xl border border-border bg-surface-raised px-1.5 py-2">
@@ -198,7 +198,7 @@ export function SettingsProfileSection() {
                 {t("locked")}
               </p>
               <p className="mt-0.5 truncate text-[11px] font-black tabular-nums text-foreground">
-                {lockedBalance.toLocaleString()} {CURRENCY}
+                {formatEtb(lockedBalance)}
               </p>
             </div>
             <div className="rounded-xl border border-border bg-surface-raised px-1.5 py-2">

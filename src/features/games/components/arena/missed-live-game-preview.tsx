@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Eye, EyeOff, Radio, Trophy } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import type { GameSession } from "../../games.types";
 import type { LivePresentationPhase } from "../../live-presentation-phase";
 import type { CalledBall } from "../../live-state-engine";
@@ -58,7 +58,7 @@ export function MissedLiveGamePreview({
             </p>
             <p className="flex items-center gap-1 text-[10px] font-bold tabular-nums text-muted-foreground">
               <Trophy className="h-3 w-3 text-amber-500" />
-              {liveGame.prizePool.toLocaleString()} {CURRENCY} · {t(`phase.${phase}`)} ({calledBalls.length}/75)
+              {formatEtb(liveGame.prizePool)} · {t(`phase.${phase}`)} ({calledBalls.length}/75)
             </p>
           </div>
           {!isSpectatingFull && (

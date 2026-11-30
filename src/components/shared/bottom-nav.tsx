@@ -86,7 +86,7 @@ export function BottomNav() {
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 pb-safe backdrop-blur-lg transition-colors">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card pb-safe">
       <div className="mx-auto flex h-16 max-w-md items-center justify-around px-2">
         {navItems.map(({ id, href, label, Icon, badgeDot }) => {
           const isActive = activeTab === id;

@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { authApi } from "./auth.api";
 import {
@@ -6,6 +6,17 @@ import {
   RegisterCredentials,
   ResetPasswordCredentials,
 } from "./auth.types";
+
+/**
+ * Wallet, cartelas and games depend on who is signed in: refetch them after any
+ * auth change. Raw prefixes (`walletKeys.all` / `cartelaKeys.all` / `gameKeys.all`)
+ * because importing those factories here would create an import cycle.
+ */
+function invalidateUserScopedData(queryClient: QueryClient): void {
+  for (const queryKey of [["wallet"], ["cartelas"], ["games"]]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
 
 export const authKeys = {
   all: ["auth"] as const,
@@ -37,9 +48,7 @@ export function useLoginMutation() {
     mutationFn: (credentials: LoginCredentials) => authApi.login(credentials),
     onSuccess: (data) => {
       queryClient.setQueryData(authKeys.currentUser(), data.user);
-      queryClient.invalidateQueries({ queryKey: ["wallet"] });
-      queryClient.invalidateQueries({ queryKey: ["cartelas"] });
-      queryClient.invalidateQueries({ queryKey: ["games"] });
+      invalidateUserScopedData(queryClient);
     },
   });
 }
@@ -57,9 +66,7 @@ export function useRegisterMutation() {
     mutationFn: (credentials: RegisterCredentials) => authApi.register(credentials),
     onSuccess: (data) => {
       queryClient.setQueryData(authKeys.currentUser(), data.user);
-      queryClient.invalidateQueries({ queryKey: ["wallet"] });
-      queryClient.invalidateQueries({ queryKey: ["cartelas"] });
-      queryClient.invalidateQueries({ queryKey: ["games"] });
+      invalidateUserScopedData(queryClient);
     },
   });
 }
@@ -84,9 +91,7 @@ export function useTelegramAuthMutation() {
     onSuccess: (data) => {
       if (data.status === "authenticated") {
         queryClient.setQueryData(authKeys.currentUser(), data.user);
-        queryClient.invalidateQueries({ queryKey: ["wallet"] });
-        queryClient.invalidateQueries({ queryKey: ["cartelas"] });
-        queryClient.invalidateQueries({ queryKey: ["games"] });
+        invalidateUserScopedData(queryClient);
       }
     },
   });
@@ -100,9 +105,7 @@ export function useTelegramContactMutation() {
       authApi.completeTelegramWithContact(ticket, contactResponse),
     onSuccess: (data) => {
       queryClient.setQueryData(authKeys.currentUser(), data.user);
-      queryClient.invalidateQueries({ queryKey: ["wallet"] });
-      queryClient.invalidateQueries({ queryKey: ["cartelas"] });
-      queryClient.invalidateQueries({ queryKey: ["games"] });
+      invalidateUserScopedData(queryClient);
     },
   });
 }

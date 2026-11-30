@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
-import { CURRENCY } from "@/lib/utils/money.util";
+import { formatEtb } from "@/lib/utils/money.util";
 import type { RegistrationCost } from "../registration-rules";
 
 interface RegistrationActionDockProps {
@@ -41,7 +41,7 @@ export function RegistrationActionDock({
   const insufficient = selectedCount > 0 && cashBalance != null && cost.cashCost > cashBalance;
 
   return (
-    <div className="sticky bottom-16 z-20 flex items-center justify-between gap-2 rounded-2xl border border-live-cluster-border bg-card/95 px-3 py-2 shadow-lg backdrop-blur-md animate-in slide-in-from-bottom-2 duration-150">
+    <div className="sticky bottom-16 z-20 flex items-center justify-between gap-2 rounded-2xl border border-live-cluster-border bg-card px-3 py-2 shadow-lg animate-in slide-in-from-bottom-2 duration-150">
       <div className="min-w-0">
         <p className="truncate text-xs font-black tabular-nums text-foreground">
           {t("selectedCount", { count: selectedCount })}
@@ -55,7 +55,7 @@ export function RegistrationActionDock({
               ? t("ticketsUsed", { count: cost.ticketsUsed })
               : cost.cashCost === 0 && cost.bonusUsed > 0
                 ? t("bonusUsed", { count: cost.bonusUsed })
-                : `${cost.cashCost.toLocaleString()} ${CURRENCY}`}
+                : formatEtb(cost.cashCost)}
           </p>
         )}
       </div>
