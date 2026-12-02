@@ -1,12 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { cartelaKeys } from "@/features/cartelas/cartelas.queries";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
 import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
 import { chainPrizeSummary } from "../chain-prizes";
-import { mergeFallbackWinnerRows, mergeRoundWinnerRows } from "../chain-round-results";
 import {
-  LIVE_WINNER_SCOPE,
+  mergeFallbackWinnerRows,
+  mergeRoundWinnerRows,
+  resolveChainTerminalRoundIndex,
+} from "../chain-round-results";
+import {
+  gameKeys,
+  TERMINAL_WINNER_SCOPE,
   useBigGameSlotRoundWinnersQuery,
   useChainRoundWinnersQuery,
   useWinnerResultsQuery,
@@ -99,6 +106,7 @@ export function useRoundWinners({
   lastCalledNumber = null,
   onAutoShow,
 }: RoundWinnersInput) {
+  const queryClient = useQueryClient();
   const isInterRoundPause = phase === "interRoundPause";
   const isBigGame = Boolean(session.isBigGame);
   // During the pause the session already points at the next round.
@@ -106,23 +114,33 @@ export function useRoundWinners({
   const resultsReady =
     session.status === "FINISHED" || session.status === "WINNER_WINDOW" || isInterRoundPause;
 
-  // Pause rows live in their own cache entry: winner-window rows (fetched while only the
-  // first claimer had won) must never stand in for the finished round's winners.
+  const finalRoundIndex = isChainGame
+    ? resolveChainTerminalRoundIndex({
+        currentRound,
+        roundCount: session.roundCount,
+        status: session.status,
+      })
+    : 1;
+
+  // Scope winner-results per round & lifecycle phase so Round 1/2 WINNER_WINDOW caches never bleed
+  // into Round 3 or terminal review.
+  const winnerScope = isInterRoundPause
+    ? `round:${finishedRound}:pause`
+    : phase === "review"
+      ? TERMINAL_WINNER_SCOPE
+      : `round:${currentRound}:ww`;
+
   const {
     data: fetchedResults,
     isLoading: winnerResultsLoading,
     isFetching: winnerResultsFetching,
     refetch: refetchResults,
-  } = useWinnerResultsQuery(
-    sessionId,
-    resultsReady,
-    isInterRoundPause ? `round:${finishedRound}` : LIVE_WINNER_SCOPE,
-  );
+  } = useWinnerResultsQuery(sessionId, resultsReady, winnerScope);
 
-  // Only enable chain `/round-winners` once a round is pause-settled or review started
-  // (or Round > 1 needs prior-round history), avoiding stale Round-1 cache during Round 1 WW.
+  // Mirror Mobile: fetch chain `/round-winners` on inter-round pause or terminal review (not during play),
+  // preventing stale [R1, R2] caches from blocking Round 3 on poll/reconnect transitions.
   const chainWinnersEnabled = Boolean(
-    isChainGame && sessionId && (isInterRoundPause || phase === "review" || currentRound > 1),
+    isChainGame && sessionId && (isInterRoundPause || phase === "review"),
   );
   const {
     data: chainWinners,
@@ -222,34 +240,25 @@ export function useRoundWinners({
     };
   }, [isInterRoundPause, interRoundCombinedRows, finishedRoundWinners, interRoundPrize]);
 
-  // Final chain round: reconcile against `chainPlan` and `chainWinners` for the terminal round.
+  // Final chain round: match ONLY the terminal round itself — never fall back to Round 1/2,
+  // which would overwrite Round 3 winners or suppress retries while Round 3 is still finalizing.
   const finalRoundPlan = useMemo(() => {
     if (!isChainGame || !chainPlan) return null;
-    const exact = chainPlan.find((r) => r.roundIndex === currentRound && r.isDecided && r.winners?.length);
-    if (exact) return exact;
-    const decided = chainPlan.filter((r) => r.isDecided && r.winners?.length);
-    return decided.length > 0 ? decided.reduce((a, b) => (b.roundIndex > a.roundIndex ? b : a)) : null;
-  }, [isChainGame, chainPlan, currentRound]);
+    return (
+      chainPlan.find(
+        (r) => r.roundIndex === finalRoundIndex && r.isDecided && (r.winners?.length ?? 0) > 0,
+      ) ?? null
+    );
+  }, [isChainGame, chainPlan, finalRoundIndex]);
 
   const finalChainWinnersRound = useMemo(() => {
     if (!isChainGame || !chainWinners?.rounds.length) return null;
-    const exact = chainWinners.rounds.find(
-      (r) => r.roundIndex === currentRound && r.winnerResults.length > 0,
+    return (
+      chainWinners.rounds.find(
+        (r) => r.roundIndex === finalRoundIndex && r.winnerResults.length > 0,
+      ) ?? null
     );
-    if (exact) return exact;
-    const withWinners = chainWinners.rounds.filter((r) => r.winnerResults.length > 0);
-    return withWinners.length > 0
-      ? withWinners.reduce((a, b) => (b.roundIndex > a.roundIndex ? b : a))
-      : null;
-  }, [isChainGame, chainWinners, currentRound]);
-
-  const finalRoundIndex = isChainGame
-    ? Math.max(
-        currentRound,
-        finalRoundPlan?.roundIndex ?? 0,
-        finalChainWinnersRound?.roundIndex ?? 0,
-      )
-    : 1;
+  }, [isChainGame, chainWinners, finalRoundIndex]);
 
   const terminalRoundRef = useMemo(() => {
     if (finalRoundPlan?.winners?.length) return planWinners(finalRoundPlan);
@@ -310,11 +319,43 @@ export function useRoundWinners({
     if (isBigGame && bigGameWinnersEnabled) void refetchBigGameWinners();
   }, [refetchResults, refetchChainWinners, refetchBigGameWinners, isChainGame, chainWinnersEnabled, isBigGame, bigGameWinnersEnabled]);
 
-  // Rows still missing for named winners or incomplete boards: re-ask quickly with backoff.
+  // Invalidate cached chain & winner queries whenever pause or terminal review is reached via
+  // any path (socket OR HTTP polling/resync), so earlier [R1, R2] caches never stick on Round 3.
+  const lastInvalidatedBoundaryRef = useRef<string | null>(null);
+  const boundaryInvalidationKey = isInterRoundPause
+    ? `${sessionId}:pause:${finishedRound}`
+    : phase === "review" && (session.status === "FINISHED" || session.status === "NO_WINNER")
+      ? `${sessionId}:review:${session.status}:${finalRoundIndex}`
+      : null;
+  useEffect(() => {
+    if (!boundaryInvalidationKey || lastInvalidatedBoundaryRef.current === boundaryInvalidationKey) {
+      return;
+    }
+    lastInvalidatedBoundaryRef.current = boundaryInvalidationKey;
+    void queryClient.invalidateQueries({ queryKey: gameKeys.winnerResults(sessionId) });
+    void queryClient.invalidateQueries({ queryKey: cartelaKeys.myCartelas(sessionId) });
+    if (isChainGame) {
+      void queryClient.invalidateQueries({ queryKey: gameKeys.chainRounds(sessionId) });
+      void queryClient.invalidateQueries({ queryKey: gameKeys.chainRoundWinners(sessionId) });
+    }
+  }, [boundaryInvalidationKey, isChainGame, queryClient, sessionId]);
+
+  const terminalHistoryIncomplete = Boolean(
+    isChainGame &&
+      phase === "review" &&
+      (session.status === "FINISHED" || session.status === "NO_WINNER") &&
+      !chainWinnersFailed &&
+      !chainWinners?.rounds.some((r) => r.roundIndex >= finalRoundIndex),
+  );
+
+  // Rows still missing for named winners, incomplete boards, or un-finalized Round N history.
   const activeMissingKey = isInterRoundPause
     ? interRound.missingNumbers.join(",")
     : phase === "winnerWindow" || phase === "review"
-      ? terminalMerged.missingNumbers.join(",")
+      ? [
+          ...terminalMerged.missingNumbers.map(String),
+          ...(terminalHistoryIncomplete ? [`history:${finalRoundIndex}`] : []),
+        ].join(",")
       : "";
   useEffect(() => {
     if (!activeMissingKey) return;
@@ -361,10 +402,11 @@ export function useRoundWinners({
   const autoShownTerminalRef = useRef<string | null>(null);
   const chainFinalReady =
     !isChainGame ||
-    ((Boolean(finalChainWinnersRound && finalChainWinnersRound.roundIndex >= currentRound) ||
-      Boolean(finalRoundPlan && finalRoundPlan.roundIndex >= currentRound)) &&
-      !chainPlanFetching &&
-      !chainWinnersFetching);
+    (session.status === "FINISHED" &&
+      !session.roundPausedUntil &&
+      !winnerResultsFetching &&
+      !chainWinnersFetching &&
+      (rawWinnerResults.length > 0 || Boolean(finalChainWinnersRound)));
   const terminalWaitKey =
     phase === "review" && session.status === "FINISHED" && terminalModalResults.length > 0 ? sessionId : null;
   const terminalSettled = useSettleGrace(terminalWaitKey);
@@ -382,10 +424,10 @@ export function useRoundWinners({
     autoShownTerminalRef.current = sessionId;
     onAutoShowRef.current({
       kind: "terminal",
-      roundIndex: isChainGame ? finalRoundIndex : null,
+      roundIndex: null,
       autoCloseAt: new Date(Date.now() + ROUND_WINNERS_AUTO_CLOSE_MS).toISOString(),
     });
-  }, [terminalWaitKey, terminalAutoShowReady, sessionId, isChainGame, finalRoundIndex]);
+  }, [terminalWaitKey, terminalAutoShowReady, sessionId]);
 
   return {
     isInterRoundPause,
@@ -394,7 +436,9 @@ export function useRoundWinners({
     finishedRoundWinners,
     finalRoundIndex,
     chainWinners,
+    chainWinnersFetching,
     chainWinnersFailed,
+    terminalHistoryIncomplete,
     bigGameWinners,
     bigGameWinnersLoading: bigGameWinnersLoading || bigGameWinnersFetching,
     bigGameWinnersFailed,
@@ -404,7 +448,7 @@ export function useRoundWinners({
     terminalModalResults,
     terminalMissingNumbers: terminalMerged.missingNumbers,
     isLoadingResults: winnerResultsLoading || (isChainGame && (chainWinnersLoading || chainPlanLoading)),
-    isFetchingResults: winnerResultsFetching || (isChainGame && chainWinnersFetching),
+    isFetchingResults: winnerResultsFetching || (isChainGame && (chainWinnersFetching || chainPlanFetching)),
     refetchWinners: refetchAllWinners,
   };
 }

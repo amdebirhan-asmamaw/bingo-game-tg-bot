@@ -246,6 +246,7 @@ export function buildAllRoundsWinnerGroups({
   const totalRounds = Math.max(
     roundCount ?? 0,
     chainRounds?.roundCount ?? 0,
+    activeRoundIndex ?? 0,
     rawPlan.reduce((m, r) => Math.max(m, r.roundIndex), 0),
     chainRounds?.rounds.reduce((m, r) => Math.max(m, r.roundIndex), 0) ?? 0,
   );
@@ -300,6 +301,39 @@ export function buildAllRoundsWinnerGroups({
         ...existing,
         winnerResults: [...resultsForRound],
         pendingNumbers,
+      });
+    }
+  }
+
+  // Synthesize the active/terminal round if `activeResults` already arrived before `chainPlan`
+  // or `/round-winners` caught up, so Round 3 is never silently dropped behind Rounds 1–2.
+  if (
+    activeRoundIndex != null &&
+    (activeResults.length > 0 || activePendingNumbers.length > 0) &&
+    !groupsByRound.has(activeRoundIndex)
+  ) {
+    const planEntry = rawPlan.find((r) => r.roundIndex === activeRoundIndex);
+    const outcome = planEntry?.outcome || planEntry?.state || "WON";
+    if (outcome !== "FORFEITED") {
+      const present = new Set(activeResults.map((r) => r.cartelaNumber));
+      const missingFromPlan = (planEntry?.winners ?? [])
+        .map((w) => w.cartelaNumber)
+        .filter((num) => num > 0 && !present.has(num));
+      const activePrizeSum = activeResults.reduce(
+        (sum, r) => sum + (Number.isFinite(r.amount) ? r.amount : 0),
+        0,
+      );
+      groupsByRound.set(activeRoundIndex, {
+        roundIndex: activeRoundIndex,
+        roundCount: Math.max(totalRounds, activeRoundIndex),
+        status: planEntry?.state && planEntry.state !== "CURRENT" && planEntry.state !== "UPCOMING" ? planEntry.state : "FINISHED",
+        outcome: outcome === "CURRENT" || outcome === "UPCOMING" ? "WON" : outcome,
+        isForfeited: false,
+        gameRuleKey: planEntry?.gameRule?.key ?? planEntry?.gameRuleKey ?? null,
+        gameRuleName: planEntry?.gameRule?.name ?? planEntry?.gameRuleName ?? null,
+        prizeAmount: Number(planEntry?.prizeAmount ?? 0) || activePrizeSum,
+        winnerResults: [...activeResults],
+        pendingNumbers: Array.from(new Set([...missingFromPlan, ...activePendingNumbers])),
       });
     }
   }

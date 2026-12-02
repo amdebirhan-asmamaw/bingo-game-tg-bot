@@ -18,6 +18,7 @@ import {
   mergeRoundWinnerRows,
   normalizeChainPlayableCartelas,
   resolveChainRoundForCartela,
+  resolveChainTerminalRoundIndex,
 } from "../features/games/chain-round-results";
 import {
   buildAllRoundsWinnerGroups,
@@ -567,5 +568,84 @@ describe("Winner completeness, cross-round isolation, and Mobile AllRoundsWinner
     assert.match(bannerHtml, /የሁሉም ዙሮች አሸናፊዎች/);
     assert.match(bannerHtml, /#933/);
     assert.match(bannerHtml, /#4167/);
+  });
+
+  it("Round 3 finished results render immediately even when chainRounds & chainPlan lag at Rounds 1–2", () => {
+    assert.equal(resolveChainTerminalRoundIndex({ currentRound: 3, roundCount: 3, status: "FINISHED" }), 3);
+    assert.equal(resolveChainTerminalRoundIndex({ currentRound: 2, roundCount: 3, status: "FINISHED" }), 3);
+    assert.equal(resolveChainTerminalRoundIndex({ currentRound: 2, roundCount: 3, status: "NO_WINNER" }), 2);
+
+    const r3Winner = makeWinner(777, { amount: 1500, gameCartelaId: "gc-777", isMine: true });
+    const groups = buildAllRoundsWinnerGroups({
+      isChainGame: true,
+      roundCount: 3,
+      chainRounds: {
+        sessionId: "sess-r3-lag",
+        roundCount: 3,
+        rounds: [
+          {
+            roundIndex: 1,
+            status: "FINISHED",
+            outcome: "WON",
+            prizeAmount: 1000,
+            winnerResults: [makeWinner(101, { amount: 1000 })],
+          },
+          {
+            roundIndex: 2,
+            status: "FINISHED",
+            outcome: "WON",
+            prizeAmount: 1000,
+            winnerResults: [makeWinner(202, { amount: 1000 })],
+          },
+        ],
+      },
+      chainPlan: [
+        { roundIndex: 1, state: "WON", outcome: "WON", isDecided: true, prizeAmount: 1000, winners: [{ cartelaNumber: 101, amount: 1000 }] },
+        { roundIndex: 2, state: "WON", outcome: "WON", isDecided: true, prizeAmount: 1000, winners: [{ cartelaNumber: 202, amount: 1000 }] },
+        { roundIndex: 3, state: "CURRENT", outcome: "CURRENT", isDecided: false, gameRuleKey: "FULL_HOUSE", prizeAmount: 1500, winners: [] },
+      ],
+      activeResults: [r3Winner],
+      activeRoundIndex: 3,
+    });
+
+    assert.deepEqual(
+      groups.map((g) => g.roundIndex),
+      [1, 2, 3],
+    );
+    assert.deepEqual(
+      groups[2]?.winnerResults.map((w) => w.cartelaNumber),
+      [777],
+    );
+    assert.equal(groups[2]?.gameRuleKey, "FULL_HOUSE");
+
+    const cardsHtml = renderWithProviders(
+      React.createElement(AllRoundsWinnerCards, {
+        groups,
+        hasError: true,
+        onRetry: () => {},
+        onOpenCard: () => {},
+      }),
+      "en",
+    );
+    assert.match(cardsHtml, /Round 3\/3/);
+    assert.match(cardsHtml, /#777/);
+    assert.match(cardsHtml, /Retry/i);
+
+    const dialogHtml = renderWithProviders(
+      React.createElement(WinnerDialog, {
+        sessionId: "sess-r3-lag",
+        isChainGame: true,
+        results: [r3Winner],
+        initialRound: null,
+        activeRoundIndex: 3,
+        roundCount: 3,
+        title: "Round 3 winners",
+        subtitle: "Round 3/3",
+        onClose: () => {},
+      }),
+      "en",
+    );
+    assert.match(dialogHtml, /Round 3 winners/);
+    assert.match(dialogHtml, /#777/);
   });
 });

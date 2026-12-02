@@ -43,7 +43,10 @@ async function lookup(ref: string): Promise<LookupResult> {
     const response = await fetch(`${RECEIPT_BASE_URL}/${ref}`, {
       signal: controller.signal,
       cache: "no-store",
-      headers: { Accept: "text/html" },
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "User-Agent": "FriendsBingo/1.0",
+      },
     });
     if (response.status === 404) return { ok: false, reason: "not_found", status: 404 };
     if (!response.ok) return { ok: false, reason: "upstream_error", status: response.status };

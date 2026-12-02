@@ -275,7 +275,18 @@
     "depositReferenceInvalid": "ቅኑዕ መወከሲ ግብይት ኣእትዉ።",
     "dismiss": "ዕጸው",
     "recentActivity": "ናይ ቀረባ ምንቅስቓስ",
-    "seeAll": "ኩሉ ርአ"
+    "seeAll": "ኩሉ ርአ",
+    "depositGuideTitle": "ከመይ ጌርካ ኣታዊ ትገብር",
+    "depositGuideTabSteps": "ደረጃታት",
+    "depositGuideTabVideo": "ቪድዮ",
+    "depositGuideVideoHint": "ንምጽዋት፣ ንምቁራጽ፣ ንምድላይን ድምጺ ንምቕያርን ናይ ተጻዋታይ መቆጻጸሪታት ተጠቐሙ።",
+    "depositGuideVideoMissing": "ንዚ ናይ ክፍሊት ኣገባብ ናይ ቪድዮ መምርሒ ገና ኣይተዳለወን።",
+    "depositGuideTapToExpand": "ንምስፍሓ ጠውቕ",
+    "depositRejectedCanRetry": "ዝርዝር ኣርሚኹም ደጊምኩም ክተእትዉ ትኽእሉ። ኣፕ ምጽራይ ኣየድልን።",
+    "depositShowInstructions": "መምርሒታት",
+    "depositSmartParsedReady": "ዝርዝራት ተነቢቦም ኣለዉ። ኣረጋጊጽኩም ልኣኹ።",
+    "depositTelebirrAccount1": "ሕሳብ 1",
+    "depositTelebirrAccount2": "ሕሳብ 2"
   },
   "arena": {
     "bingo": "ቢንጎ",

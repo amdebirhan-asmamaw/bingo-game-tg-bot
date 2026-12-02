@@ -104,6 +104,25 @@ export function AllRoundsWinnerCards({
         )}
       </div>
 
+      {hasError && groups.length > 0 && onRetry && (
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <span className={inverted ? "text-rose-200" : "text-rose-600 dark:text-rose-400"}>
+            {t("winnerResultsLoadFailed")}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              onRetry();
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#F5C542] px-2 py-0.5 text-[10px] font-black text-[#2B0A57] active:scale-95"
+          >
+            <RefreshCw className="h-3 w-3" />
+            {tCommon("retry")}
+          </button>
+        </div>
+      )}
+
       {isLoading && groups.length === 0 ? (
         <div className="flex items-center gap-2 py-1 text-[11px] opacity-80">
           <Spinner className="size-4" />

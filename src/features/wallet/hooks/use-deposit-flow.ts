@@ -8,7 +8,9 @@ import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { haptics } from "@/lib/telegram/haptics";
 import {
   isReceiptUrlInput,
+  isValidGenericReceiptReference,
   isValidTelebirrReceiptCode,
+  normalizeCbeAutoReceiptReference,
   normalizeCbeManualReceiptReference,
   normalizeDepositReceiptCode,
 } from "../domain/receipt-codes";
@@ -19,7 +21,7 @@ import {
 } from "../domain/smart-deposit-parsers";
 import { validateDepositAmount, type ValidationError } from "../domain/wallet-limits";
 import { previewTelebirrReceipt } from "../telebirr-receipt-preview";
-import { walletApi } from "../wallet.api";
+import { createIdempotencyKey, walletApi } from "../wallet.api";
 import { useCreateDepositMutation, useDepositConfigQuery, walletKeys } from "../wallet.queries";
 import { walletStorage } from "../wallet-storage";
 import {
@@ -255,6 +257,7 @@ export function useDepositFlow(userId: string | null) {
   const submittingRef = useRef(false);
   const checkingRef = useRef(false);
   const cancellingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
   const cardRef = useRef(state.card);
   useEffect(() => {
     cardRef.current = state.card;
@@ -329,7 +332,12 @@ export function useDepositFlow(userId: string | null) {
           ? null
           : { key: "depositCbeReceiptInvalid" };
       }
-      return trimmed.length < 6 ? { key: "depositReferenceInvalid" } : null;
+      if (state.provider === "CBE") {
+        return normalizeCbeAutoReceiptReference(trimmed, providerConfig?.receiptBaseUrl ?? undefined)
+          ? null
+          : { key: "depositCbeReceiptInvalid" };
+      }
+      return isValidGenericReceiptReference(trimmed) ? null : { key: "depositReferenceInvalid" };
     },
     [state.provider, isCbeManual, providerConfig?.receiptBaseUrl],
   );
@@ -365,6 +373,9 @@ export function useDepositFlow(userId: string | null) {
     if (state.provider === "TELEBIRR") return normalizeDepositReceiptCode(trimmed);
     if (isCbeManual) {
       return normalizeCbeManualReceiptReference(trimmed, providerConfig?.receiptBaseUrl ?? undefined);
+    }
+    if (state.provider === "CBE") {
+      return normalizeCbeAutoReceiptReference(trimmed, providerConfig?.receiptBaseUrl ?? undefined);
     }
     return trimmed.toUpperCase();
   }, [effectiveReference, validateReference, state.provider, isCbeManual, providerConfig?.receiptBaseUrl]);
@@ -405,6 +416,7 @@ export function useDepositFlow(userId: string | null) {
       if (userId) walletStorage.clearPendingAttempt(userId);
       dispatch({ type: "setCard", card: { kind: "approved", ...meta } });
       dispatch({ type: "resetAfterSuccess" });
+      idempotencyKeyRef.current = null;
       haptics.notification("success");
       void queryClient.invalidateQueries({ queryKey: walletKeys.all });
     },
@@ -541,11 +553,32 @@ export function useDepositFlow(userId: string | null) {
       }
       if (code === "SETTLEMENT_MISMATCH") {
         dispatch({
+          type: "setErrors",
+          errors: { reference: { key: "depositReceiverMismatch" } },
+        });
+        dispatch({
           type: "setCard",
           card: {
             kind: "rejected",
             message,
             hint: message ? undefined : { key: "depositReceiverMismatch" },
+            retryLabel: "fix",
+            ...meta,
+          },
+        });
+        return;
+      }
+      if (code === "INVALID_TRANSACTION" || code === "INVALID_RECEIPT") {
+        dispatch({
+          type: "setErrors",
+          errors: { reference: { key: "depositReceiptInvalid" } },
+        });
+        dispatch({
+          type: "setCard",
+          card: {
+            kind: "rejected",
+            message,
+            hint: message ? undefined : { key: "depositReceiptInvalid" },
             retryLabel: "fix",
             ...meta,
           },
@@ -988,19 +1021,33 @@ export function useDepositFlow(userId: string | null) {
         canonicalSubmittedRef = normalizedCbe;
         // Official receipt URLs are sent raw; the backend extracts and verifies the token.
         payload.transactionRef = isReceiptUrlInput(trimmedRef) ? trimmedRef : normalizedCbe;
+      } else if (provider === "CBE") {
+        const normalizedCbeAuto =
+          normalizeCbeAutoReceiptReference(trimmedRef, providerConfig.receiptBaseUrl ?? undefined) ??
+          trimmedRef.toUpperCase();
+        payload.transactionRef = normalizedCbeAuto;
+        canonicalSubmittedRef = normalizedCbeAuto;
       } else {
         payload.transactionRef = trimmedRef.toUpperCase();
         canonicalSubmittedRef = payload.transactionRef;
       }
 
-      const result = await createDeposit.mutateAsync(payload);
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current = createIdempotencyKey("dep");
+      }
+      const result = await createDeposit.mutateAsync({
+        payload,
+        idempotencyKey: idempotencyKeyRef.current,
+      });
 
       if (isPendingDepositVerification(result)) {
+        idempotencyKeyRef.current = null;
         haptics.impact("light");
         showPendingAttempt(result);
         return;
       }
       if (result.status === "APPROVED") {
+        idempotencyKeyRef.current = null;
         markApproved({
           provider: result.provider,
           amount: result.amount,
@@ -1009,6 +1056,7 @@ export function useDepositFlow(userId: string | null) {
         return;
       }
       if (result.status === "REJECTED") {
+        idempotencyKeyRef.current = null;
         dispatch({
           type: "setCard",
           card: {
@@ -1022,6 +1070,7 @@ export function useDepositFlow(userId: string | null) {
         });
         return;
       }
+      idempotencyKeyRef.current = null;
       haptics.notification("success");
       dispatch({
         type: "setCard",
@@ -1088,6 +1137,16 @@ export function useDepositFlow(userId: string | null) {
     });
   }, [smartResult, state.amount]);
 
+  const retryFromCard = useCallback(() => {
+    const current = cardRef.current;
+    if (current.kind === "rejected" && current.retryLabel === "tryAgain") {
+      dispatch({ type: "setCard", card: { kind: "none" } });
+      void submit();
+      return;
+    }
+    dispatch({ type: "setCard", card: { kind: "none" } });
+  }, [submit]);
+
   const canSubmit =
     Boolean(state.provider) &&
     Boolean(providerConfig) &&
@@ -1112,13 +1171,29 @@ export function useDepositFlow(userId: string | null) {
     isChecking: state.isChecking,
     isCancelling: state.isCancelling,
     configQuery,
-    selectProvider: (provider: PaymentProvider | null) => dispatch({ type: "selectProvider", provider }),
-    setMode: (mode: DepositMode) => dispatch({ type: "setMode", mode }),
+    selectProvider: (provider: PaymentProvider | null) => {
+      idempotencyKeyRef.current = null;
+      dispatch({ type: "selectProvider", provider });
+    },
+    setMode: (mode: DepositMode) => {
+      idempotencyKeyRef.current = null;
+      dispatch({ type: "setMode", mode });
+    },
     switchToManualFromSmart,
-    setSmartText: (value: string) => dispatch({ type: "setSmartText", value }),
-    setAmount: (value: string) => dispatch({ type: "setAmount", value }),
-    setReference: (value: string) => dispatch({ type: "setReference", value }),
+    setSmartText: (value: string) => {
+      idempotencyKeyRef.current = null;
+      dispatch({ type: "setSmartText", value });
+    },
+    setAmount: (value: string) => {
+      idempotencyKeyRef.current = null;
+      dispatch({ type: "setAmount", value });
+    },
+    setReference: (value: string) => {
+      idempotencyKeyRef.current = null;
+      dispatch({ type: "setReference", value });
+    },
     dismissCard: () => dispatch({ type: "setCard", card: { kind: "none" } }),
+    retryFromCard,
     checkAgain,
     cancelPendingAttempt,
     submit,

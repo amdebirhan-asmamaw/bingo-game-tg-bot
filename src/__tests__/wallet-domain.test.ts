@@ -15,6 +15,7 @@ import {
   resolveBffUpstreamTimeoutMs,
   resolveTelebirrReceiptFetchTimeoutMs,
 } from "../lib/auth/bff-timeouts";
+import { DepositGuide } from "../features/wallet/components/deposit/deposit-sections";
 import { DepositStatusCard } from "../features/wallet/components/deposit/deposit-status-card";
 import { WithdrawRequestsTable } from "../features/wallet/components/withdraw/withdraw-requests-table";
 import {
@@ -22,9 +23,11 @@ import {
   parseTelebirrSmartDepositInput,
 } from "../features/wallet/domain/smart-deposit-parsers";
 import {
+  normalizeCbeAutoReceiptReference,
   normalizeCbeManualReceiptReference,
   normalizeDepositReceiptCode,
 } from "../features/wallet/domain/receipt-codes";
+import { youtubeVideoIdFromUrl } from "../features/wallet/domain/youtube-video-id";
 import {
   filterAmountInput,
   phonesMatch,
@@ -81,6 +84,21 @@ test("receipt code normalizers", () => {
     "AbCdEf123",
   );
   assert.equal(normalizeCbeManualReceiptReference("https://evil.example/receipt/FT123456"), null);
+  assert.equal(
+    normalizeCbeAutoReceiptReference("https://mbreciept.cbe.com.et/receipt?id=ft26152zn0xy"),
+    "FT26152ZN0XY",
+  );
+  assert.equal(normalizeCbeAutoReceiptReference("https://evil.example/receipt?id=FT123456"), null);
+  assert.equal(normalizeCbeAutoReceiptReference("ft123456"), "FT123456");
+});
+
+test("youtubeVideoIdFromUrl extracts 11-char IDs across supported URL shapes", () => {
+  assert.equal(youtubeVideoIdFromUrl("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(youtubeVideoIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(youtubeVideoIdFromUrl("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(youtubeVideoIdFromUrl("dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(youtubeVideoIdFromUrl("https://example.com/not-a-video"), null);
+  assert.equal(youtubeVideoIdFromUrl("short"), null);
 });
 
 test("amount validators enforce the mobile limits", () => {
@@ -213,4 +231,59 @@ test("WithdrawRequestsTable displays receiver destination and payout reference",
   assert.match(html, /1000123456789/);
   assert.match(html, /FT99988877/);
   assert.match(html, /Approved/);
+});
+
+test("DepositGuide renders Steps & Video tabs with step guide images", () => {
+  const IntlProvider = NextIntlClientProvider as React.ComponentType<{
+    locale: string;
+    messages: typeof enMessages;
+    children?: React.ReactNode;
+  }>;
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      IntlProvider,
+      { locale: "en", messages: enMessages },
+      React.createElement(DepositGuide, {
+        provider: "TELEBIRR",
+        guideVideoUrl: "https://youtu.be/dQw4w9WgXcQ",
+      }),
+    ),
+  );
+
+  assert.match(html, /How to deposit/);
+  assert.match(html, /Steps/);
+  assert.match(html, /Video/);
+  assert.match(html, /\/images\/deposit_guides\/telebirr\/step_1\.webp/);
+  assert.match(html, /Tap to enlarge/);
+});
+
+test("DepositStatusCard renders retry guidance for fixable rejections", () => {
+  const IntlProvider = NextIntlClientProvider as React.ComponentType<{
+    locale: string;
+    messages: typeof enMessages;
+    children?: React.ReactNode;
+  }>;
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      IntlProvider,
+      { locale: "en", messages: enMessages },
+      React.createElement(DepositStatusCard, {
+        card: {
+          kind: "rejected",
+          message: "Amount mismatch",
+          retryLabel: "fix",
+          provider: "CBE",
+          amount: "100",
+          transactionRef: "FT26152ZN0XY",
+        },
+        onCheckAgain: () => {},
+        onRetry: () => {},
+      }),
+    ),
+  );
+
+  assert.match(html, /Fix and submit again/);
+  assert.match(html, /You can fix the details and submit again/);
 });

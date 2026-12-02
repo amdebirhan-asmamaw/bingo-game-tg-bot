@@ -167,3 +167,17 @@ export function resolveChainRoundForCartela(
 export function orderWinnerResults(results: readonly SessionWinnerResult[]): SessionWinnerResult[] {
   return [...results].sort((a, b) => Number(b.isMine) - Number(a.isMine) || a.cartelaNumber - b.cartelaNumber);
 }
+
+/** Resolve the authoritative terminal round index without falling back to an earlier round. */
+export function resolveChainTerminalRoundIndex({
+  currentRound,
+  roundCount,
+  status,
+}: {
+  currentRound: number;
+  roundCount?: number | null;
+  status: string;
+}): number {
+  const normalizedCurrent = Math.max(1, currentRound);
+  return status === "FINISHED" ? Math.max(normalizedCurrent, roundCount ?? 1) : normalizedCurrent;
+}

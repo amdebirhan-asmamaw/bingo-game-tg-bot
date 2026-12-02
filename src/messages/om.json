@@ -275,7 +275,18 @@
     "depositReferenceInvalid": "Lakkoofsa wabii daldalaa sirrii galchi.",
     "dismiss": "Cufi",
     "recentActivity": "Sochii Dhiyoo",
-    "seeAll": "Hunda Ilaali"
+    "seeAll": "Hunda Ilaali",
+    "depositGuideTitle": "Akkaataa galchii",
+    "depositGuideTabSteps": "Tarkaanfiiwwan",
+    "depositGuideTabVideo": "Viidiyoo",
+    "depositGuideVideoHint": "Taphachiisuuf, dhaabuuf, barbaaduuf fi sagalee jijjiiruuf to'annoo taphataa fayyadami.",
+    "depositGuideVideoMissing": "Viidiyoon qajeelfamaa mala kaffaltii kanaaf amma hin jiru.",
+    "depositGuideTapToExpand": "Guddisuuf tuqi",
+    "depositRejectedCanRetry": "Odeeffannoo fooyyessuun irra deebi'anii galchuu dandeessu. App qulleessuun hin barbaachisu.",
+    "depositShowInstructions": "Qajeelfama",
+    "depositSmartParsedReady": "Bal'inni dubbifameera. Mirkaneeffadhuutii ergi.",
+    "depositTelebirrAccount1": "Akkaawuntii 1",
+    "depositTelebirrAccount2": "Akkaawuntii 2"
   },
   "arena": {
     "bingo": "BINGO",

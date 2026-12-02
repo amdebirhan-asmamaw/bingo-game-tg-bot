@@ -135,3 +135,19 @@ test("rejects non-completed receipts", () => {
   assert.ok(fields);
   assert.equal(evaluateTelebirrReceipt(fields, "DGS1BJ2WJ3", "10", config).status, "invalidReceipt");
 });
+
+test("falls back to previewUnavailable when creditedPartyName or creditedPartyAccountNo is empty", () => {
+  const { tables, bodyText } = parseReceiptHtml(
+    buildReceiptHtml({
+      invoiceNumber: "DGS1BJ2WJ3",
+      receiverName: "",
+      receiverAccount: "2519****3287",
+    }),
+  );
+  const fields = extractTelebirrReceipt(tables, bodyText, "DGS1BJ2WJ3");
+  assert.ok(fields);
+  assert.equal(
+    evaluateTelebirrReceipt(fields, "DGS1BJ2WJ3", "10", config).status,
+    "previewUnavailable",
+  );
+});

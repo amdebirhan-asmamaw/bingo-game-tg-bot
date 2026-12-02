@@ -275,7 +275,18 @@
     "depositReferenceInvalid": "Enter a valid transaction reference.",
     "dismiss": "Dismiss",
     "recentActivity": "Recent Activity",
-    "seeAll": "See All"
+    "seeAll": "See All",
+    "depositGuideTitle": "How to deposit",
+    "depositGuideTabSteps": "Steps",
+    "depositGuideTabVideo": "Video",
+    "depositGuideVideoHint": "Use the player controls to play, pause, seek, and change volume.",
+    "depositGuideVideoMissing": "Video guide is not available yet for this payment method.",
+    "depositGuideTapToExpand": "Tap to enlarge",
+    "depositRejectedCanRetry": "You can fix the details and submit again. Clearing the app is not required.",
+    "depositShowInstructions": "Instructions",
+    "depositSmartParsedReady": "Details extracted. Confirm and submit.",
+    "depositTelebirrAccount1": "Account 1",
+    "depositTelebirrAccount2": "Account 2"
   },
   "arena": {
     "bingo": "BINGO",

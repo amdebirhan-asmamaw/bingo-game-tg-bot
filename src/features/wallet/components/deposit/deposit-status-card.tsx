@@ -24,8 +24,8 @@ function useSecondsUntil(target: number | null): number {
 }
 
 const TONES = {
-  info: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  pending: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  verifying: "border-purple-500/35 bg-purple-700/10 text-purple-800 dark:border-purple-400/35 dark:bg-purple-500/15 dark:text-purple-200",
+  pending: "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300",
   success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   danger: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
 } as const;
@@ -78,10 +78,11 @@ export function DepositStatusCard({
 
   if (card.kind === "none") return null;
 
-  let tone: keyof typeof TONES = "info";
+  let tone: keyof typeof TONES = "verifying";
   let icon = <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />;
   let title = t("depositVerifying");
   let body: string | null = null;
+  let subHint: string | null = null;
   let action: ReactNode = null;
   const canDismiss =
     Boolean(onDismiss) &&
@@ -92,7 +93,7 @@ export function DepositStatusCard({
 
   switch (card.kind) {
     case "verificationPending":
-      tone = "pending";
+      tone = "verifying";
       icon = isChecking ? (
         <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
       ) : (
@@ -110,7 +111,7 @@ export function DepositStatusCard({
               type="button"
               disabled={isChecking || isCancelling}
               onClick={onCancelPending}
-              className="flex items-center gap-1 rounded-xl border border-amber-500/40 bg-card px-3 py-2 text-[11px] font-bold text-foreground disabled:opacity-50"
+              className="flex items-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-[11px] font-bold text-foreground disabled:opacity-50"
             >
               {isCancelling ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
               {isCancelling ? t("depositCancelling") : t("depositCancelAndEdit")}
@@ -120,7 +121,7 @@ export function DepositStatusCard({
             type="button"
             disabled={secondsLeft > 0 || isChecking || isCancelling}
             onClick={onCheckAgain}
-            className="flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-black text-slate-950 disabled:opacity-50"
+            className="flex items-center gap-1 rounded-xl bg-purple-700 px-3 py-2 text-[11px] font-black text-white disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950"
           >
             {isChecking ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
             {isChecking
@@ -163,11 +164,16 @@ export function DepositStatusCard({
         [card.message, card.hint ? t(card.hint.key, card.hint.values) : null]
           .filter(Boolean)
           .join(" ") || t("depositTryAgain");
+      if (card.retryLabel === "fix") {
+        subHint = t("depositRejectedCanRetry");
+      } else if (card.retryLabel === null && !card.hint) {
+        subHint = t("depositAlreadyCreditedHint");
+      }
       action = card.retryLabel ? (
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-xl bg-rose-500 px-3 py-2 text-[11px] font-black text-white"
+          className="rounded-xl bg-rose-500 px-3 py-2 text-[11px] font-black text-white shadow-sm transition hover:bg-rose-400"
         >
           {card.retryLabel === "tryAgain" ? t("depositTryAgainButton") : t("depositFixAndResubmit")}
         </button>
@@ -181,13 +187,18 @@ export function DepositStatusCard({
   const parsedAmount = summary?.amount ? Number(summary.amount) : NaN;
 
   return (
-    <div role="status" aria-live="polite" className={cn("space-y-3 rounded-3xl border p-4", TONES[tone])}>
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn("space-y-3 rounded-3xl border p-4 shadow-sm transition-all", TONES[tone])}
+    >
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex min-w-0 items-start gap-2.5">
           <span className="mt-px shrink-0">{icon}</span>
           <div className="min-w-0 space-y-1">
             <p className="text-sm font-black">{title}</p>
-            {body ? <p className="text-xs leading-relaxed text-foreground/80">{body}</p> : null}
+            {body ? <p className="text-xs leading-relaxed text-foreground/85">{body}</p> : null}
+            {subHint ? <p className="text-[11px] text-foreground/65">{subHint}</p> : null}
           </div>
         </div>
         {canDismiss ? (
@@ -203,7 +214,7 @@ export function DepositStatusCard({
       </div>
 
       {summary ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl border border-current/15 bg-background/40 px-3 py-2 text-[11px]">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl border border-current/15 bg-background/50 px-3 py-2 text-[11px]">
           {summary.provider ? (
             <>
               <dt className="text-foreground/65">{t("depositSelectedMethod")}</dt>

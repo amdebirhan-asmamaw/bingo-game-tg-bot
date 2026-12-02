@@ -275,7 +275,18 @@
     "depositReferenceInvalid": "ትክክለኛ የግብይት ማጣቀሻ ያስገቡ።",
     "dismiss": "ዝጋ",
     "recentActivity": "የቅርብ ጊዜ እንቅስቃሴ",
-    "seeAll": "ሁሉንም እይ"
+    "seeAll": "ሁሉንም እይ",
+    "depositGuideTitle": "እንዴት ገቢ እንደሚያደርጉ",
+    "depositGuideTabSteps": "ደረጃዎች",
+    "depositGuideTabVideo": "ቪዲዮ",
+    "depositGuideVideoHint": "ለመጫወት፣ ለማቆም፣ ለመፈለግ እና ድምጽ ለመቀየር የተጫዋቹን መቆጣጠሪያዎች ይጠቀሙ።",
+    "depositGuideVideoMissing": "ለዚህ የክፍያ ዘዴ የቪዲዮ መመሪያ ገና አልተዘጋጀም።",
+    "depositGuideTapToExpand": "ለማጉላት መታ ያድርጉ",
+    "depositRejectedCanRetry": "ዝርዝሮችን አርመው እንደገና ማስገባት ይችላሉ። መተግበሪያውን ማጽዳት አያስፈልግም።",
+    "depositShowInstructions": "መመሪያዎች",
+    "depositSmartParsedReady": "ዝርዝሮች ተነብበዋል። አረጋግጠው ይላኩ።",
+    "depositTelebirrAccount1": "ሂሳብ 1",
+    "depositTelebirrAccount2": "ሂሳብ 2"
   },
   "arena": {
     "bingo": "ቢንጎ",

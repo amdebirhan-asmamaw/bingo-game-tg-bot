@@ -13,7 +13,7 @@ import {
   useChainRoundsQuery,
   useChainRoundWinnersQuery,
 } from "../games.queries";
-import type { SessionWinnerResult } from "../games.types";
+import type { ChainRoundResult, SessionWinnerResult } from "../games.types";
 import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
 import type { WinnerPatternContext } from "../winner-pattern-cells";
 import { buildAllRoundsWinnerGroups, type AllRoundsWinnerGroup } from "../winner-results-display";
@@ -47,6 +47,12 @@ interface WinnerDialogProps {
   ruleKey?: string | null;
   /** Session called balls: the pattern fallback uses those up to the winning ball. */
   calledBalls?: WinnerPatternContext["calledBalls"];
+  /** Session-level chain round results fallback when plan/history lag. */
+  sessionRoundResults?: readonly ChainRoundResult[];
+  /** Active round index (e.g. Round 3) so `All Rounds` preserves it immediately. */
+  activeRoundIndex?: number | null;
+  /** Session total rounds count for display consistency. */
+  roundCount?: number;
   onClose: () => void;
 }
 
@@ -89,6 +95,9 @@ export function WinnerDialog({
   onUserInteract,
   ruleKey = null,
   calledBalls = null,
+  sessionRoundResults = undefined,
+  activeRoundIndex = null,
+  roundCount = undefined,
   onClose,
 }: WinnerDialogProps) {
   const t = useTranslations("arena");
@@ -190,8 +199,24 @@ export function WinnerDialog({
         chainRounds: chainWinners,
         chainPlan,
         bigGameRounds: bigGameWinners,
+        sessionRoundResults,
+        activeResults: activeRoundIndex != null ? results : [],
+        activeRoundIndex,
+        activePendingNumbers: activeRoundIndex != null ? pendingNumbers : [],
+        roundCount,
       }),
-    [isChainGame, isBigGame, chainWinners, chainPlan, bigGameWinners],
+    [
+      isChainGame,
+      isBigGame,
+      chainWinners,
+      chainPlan,
+      bigGameWinners,
+      sessionRoundResults,
+      results,
+      activeRoundIndex,
+      pendingNumbers,
+      roundCount,
+    ],
   );
 
   const hasAllRounds = allRounds.length > 0;

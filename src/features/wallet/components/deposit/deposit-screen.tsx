@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { History, Loader2, ShieldCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/features/auth/use-auth";
@@ -43,6 +43,17 @@ export function DepositScreen() {
   const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const flow = useDepositFlow(isAuthenticated ? (user?.id ?? null) : null);
   const { state, providerConfig, configQuery } = flow;
+  const statusRef = useRef<HTMLDivElement | null>(null);
+  const guideRef = useRef<HTMLDivElement | null>(null);
+  const prevCardKindRef = useRef(state.card.kind);
+
+  useEffect(() => {
+    const prev = prevCardKindRef.current;
+    prevCardKindRef.current = state.card.kind;
+    if (state.card.kind !== "none" && state.card.kind !== prev) {
+      statusRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [state.card.kind]);
 
   const providerOptions = useMemo(
     () => flow.providers.map((p) => ({ key: p.key, label: p.name || PROVIDER_LABELS[p.key] })),
@@ -89,29 +100,31 @@ export function DepositScreen() {
   }
 
   const statusCard = (
-    <DepositStatusCard
-      card={state.card}
-      isChecking={flow.isChecking}
-      isCancelling={flow.isCancelling}
-      onCheckAgain={() => {
-        haptics.selection();
-        void flow.checkAgain();
-      }}
-      onCancelPending={() => {
-        haptics.selection();
-        void flow.cancelPendingAttempt();
-      }}
-      onDismiss={flow.dismissCard}
-      onRetry={flow.dismissCard}
-    />
+    <div ref={statusRef}>
+      <DepositStatusCard
+        card={state.card}
+        isChecking={flow.isChecking}
+        isCancelling={flow.isCancelling}
+        onCheckAgain={() => {
+          haptics.selection();
+          void flow.checkAgain();
+        }}
+        onCancelPending={() => {
+          haptics.selection();
+          void flow.cancelPendingAttempt();
+        }}
+        onDismiss={flow.dismissCard}
+        onRetry={flow.retryFromCard}
+      />
+    </div>
   );
 
   if (configQuery.isLoading) {
     return (
       <div className="space-y-4 pb-24">
         {header}
-        {statusCard}
         <DepositSkeleton />
+        {statusCard}
       </div>
     );
   }
@@ -145,7 +158,6 @@ export function DepositScreen() {
   return (
     <div className="space-y-4 pb-24">
       {header}
-      {statusCard}
 
       <ProviderChips
         options={providerOptions}
@@ -159,7 +171,13 @@ export function DepositScreen() {
 
       {provider && providerConfig ? (
         <>
-          <SettlementAccountCard providerLabel={providerLabel} accounts={flow.settlementAccounts} />
+          <SettlementAccountCard
+            providerLabel={providerLabel}
+            accounts={flow.settlementAccounts}
+            onShowInstructions={() =>
+              guideRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+          />
 
           <form
             className={cn(walletCardClass, "space-y-4")}
@@ -214,7 +232,7 @@ export function DepositScreen() {
             <button
               type="submit"
               disabled={!flow.canSubmit || busy}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-xs font-black text-white shadow-md transition hover:bg-emerald-500 active:scale-[0.98] disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-purple-700 py-3.5 text-xs font-black text-white shadow-md transition hover:bg-purple-600 active:scale-[0.98] disabled:opacity-50 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -231,9 +249,15 @@ export function DepositScreen() {
             </button>
           </form>
 
-          <DepositGuide provider={provider} guideVideoUrl={providerConfig.guideVideoUrl} />
+          {statusCard}
+
+          <div ref={guideRef}>
+            <DepositGuide provider={provider} guideVideoUrl={providerConfig.guideVideoUrl} />
+          </div>
         </>
-      ) : null}
+      ) : (
+        statusCard
+      )}
     </div>
   );
 }

@@ -227,6 +227,7 @@ export function useRegistrationStateQuery(sessionId?: string, enabled = true) {
 }
 
 export const LIVE_WINNER_SCOPE = "live";
+export const TERMINAL_WINNER_SCOPE = "terminal";
 
 export function useWinnerResultsQuery(sessionId?: string, enabled = true, scope: string = LIVE_WINNER_SCOPE) {
   return useQuery({

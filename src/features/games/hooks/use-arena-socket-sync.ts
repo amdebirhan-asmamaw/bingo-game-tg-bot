@@ -24,7 +24,7 @@ import { winnerWindowSoundKey } from "./use-arena-effects";
 import { cartelaKeys } from "@/features/cartelas/cartelas.queries";
 import { getClaimStore } from "@/features/claims/claim-store";
 import { gamesApi } from "../games.api";
-import { gameKeys, LIVE_WINNER_SCOPE } from "../games.queries";
+import { gameKeys, TERMINAL_WINNER_SCOPE } from "../games.queries";
 import { applySessionCartelaChanges, isTerminalStatus, mergeSessionViews } from "../games.mappers";
 import type { GameSession, OperationsSnapshot, SessionRegistrationState } from "../games.types";
 import { LiveResumeSyncCoordinator, serverClock, type LiveGameAction } from "../live-state-engine";
@@ -382,7 +382,7 @@ export function useArenaSocketSync({
         patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, normalizedNext) ?? prev);
         if (enrichedWinnerResults) {
           queryClient.setQueryData(
-            gameKeys.winnerResultsScoped(sessionId, LIVE_WINNER_SCOPE),
+            gameKeys.winnerResultsScoped(sessionId, TERMINAL_WINNER_SCOPE),
             enrichedWinnerResults,
           );
         }

@@ -131,7 +131,7 @@ function findRowValue(tables: ReceiptTable[], label: string, validate?: Validate
 
 function findTextValue(normalizedBody: string, label: string): string | null {
   const pattern = new RegExp(
-    `${escapeRegExp(normalizeText(label))}\\s*[:：]?\\s*([a-z0-9*\\-./ ]{1,80})`,
+    `${escapeRegExp(normalizeText(label))}\\s*[:：]?\\s*([a-z0-9*\\-./, ]{1,80})`,
     "i",
   );
   return normalizedBody.match(pattern)?.[1]?.trim() ?? null;
@@ -300,15 +300,32 @@ export function evaluateTelebirrReceipt(
   );
   if (!receiverOk) return { status: "receiverMismatch" };
 
+  const invoiceNumber = fields.invoiceNumber.trim().slice(0, 120);
+  const transactionStatus = fields.transactionStatus.trim().slice(0, 60);
+  const settledAmount = fields.settledAmount.trim().slice(0, 32);
+  const creditedPartyName = fields.creditedPartyName.trim().slice(0, 200);
+  const creditedPartyAccountNo = fields.creditedPartyAccountNo.trim().slice(0, 60);
+
+  // Backend TelebirrClientReceiptDto requires all 5 fields to be non-empty.
+  if (
+    !invoiceNumber ||
+    !transactionStatus ||
+    !settledAmount ||
+    !creditedPartyName ||
+    !creditedPartyAccountNo
+  ) {
+    return { status: "previewUnavailable" };
+  }
+
   return {
     status: "valid",
-    settledAmount: fields.settledAmount,
+    settledAmount,
     receipt: {
-      invoiceNumber: fields.invoiceNumber.slice(0, 120),
-      transactionStatus: fields.transactionStatus.slice(0, 60),
-      settledAmount: fields.settledAmount.slice(0, 32),
-      creditedPartyName: fields.creditedPartyName.slice(0, 200),
-      creditedPartyAccountNo: fields.creditedPartyAccountNo.slice(0, 60),
+      invoiceNumber,
+      transactionStatus,
+      settledAmount,
+      creditedPartyName,
+      creditedPartyAccountNo,
     },
   };
 }

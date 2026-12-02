@@ -182,7 +182,12 @@ export function useCashbackConfigQuery() {
 export function useCreateDepositMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (payload: CreateDepositDto) => walletApi.createDeposit(payload),
+    mutationFn: (
+      input: CreateDepositDto | { payload: CreateDepositDto; idempotencyKey?: string },
+    ) =>
+      "payload" in input
+        ? walletApi.createDeposit(input.payload, input.idempotencyKey)
+        : walletApi.createDeposit(input),
     onSuccess: () => {
       invalidateWalletBalance(queryClient);
       void queryClient.invalidateQueries({ queryKey: walletKeys.depositsAll() });

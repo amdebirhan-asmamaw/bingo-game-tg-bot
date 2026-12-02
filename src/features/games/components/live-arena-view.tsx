@@ -333,6 +333,7 @@ function LiveArenaActiveSession({
     finalRoundIndex,
     chainWinners,
     chainWinnersFailed,
+    terminalHistoryIncomplete,
     bigGameWinners,
     bigGameWinnersLoading,
     bigGameWinnersFailed,
@@ -436,6 +437,46 @@ function LiveArenaActiveSession({
     finalRoundIndex,
     terminalMissingNumbers,
     session.roundCount,
+  ]);
+  const chainExpectedFinalReady =
+    !isChainGame ||
+    !isReviewPhase ||
+    session.status === "CANCELLED" ||
+    terminalAllRoundGroups.some((g) => g.roundIndex >= finalRoundIndex);
+  const chainAllRoundsLoading = Boolean(
+    isChainGame &&
+      isReviewPhase &&
+      !chainWinnersFailed &&
+      (!chainExpectedFinalReady ||
+        (terminalAllRoundGroups.length === 0 && (isLoadingResults || isFetchingResults || terminalHistoryIncomplete))),
+  );
+  const chainRecapRounds = useMemo(() => {
+    if (!isChainGame || !isReviewPhase) return undefined;
+    if (terminalAllRoundGroups.length > 0 && chainExpectedFinalReady) {
+      return terminalAllRoundGroups.map((g) => ({
+        roundIndex: g.roundIndex,
+        outcome: g.outcome ?? g.status,
+        state: g.status,
+        prizeAmount: g.prizeAmount,
+        gameRuleKey: g.gameRuleKey,
+        gameRuleName: g.gameRuleName,
+        winners: g.winnerResults.map((w) => ({
+          gameCartelaId: w.gameCartelaId,
+          cartelaNumber: w.cartelaNumber,
+          amount: w.amount,
+        })),
+      }));
+    }
+    return chainPlan?.length
+      ? chainPlan.filter((r) => r.isDecided !== false)
+      : (session.roundResults ?? []);
+  }, [
+    isChainGame,
+    isReviewPhase,
+    terminalAllRoundGroups,
+    chainExpectedFinalReady,
+    chainPlan,
+    session.roundResults,
   ]);
   const displayArenaEntries = useMemo(() => {
     if (!isReviewPhase || !isChainGame || winnerResults.length === 0) return arenaEntries;
@@ -659,17 +700,11 @@ function LiveArenaActiveSession({
               nextGameLabel={nextGameLabel}
               onContinue={handleContinue}
               continueLabel={continueLabel}
-              chainRoundResults={
-                isChainGame
-                  ? (chainPlan?.length
-                      ? chainPlan.filter((r) => r.isDecided !== false)
-                      : (session.roundResults ?? []))
-                  : undefined
-              }
+              chainRoundResults={chainRecapRounds}
               chainRoundCount={isChainGame ? (session.roundCount ?? chainPlan?.length) : undefined}
-              allRoundGroups={terminalAllRoundGroups}
+              allRoundGroups={chainAllRoundsLoading ? [] : terminalAllRoundGroups}
               allRoundsLoading={
-                (isChainGame && (isLoadingResults || isFetchingResults) && terminalAllRoundGroups.length === 0) ||
+                chainAllRoundsLoading ||
                 (Boolean(session.isBigGame) && bigGameWinnersLoading && terminalAllRoundGroups.length === 0)
               }
               allRoundsFailed={Boolean((isChainGame && chainWinnersFailed) || (session.isBigGame && bigGameWinnersFailed))}
@@ -829,6 +864,17 @@ function LiveArenaActiveSession({
               : rule
           }
           calledBalls={liveState.calledBalls}
+          sessionRoundResults={session.roundResults}
+          activeRoundIndex={
+            isChainGame
+              ? isInterRoundPause
+                ? finishedRound
+                : phase === "review"
+                  ? finalRoundIndex
+                  : null
+              : null
+          }
+          roundCount={session.roundCount}
           onClose={() => setBoards(null)}
         />
       )}
