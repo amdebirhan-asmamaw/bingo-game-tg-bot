@@ -20,8 +20,29 @@ import {
 import { haptics } from "@/lib/telegram/haptics";
 import { formatEtb } from "@/lib/utils/money.util";
 
+const CREDIT_TYPES = new Set([
+  "DEPOSIT",
+  "PRIZE_WIN",
+  "REFUND",
+  "WITHDRAW_REFUND",
+  "REGISTRATION_CASHBACK",
+]);
+
+const KNOWN_TX_TYPES = new Set([
+  "DEPOSIT",
+  "WITHDRAW_REQUEST",
+  "WITHDRAW_PAID",
+  "WITHDRAW_REFUND",
+  "GAME_ENTRY",
+  "PRIZE_WIN",
+  "REFUND",
+  "ADMIN_ADJUSTMENT",
+  "REGISTRATION_CASHBACK",
+]);
+
 export default function WalletOverviewPage() {
   const t = useTranslations();
+  const tw = useTranslations("walletFlow");
   const { isAuthenticated, isLoading: isAuthLoading, openAuthModal } = useAuth();
   const { data: txData, isLoading: isTxLoading } = useTransactionsQuery(1, 5);
 
@@ -45,10 +66,9 @@ export default function WalletOverviewPage() {
           </div>
 
           <div>
-            <h2 className="text-xl font-black text-foreground">Friends Bingo Wallet</h2>
+            <h2 className="text-xl font-black text-foreground">{tw("walletGuestTitle")}</h2>
             <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-muted-foreground">
-              Deposit via Ethiopian banking channels, play live rounds, and withdraw verified
-              winnings 24/7.
+              {tw("walletGuestMessage")}
             </p>
           </div>
 
@@ -73,7 +93,7 @@ export default function WalletOverviewPage() {
               }}
               className="w-full rounded-2xl bg-purple-700 py-3.5 text-sm font-black text-white shadow-lg transition hover:bg-purple-600 active:scale-95 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
             >
-              Sign In to Access Wallet
+              {tw("walletGuestSignIn")}
             </button>
           </div>
         </div>
@@ -127,7 +147,7 @@ export default function WalletOverviewPage() {
           <div className="flex items-center gap-2">
             <Receipt className="h-4 w-4 text-primary dark:text-gold" />
             <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
-              Recent Activity
+              {tw("recentActivity")}
             </h3>
           </div>
           <Link
@@ -135,7 +155,7 @@ export default function WalletOverviewPage() {
             onClick={() => haptics.selection()}
             className="flex items-center gap-0.5 text-[11px] font-bold text-primary dark:text-gold"
           >
-            <span>See All</span>
+            <span>{tw("seeAll")}</span>
             <ChevronRight className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -152,21 +172,22 @@ export default function WalletOverviewPage() {
         ) : transactions.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-surface-raised p-6 text-center">
             <Send className="mx-auto h-6 w-6 text-muted-foreground" />
-            <p className="mt-2 text-xs font-bold text-foreground">No Transactions Yet</p>
+            <p className="mt-2 text-xs font-bold text-foreground">{tw("txHistoryEmpty")}</p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Deposit or enter a round to see your wallet ledger.
+              {tw("txHistoryEmptyMessage")}
             </p>
           </div>
         ) : (
           <div className="space-y-2">
             {transactions.map((tx) => {
               const isCredit =
-                tx.type === "DEPOSIT" ||
-                tx.type === "PRIZE_WIN" ||
-                tx.type === "BONUS" ||
-                tx.type === "REFUND" ||
-                tx.type === "REGISTRATION_CASHBACK" ||
-                tx.type === "WITHDRAW_REFUND";
+                tx.balanceBefore !== undefined &&
+                tx.balanceAfter !== undefined &&
+                tx.balanceAfter !== tx.balanceBefore
+                  ? tx.balanceAfter > tx.balanceBefore
+                  : CREDIT_TYPES.has(tx.type) ||
+                    (tx.type === "ADMIN_ADJUSTMENT" && tx.amount >= 0);
+              const label = KNOWN_TX_TYPES.has(tx.type) ? tw(`txType${tx.type}`) : tw("txTypeOther");
 
               return (
                 <div
@@ -174,8 +195,8 @@ export default function WalletOverviewPage() {
                   className="flex items-center justify-between rounded-2xl border border-border bg-surface-raised px-3.5 py-2.5"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-extrabold capitalize text-foreground">
-                      {tx.type.replaceAll("_", " ").toLowerCase()}
+                    <p className="truncate text-xs font-extrabold text-foreground">
+                      {label}
                     </p>
                     <p className="truncate text-[10px] text-muted-foreground tabular-nums">
                       {tx.description ? `${tx.description} · ` : ""}
@@ -189,7 +210,7 @@ export default function WalletOverviewPage() {
                         : "text-foreground"
                     }`}
                   >
-                    {isCredit ? "+" : "-"}
+                    {isCredit ? "+" : "−"}
                     {formatEtb(Math.abs(tx.amount))}
                   </span>
                 </div>

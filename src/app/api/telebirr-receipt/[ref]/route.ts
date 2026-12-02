@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveServerAccessToken } from "@/lib/auth/bff-session";
+import {
+  applySessionCookieUpdates,
+  resolveServerAccessToken,
+} from "@/lib/auth/bff-session";
+import { resolveTelebirrReceiptFetchTimeoutMs } from "@/lib/auth/bff-timeouts";
 import { extractTelebirrReceipt } from "@/features/wallet/domain/telebirr-receipt";
 import { parseReceiptHtml } from "@/lib/telebirr/receipt-html";
 
@@ -15,7 +19,6 @@ const RECEIPT_BASE_URL = (
   process.env.TELEBIRR_RECEIPT_BASE_URL || "https://transactioninfo.ethiotelecom.et/receipt"
 ).replace(/\/+$/, "");
 const REF_PATTERN = /^[A-Z0-9]{6,20}$/;
-const FETCH_TIMEOUT_MS = 8_000;
 const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX_ENTRIES = 500;
 
@@ -35,7 +38,7 @@ function remember(ref: string, result: LookupResult) {
 
 async function lookup(ref: string): Promise<LookupResult> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), resolveTelebirrReceiptFetchTimeoutMs());
   try {
     const response = await fetch(`${RECEIPT_BASE_URL}/${ref}`, {
       signal: controller.signal,
@@ -58,15 +61,21 @@ async function lookup(ref: string): Promise<LookupResult> {
 }
 
 export async function GET(req: NextRequest, context: { params: Promise<{ ref: string }> }) {
-  const { accessToken } = await resolveServerAccessToken(req, { allowTelegramFallback: false });
+  const { accessToken, updatedJwt, clearCookie, isHttps } = await resolveServerAccessToken(req, {
+    allowTelegramFallback: true,
+  });
   if (!accessToken) {
-    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+    const res = NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+    await applySessionCookieUpdates(res, updatedJwt, clearCookie, isHttps);
+    return res;
   }
 
   const { ref: rawRef } = await context.params;
   const ref = decodeURIComponent(rawRef ?? "").trim().toUpperCase();
   if (!REF_PATTERN.test(ref)) {
-    return NextResponse.json({ message: "Invalid receipt code" }, { status: 400 });
+    const res = NextResponse.json({ message: "Invalid receipt code" }, { status: 400 });
+    await applySessionCookieUpdates(res, updatedJwt, clearCookie, isHttps);
+    return res;
   }
 
   const cached = cache.get(ref);
@@ -79,8 +88,10 @@ export async function GET(req: NextRequest, context: { params: Promise<{ ref: st
     if (result.ok || result.reason === "not_found") remember(ref, result);
   }
 
-  return NextResponse.json(result, {
+  const res = NextResponse.json(result, {
     status: 200,
     headers: { "Cache-Control": "private, no-store" },
   });
+  await applySessionCookieUpdates(res, updatedJwt, clearCookie, isHttps);
+  return res;
 }

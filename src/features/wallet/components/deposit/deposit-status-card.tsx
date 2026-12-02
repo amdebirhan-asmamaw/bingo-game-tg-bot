@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, Clock, Loader2, ShieldAlert, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, ShieldAlert, X, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { formatEtb } from "@/lib/utils/money.util";
 import { Link } from "@/i18n/navigation";
 import type { DepositCard } from "../../hooks/use-deposit-flow";
+import { PROVIDER_LABELS, type PaymentProvider } from "../../wallet.types";
 
 function useSecondsUntil(target: number | null): number {
   const [now, setNow] = useState(() => Date.now());
@@ -28,13 +30,46 @@ const TONES = {
   danger: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
 } as const;
 
+function extractSummary(
+  card: DepositCard,
+): { provider?: PaymentProvider | null; amount?: string; transactionRef?: string } | null {
+  switch (card.kind) {
+    case "verificationPending":
+      return {
+        provider: card.attempt.provider,
+        amount: card.attempt.amount,
+        transactionRef: card.attempt.transactionRef,
+      };
+    case "submitted":
+    case "approved":
+    case "underReview":
+    case "rejected":
+      if (!card.provider && !card.amount && !card.transactionRef) return null;
+      return {
+        provider: card.provider,
+        amount: card.amount,
+        transactionRef: card.transactionRef,
+      };
+    default:
+      return null;
+  }
+}
+
 export function DepositStatusCard({
   card,
+  isChecking = false,
+  isCancelling = false,
   onCheckAgain,
+  onCancelPending,
+  onDismiss,
   onRetry,
 }: {
   card: DepositCard;
+  isChecking?: boolean;
+  isCancelling?: boolean;
   onCheckAgain: () => void;
+  onCancelPending?: () => void;
+  onDismiss?: () => void;
   onRetry: () => void;
 }) {
   const t = useTranslations("walletFlow");
@@ -48,25 +83,53 @@ export function DepositStatusCard({
   let title = t("depositVerifying");
   let body: string | null = null;
   let action: ReactNode = null;
+  const canDismiss =
+    Boolean(onDismiss) &&
+    (card.kind === "approved" ||
+      card.kind === "rejected" ||
+      card.kind === "submitted" ||
+      card.kind === "underReview");
 
   switch (card.kind) {
     case "verificationPending":
       tone = "pending";
-      icon = <Clock className="h-5 w-5" aria-hidden="true" />;
+      icon = isChecking ? (
+        <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+      ) : (
+        <Clock className="h-5 w-5" aria-hidden="true" />
+      );
       title = t("depositVerificationInProgressTitle");
       body =
         card.attempt.code === "VERIFICATION_UNAVAILABLE"
           ? t("depositVerificationTemporaryUnavailable")
           : card.attempt.message || t("depositVerificationInProgressMessage");
       action = (
-        <button
-          type="button"
-          disabled={secondsLeft > 0}
-          onClick={onCheckAgain}
-          className="rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-black text-slate-950 disabled:opacity-50"
-        >
-          {secondsLeft > 0 ? `${t("depositCheckAgain")} (${secondsLeft})` : t("depositCheckAgain")}
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onCancelPending ? (
+            <button
+              type="button"
+              disabled={isChecking || isCancelling}
+              onClick={onCancelPending}
+              className="flex items-center gap-1 rounded-xl border border-amber-500/40 bg-card px-3 py-2 text-[11px] font-bold text-foreground disabled:opacity-50"
+            >
+              {isCancelling ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+              {isCancelling ? t("depositCancelling") : t("depositCancelAndEdit")}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={secondsLeft > 0 || isChecking || isCancelling}
+            onClick={onCheckAgain}
+            className="flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-[11px] font-black text-slate-950 disabled:opacity-50"
+          >
+            {isChecking ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            {isChecking
+              ? t("depositCheckingStatus")
+              : secondsLeft > 0
+                ? `${t("depositCheckAgain")} (${secondsLeft})`
+                : t("depositCheckAgain")}
+          </button>
+        </div>
       );
       break;
     case "submitted":
@@ -96,9 +159,10 @@ export function DepositStatusCard({
       tone = "danger";
       icon = <XCircle className="h-5 w-5" aria-hidden="true" />;
       title = t("depositRejectedTitle");
-      body = [card.message, card.hint ? t(card.hint.key, card.hint.values) : null]
-        .filter(Boolean)
-        .join(" ") || t("depositTryAgain");
+      body =
+        [card.message, card.hint ? t(card.hint.key, card.hint.values) : null]
+          .filter(Boolean)
+          .join(" ") || t("depositTryAgain");
       action = card.retryLabel ? (
         <button
           type="button"
@@ -113,15 +177,60 @@ export function DepositStatusCard({
       break;
   }
 
+  const summary = extractSummary(card);
+  const parsedAmount = summary?.amount ? Number(summary.amount) : NaN;
+
   return (
-    <div role="status" aria-live="polite" className={cn("space-y-2 rounded-3xl border p-4", TONES[tone])}>
-      <div className="flex items-start gap-2.5">
-        <span className="mt-px shrink-0">{icon}</span>
-        <div className="min-w-0 space-y-1">
-          <p className="text-sm font-black">{title}</p>
-          {body ? <p className="text-xs leading-relaxed text-foreground/80">{body}</p> : null}
+    <div role="status" aria-live="polite" className={cn("space-y-3 rounded-3xl border p-4", TONES[tone])}>
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="mt-px shrink-0">{icon}</span>
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-black">{title}</p>
+            {body ? <p className="text-xs leading-relaxed text-foreground/80">{body}</p> : null}
+          </div>
         </div>
+        {canDismiss ? (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label={t("dismiss")}
+            className="shrink-0 rounded-lg p-1 text-foreground/60 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
+
+      {summary ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-2xl border border-current/15 bg-background/40 px-3 py-2 text-[11px]">
+          {summary.provider ? (
+            <>
+              <dt className="text-foreground/65">{t("depositSelectedMethod")}</dt>
+              <dd className="truncate text-right font-black text-foreground">
+                {PROVIDER_LABELS[summary.provider]}
+              </dd>
+            </>
+          ) : null}
+          {summary.amount && Number.isFinite(parsedAmount) ? (
+            <>
+              <dt className="text-foreground/65">{t("depositAmount")}</dt>
+              <dd className="text-right font-black tabular-nums text-foreground">
+                {formatEtb(parsedAmount)}
+              </dd>
+            </>
+          ) : null}
+          {summary.transactionRef ? (
+            <>
+              <dt className="text-foreground/65">{t("depositReceiptCode")}</dt>
+              <dd className="truncate text-right font-mono font-bold text-foreground">
+                {summary.transactionRef}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+
       {action ? <div className="flex justify-end">{action}</div> : null}
     </div>
   );

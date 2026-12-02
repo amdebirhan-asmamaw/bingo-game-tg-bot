@@ -106,9 +106,13 @@
     "depositAmountRangeHelper": "ተቀማጭ ካብ {min} ክሳብ {max} ብር።",
     "depositAmountRow": "መጠን: {amount}",
     "depositApprovedTitle": "ኣታዊ ጸዲቑ",
+    "depositAttemptExpiredHint": "እዚ ናይ ምርግጋጽ ፈተነ ከይተዛዘመ ግዜኡ ሓሊፉ። በጃኹም ነቲ ደረሰኝ እንደገና ኣእትዉ።",
+    "depositCancelAndEdit": "ሰርዝን ኣርምን",
+    "depositCancelling": "ይስረዝ ኣሎ…",
     "depositCbeReceiptInvalid": "ቅኑዕ መለለዪ ደረሰኝ CBE ወይ ወግዓዊ URL ደረሰኝ ኣእትዉ።",
     "depositChangeProvider": "ቐይር",
     "depositCheckAgain": "እንደገና ኣረጋግጽ",
+    "depositCheckingStatus": "ይረጋገጽ ኣሎ…",
     "depositChooseProviderFirst": "1. ገንዘብ ዝርኽቡ ዘዴ ምረጹ",
     "depositChooseProviderHint": "መጀመርያ ኣቕራቢ ምረጹ። ናይቲ ኣቕራቢ ሕሳብን ፎርምን ጥራይ ክረአ እዩ።",
     "depositConfigUnavailableMessage": "ኣገባባት ክፍሊት ምጽዓን ኣይተኻእለን። በጃኹም እንደገና ፈትኑ።",
@@ -268,7 +272,10 @@
     "withdrawTabRejected": "ተነጺጉ",
     "withdrawTelebirrOnlyHint": "ወጻኢ ብቴሌብር ጥራይ ክለኣኽ እዩ።",
     "withdrawUseMine": "ናተይ ተጠቐም",
-    "depositReferenceInvalid": "ቅኑዕ መወከሲ ግብይት ኣእትዉ።"
+    "depositReferenceInvalid": "ቅኑዕ መወከሲ ግብይት ኣእትዉ።",
+    "dismiss": "ዕጸው",
+    "recentActivity": "ናይ ቀረባ ምንቅስቓስ",
+    "seeAll": "ኩሉ ርአ"
   },
   "arena": {
     "bingo": "ቢንጎ",

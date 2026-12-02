@@ -188,7 +188,8 @@ export function DepositHistoryScreen() {
 
 export function WithdrawalHistoryScreen() {
   const t = useTranslations("walletFlow");
-  const query = useMyWithdrawalsQuery(1, 50);
+  const [page, setPage] = useState(1);
+  const query = useMyWithdrawalsQuery(page, 20);
   const items = query.data?.items ?? [];
 
   return (
@@ -212,6 +213,7 @@ export function WithdrawalHistoryScreen() {
       ) : (
         <WithdrawRequestsTable items={items} showProvider />
       )}
+      <Pager pagination={query.data?.pagination} onPage={setPage} />
     </HistoryShell>
   );
 }

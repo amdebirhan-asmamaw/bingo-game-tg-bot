@@ -91,10 +91,17 @@ export function DepositScreen() {
   const statusCard = (
     <DepositStatusCard
       card={state.card}
+      isChecking={flow.isChecking}
+      isCancelling={flow.isCancelling}
       onCheckAgain={() => {
         haptics.selection();
         void flow.checkAgain();
       }}
+      onCancelPending={() => {
+        haptics.selection();
+        void flow.cancelPendingAttempt();
+      }}
+      onDismiss={flow.dismissCard}
       onRetry={flow.dismissCard}
     />
   );
@@ -172,9 +179,9 @@ export function DepositScreen() {
                 result={flow.smartResult}
                 amount={state.amount}
                 onAmountChange={flow.setAmount}
-                amountError={state.errors.amount}
-                referenceError={state.errors.reference}
-                onUseRegular={() => flow.setMode("manual")}
+                amountError={flow.visibleErrors.amount}
+                referenceError={flow.visibleErrors.reference}
+                onUseRegular={flow.switchToManualFromSmart}
               />
             ) : (
               <DepositManualSection
@@ -188,8 +195,8 @@ export function DepositScreen() {
                 onAmountChange={flow.setAmount}
                 reference={state.reference}
                 onReferenceChange={flow.setReference}
-                amountError={state.errors.amount}
-                referenceError={state.errors.reference}
+                amountError={flow.visibleErrors.amount}
+                referenceError={flow.visibleErrors.reference}
               />
             )}
 

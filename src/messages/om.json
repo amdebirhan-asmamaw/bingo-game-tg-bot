@@ -106,9 +106,13 @@
     "depositAmountRangeHelper": "Gidduu {min} fi {max} ETB olkaa'i.",
     "depositAmountRow": "Hanga: {amount}",
     "depositApprovedTitle": "Galchi mirkanaa'e",
+    "depositAttemptExpiredHint": "Yaaliin mirkaneessaa kun osoo hin xumuramin yeroon isaa darbeera. Mee nagahee irra deebi'ii galchi.",
+    "depositCancelAndEdit": "Haqiitii Fooyyessi",
+    "depositCancelling": "Haqamaa jira…",
     "depositCbeReceiptInvalid": "Eenyummaa nagahee CBE sirrii ykn URL nagahee ofiisaa galchi.",
     "depositChangeProvider": "Jijjiiri",
     "depositCheckAgain": "Irra Deebi'ii Mirkaneeffadhu",
+    "depositCheckingStatus": "Mirkaneeffamaa jira…",
     "depositChooseProviderFirst": "1. Akkaataa ati ittiin erguu filadhu",
     "depositChooseProviderHint": "Dura dhiyeessaa tokko filadhu. Akkaawuntii fi unka dhiyeessaa sanaa qofa ni mul'ata.",
     "depositConfigUnavailableMessage": "Mala kaffaltii fe'uu hin dandeenye. Mee irra deebi'ii yaali.",
@@ -268,7 +272,10 @@
     "withdrawTabRejected": "Hin fudhatamne",
     "withdrawTelebirrOnlyHint": "Baasiin Telebirr qofaan ni ergama.",
     "withdrawUseMine": "Kan koo fayyadami",
-    "depositReferenceInvalid": "Lakkoofsa wabii daldalaa sirrii galchi."
+    "depositReferenceInvalid": "Lakkoofsa wabii daldalaa sirrii galchi.",
+    "dismiss": "Cufi",
+    "recentActivity": "Sochii Dhiyoo",
+    "seeAll": "Hunda Ilaali"
   },
   "arena": {
     "bingo": "BINGO",

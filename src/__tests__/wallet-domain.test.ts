@@ -1,5 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import enMessages from "../messages/en.json";
+import amMessages from "../messages/am.json";
+import omMessages from "../messages/om.json";
+import tiMessages from "../messages/ti.json";
+import {
+  DEFAULT_BFF_DEPOSIT_CHECK_TIMEOUT_MS,
+  DEFAULT_BFF_DEPOSIT_CREATE_TIMEOUT_MS,
+  DEFAULT_BFF_TIMEOUT_MS,
+  DEFAULT_TELEBIRR_RECEIPT_FETCH_TIMEOUT_MS,
+  resolveBffUpstreamTimeoutMs,
+  resolveTelebirrReceiptFetchTimeoutMs,
+} from "../lib/auth/bff-timeouts";
+import { DepositStatusCard } from "../features/wallet/components/deposit/deposit-status-card";
+import { WithdrawRequestsTable } from "../features/wallet/components/withdraw/withdraw-requests-table";
 import {
   parseCbeSmartDepositInput,
   parseTelebirrSmartDepositInput,
@@ -82,4 +99,118 @@ test("receiver validators", () => {
   assert.ok(phonesMatch("+251912345678", "0912345678"));
   assert.equal(validateCbeReceiver("2000123")?.key, "withdrawCbeStartsWith1000");
   assert.equal(validateCbeReceiver("1000123456789"), null);
+});
+
+test("BFF upstream timeouts allow Verify.ET deposit create/check routes without timing out at 15s", () => {
+  assert.equal(resolveBffUpstreamTimeoutMs("POST", "deposits", {}), DEFAULT_BFF_DEPOSIT_CREATE_TIMEOUT_MS);
+  assert.equal(
+    resolveBffUpstreamTimeoutMs(
+      "POST",
+      "deposits/verification-attempts/123e4567-e89b-12d3-a456-426614174000/check",
+      {},
+    ),
+    DEFAULT_BFF_DEPOSIT_CHECK_TIMEOUT_MS,
+  );
+  assert.equal(resolveBffUpstreamTimeoutMs("GET", "deposits/me", {}), DEFAULT_BFF_TIMEOUT_MS);
+  assert.equal(resolveBffUpstreamTimeoutMs("POST", "withdrawals", {}), DEFAULT_BFF_TIMEOUT_MS);
+
+  assert.equal(
+    resolveBffUpstreamTimeoutMs("POST", "deposits", { BFF_DEPOSIT_CREATE_TIMEOUT_MS: "75000" }),
+    75_000,
+  );
+  assert.equal(
+    resolveTelebirrReceiptFetchTimeoutMs({ TELEBIRR_RECEIPT_FETCH_TIMEOUT_MS: "10000" }),
+    10_000,
+  );
+  assert.equal(
+    resolveTelebirrReceiptFetchTimeoutMs({ TELEBIRR_RECEIPT_FETCH_TIMEOUT_MS: "invalid" }),
+    DEFAULT_TELEBIRR_RECEIPT_FETCH_TIMEOUT_MS,
+  );
+});
+
+test("walletFlow i18n keys stay in sync across en, am, om, ti", () => {
+  const enKeys = Object.keys(enMessages.walletFlow).sort();
+  for (const [locale, messages] of [
+    ["am", amMessages],
+    ["om", omMessages],
+    ["ti", tiMessages],
+  ] as const) {
+    assert.deepEqual(
+      Object.keys(messages.walletFlow).sort(),
+      enKeys,
+      `walletFlow key mismatch for locale ${locale}`,
+    );
+  }
+});
+
+test("DepositStatusCard renders Check Again, Cancel & Edit, and transaction summary for pending attempts", () => {
+  const IntlProvider = NextIntlClientProvider as React.ComponentType<{
+    locale: string;
+    messages: typeof enMessages;
+    children?: React.ReactNode;
+  }>;
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      IntlProvider,
+      { locale: "en", messages: enMessages },
+      React.createElement(DepositStatusCard, {
+        card: {
+          kind: "verificationPending",
+          attempt: {
+            verificationStatus: "pending",
+            attemptId: "attempt-1",
+            code: "VERIFICATION_PENDING",
+            message: "Still verifying",
+            retryAfterSeconds: 0,
+            provider: "TELEBIRR",
+            amount: "250",
+            transactionRef: "DFE8V9NO7E",
+          },
+          retryAt: Date.now() - 1000,
+        },
+        onCheckAgain: () => {},
+        onCancelPending: () => {},
+        onRetry: () => {},
+      }),
+    ),
+  );
+
+  assert.match(html, /Check Again/);
+  assert.match(html, /Cancel &amp; Edit/);
+  assert.match(html, /DFE8V9NO7E/);
+  assert.match(html, /Telebirr/);
+});
+
+test("WithdrawRequestsTable displays receiver destination and payout reference", () => {
+  const IntlProvider = NextIntlClientProvider as React.ComponentType<{
+    locale: string;
+    messages: typeof enMessages;
+    children?: React.ReactNode;
+  }>;
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      IntlProvider,
+      { locale: "en", messages: enMessages },
+      React.createElement(WithdrawRequestsTable, {
+        showProvider: true,
+        items: [
+          {
+            id: "wd-1",
+            provider: "CBE",
+            amount: "500",
+            receiverAccount: "1000123456789",
+            payoutRef: "FT99988877",
+            status: "PAID",
+            createdAt: "2026-12-01T10:00:00.000Z",
+          },
+        ],
+      }),
+    ),
+  );
+
+  assert.match(html, /1000123456789/);
+  assert.match(html, /FT99988877/);
+  assert.match(html, /Approved/);
 });

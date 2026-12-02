@@ -217,7 +217,18 @@ export function DepositSmartSection({
           </dl>
           <FieldError error={referenceError} />
           {parsed.amount ? (
-            <FieldError error={amountError} />
+            <>
+              <FieldError error={amountError} />
+              {amountError ? (
+                <button
+                  type="button"
+                  onClick={onUseRegular}
+                  className="text-[11px] font-black text-primary underline underline-offset-2 dark:text-gold"
+                >
+                  {t("depositSmartUseRegular")}
+                </button>
+              ) : null}
+            </>
           ) : (
             <AmountInput
               id="deposit-smart-amount"

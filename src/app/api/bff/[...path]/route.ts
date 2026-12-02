@@ -9,7 +9,11 @@ import {
   applySessionCookieUpdates,
   resolveServerAccessToken,
 } from "@/lib/auth/bff-session";
+import { resolveBffUpstreamTimeoutMs } from "@/lib/auth/bff-timeouts";
 import { isPublicOptionalAuthGetPath } from "@/lib/auth/bff-public-paths";
+
+/** Allow long-running automatic deposit verification (Verify.ET) to finish cleanly. */
+export const maxDuration = 70;
 
 const ALLOWED_PATH_PATTERN = /^[a-zA-Z0-9/_-]+$/;
 
@@ -153,14 +157,20 @@ async function handleProxyRequest(
     return headers;
   };
 
+  const upstreamTimeoutMs = resolveBffUpstreamTimeoutMs(req.method, joinedPath);
+
   let backendResponse: Response;
   try {
-    backendResponse = await fetchWithTimeout(targetUrl.toString(), {
-      method: req.method,
-      headers: buildForwardHeaders(accessToken),
-      body: bodyText,
-      cache: "no-store",
-    });
+    backendResponse = await fetchWithTimeout(
+      targetUrl.toString(),
+      {
+        method: req.method,
+        headers: buildForwardHeaders(accessToken),
+        body: bodyText,
+        cache: "no-store",
+      },
+      upstreamTimeoutMs,
+    );
   } catch (err) {
     const isAbort = err instanceof Error && err.name === "AbortError";
     return NextResponse.json(
@@ -199,12 +209,16 @@ async function handleProxyRequest(
         clearCookie = refreshed.clearCookie;
 
         try {
-          backendResponse = await fetchWithTimeout(targetUrl.toString(), {
-            method: req.method,
-            headers: buildForwardHeaders(accessToken),
-            body: bodyText,
-            cache: "no-store",
-          });
+          backendResponse = await fetchWithTimeout(
+            targetUrl.toString(),
+            {
+              method: req.method,
+              headers: buildForwardHeaders(accessToken),
+              body: bodyText,
+              cache: "no-store",
+            },
+            upstreamTimeoutMs,
+          );
         } catch (err) {
           const isAbort = err instanceof Error && err.name === "AbortError";
           const res = NextResponse.json(

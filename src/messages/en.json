@@ -106,9 +106,13 @@
     "depositAmountRangeHelper": "Deposit between {min} and {max} ETB.",
     "depositAmountRow": "Amount: {amount}",
     "depositApprovedTitle": "Deposit approved",
+    "depositAttemptExpiredHint": "This verification attempt expired before completing. Please submit the receipt again.",
+    "depositCancelAndEdit": "Cancel & Edit",
+    "depositCancelling": "Cancelling…",
     "depositCbeReceiptInvalid": "Enter a valid CBE receipt ID or official receipt URL.",
     "depositChangeProvider": "Change",
     "depositCheckAgain": "Check Again",
+    "depositCheckingStatus": "Checking…",
     "depositChooseProviderFirst": "1. Choose how you will send money",
     "depositChooseProviderHint": "Pick one provider first. Only that provider’s account and form will appear.",
     "depositConfigUnavailableMessage": "We could not load payment methods. Please try again.",
@@ -268,7 +272,10 @@
     "withdrawTabRejected": "Rejected",
     "withdrawTelebirrOnlyHint": "Payout will be sent by Telebirr only.",
     "withdrawUseMine": "Use mine",
-    "depositReferenceInvalid": "Enter a valid transaction reference."
+    "depositReferenceInvalid": "Enter a valid transaction reference.",
+    "dismiss": "Dismiss",
+    "recentActivity": "Recent Activity",
+    "seeAll": "See All"
   },
   "arena": {
     "bingo": "BINGO",

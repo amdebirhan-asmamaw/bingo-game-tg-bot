@@ -12,12 +12,14 @@ interface SecurityPasswordModalProps {
   isOpen: boolean;
   onClose: () => void;
   hasPassword?: boolean;
+  onPasswordSet?: () => void | Promise<void>;
 }
 
 export function SecurityPasswordModal({
   isOpen,
   onClose,
   hasPassword = true,
+  onPasswordSet,
 }: SecurityPasswordModalProps) {
   if (!isOpen) return null;
   return (
@@ -25,6 +27,7 @@ export function SecurityPasswordModal({
       key={hasPassword ? "has-password" : "no-password"}
       onClose={onClose}
       hasPassword={hasPassword}
+      onPasswordSet={onPasswordSet}
     />
   );
 }
@@ -32,9 +35,11 @@ export function SecurityPasswordModal({
 function SecurityPasswordModalForm({
   onClose,
   hasPassword,
+  onPasswordSet,
 }: {
   onClose: () => void;
   hasPassword: boolean;
+  onPasswordSet?: () => void | Promise<void>;
 }) {
   const mode: "change" | "set" = hasPassword ? "change" : "set";
 
@@ -120,6 +125,7 @@ function SecurityPasswordModalForm({
       haptics.notification("success");
       const successSetMsg = "Password set successfully!";
       toast.success(successSetMsg);
+      await onPasswordSet?.();
       onClose();
     } catch (err: unknown) {
       haptics.notification("error");

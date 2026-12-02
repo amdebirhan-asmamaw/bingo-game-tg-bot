@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/http/api-client";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { haptics } from "@/lib/telegram/haptics";
@@ -13,9 +15,10 @@ import {
   validateWithdrawAmount,
   type ValidationError,
 } from "../domain/wallet-limits";
-import { useCreateWithdrawalMutation, useWalletQuery } from "../wallet.queries";
+import { createIdempotencyKey } from "../wallet.api";
+import { useCreateWithdrawalMutation, useWalletQuery, walletKeys } from "../wallet.queries";
 import { walletStorage } from "../wallet-storage";
-import type { WithdrawalProvider } from "../wallet.types";
+import type { WithdrawalProvider, WithdrawalRecord } from "../wallet.types";
 
 export type WithdrawCard =
   | { kind: "none" }
@@ -27,34 +30,64 @@ const APPROVED_AUTO_DISMISS_MS = 8_000;
 const CBE_ACCOUNT_SAVE_DEBOUNCE_MS = 400;
 const CBE_ACCOUNT_PREFIX = "1000";
 
+const TERMINAL_APPROVED_STATUSES = new Set(["APPROVED", "PAID", "COMPLETED"]);
+const TERMINAL_REJECTED_STATUSES = new Set(["REJECTED", "FAILED", "REFUNDED"]);
+
 interface WithdrawalUpdatedPayload {
   id?: string;
   status?: string;
   adminNote?: string | null;
 }
 
-export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null } | null) {
+function isTimeoutOrNetworkError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status === 408 || err.status === 502 || err.status === 503 || err.status === 504;
+  }
+  return err instanceof Error && (err.name === "AbortError" || err.name === "TypeError");
+}
+
+export function useWithdrawFlow(
+  user: { id: string; phoneNumber?: string | null } | null,
+  recentWithdrawals?: readonly WithdrawalRecord[],
+) {
   const userId = user?.id ?? null;
   const ownPhone = toLocalEthiopianPhone(user?.phoneNumber);
+  const queryClient = useQueryClient();
   const walletQuery = useWalletQuery();
   const createWithdrawal = useCreateWithdrawalMutation();
 
   const [provider, setProviderState] = useState<WithdrawalProvider | null>(null);
   const [amount, setAmountState] = useState("");
   const [receiver, setReceiverState] = useState("");
+  const [touched, setTouched] = useState({ amount: false, receiver: false });
   const [errors, setErrors] = useState<{ amount?: ValidationError | null; receiver?: ValidationError | null }>({});
   const [card, setCard] = useState<WithdrawCard>({ kind: "none" });
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<ValidationError | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
   const submittingRef = useRef(false);
+  const confirmIdempotencyKeyRef = useRef<string | null>(null);
   const cardRef = useRef(card);
-  useEffect(() => {
-    cardRef.current = card;
-  }, [card]);
 
   const availableBalance = walletQuery.data?.balance ?? 0;
+
+  const effectiveCard = useMemo<WithdrawCard>(() => {
+    if (card.kind !== "pending" || !recentWithdrawals?.length) return card;
+    const match = recentWithdrawals.find((w) => w.id === card.withdrawalId);
+    if (!match) return card;
+    const status = String(match.status).toUpperCase();
+    if (TERMINAL_APPROVED_STATUSES.has(status)) return { kind: "approved" };
+    if (TERMINAL_REJECTED_STATUSES.has(status)) {
+      return { kind: "rejected", adminNote: match.adminNote ?? null };
+    }
+    return card;
+  }, [card, recentWithdrawals]);
+
+  useEffect(() => {
+    cardRef.current = effectiveCard;
+  }, [effectiveCard]);
 
   /** Editing the form clears any non-pending result card (matches mobile). */
   const clearFinalCard = useCallback(() => {
@@ -67,7 +100,9 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     (next: WithdrawalProvider | null) => {
       setProviderState(next);
       setAmountState("");
+      setTouched({ amount: false, receiver: false });
       setErrors({});
+      confirmIdempotencyKeyRef.current = null;
       clearFinalCard();
       if (next === "TELEBIRR") setReceiverState(ownPhone);
       else if (next === "CBE") {
@@ -80,7 +115,9 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
   const setAmount = useCallback(
     (value: string) => {
       setAmountState(value);
+      setTouched((prev) => ({ ...prev, amount: true }));
       setErrors((prev) => ({ ...prev, amount: null }));
+      confirmIdempotencyKeyRef.current = null;
       clearFinalCard();
     },
     [clearFinalCard],
@@ -89,7 +126,9 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
   const setReceiver = useCallback(
     (value: string) => {
       setReceiverState(value);
+      setTouched((prev) => ({ ...prev, receiver: true }));
       setErrors((prev) => ({ ...prev, receiver: null }));
+      confirmIdempotencyKeyRef.current = null;
       clearFinalCard();
     },
     [clearFinalCard],
@@ -104,6 +143,17 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     return () => clearTimeout(timer);
   }, [provider, receiver, userId]);
 
+  const applyTerminalStatus = useCallback((status: string, adminNote: string | null) => {
+    const normalized = status.toUpperCase();
+    if (TERMINAL_APPROVED_STATUSES.has(normalized)) {
+      haptics.notification("success");
+      setCard({ kind: "approved" });
+    } else if (TERMINAL_REJECTED_STATUSES.has(normalized)) {
+      haptics.notification("error");
+      setCard({ kind: "rejected", adminNote });
+    }
+  }, []);
+
   // Realtime: final status for the tracked withdrawal.
   useEffect(() => {
     if (!userId) return;
@@ -111,21 +161,16 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
       const payload = (Array.isArray(raw) ? raw[0] : raw) as WithdrawalUpdatedPayload | null;
       const current = cardRef.current;
       if (current.kind !== "pending" || !payload?.id || payload.id !== current.withdrawalId) return;
-      if (payload.status === "APPROVED" || payload.status === "PAID") {
-        haptics.notification("success");
-        setCard({ kind: "approved" });
-      } else if (payload.status === "REJECTED") {
-        haptics.notification("error");
-        setCard({ kind: "rejected", adminNote: payload.adminNote ?? null });
-      }
+      if (!payload.status) return;
+      applyTerminalStatus(payload.status, payload.adminNote ?? null);
     });
-  }, [userId]);
+  }, [userId, applyTerminalStatus]);
 
   useEffect(() => {
-    if (card.kind !== "approved") return;
+    if (effectiveCard.kind !== "approved") return;
     const timer = setTimeout(() => setCard({ kind: "none" }), APPROVED_AUTO_DISMISS_MS);
     return () => clearTimeout(timer);
-  }, [card.kind]);
+  }, [effectiveCard.kind]);
 
   const amountError = validateWithdrawAmount(amount, availableBalance);
   const receiverError =
@@ -134,6 +179,16 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
       : provider === "CBE"
         ? validateCbeReceiver(receiver)
         : null;
+
+  /** Live inline validation errors shown once fields are touched or after review attempt. */
+  const visibleErrors = useMemo(
+    () => ({
+      amount: errors.amount ?? (touched.amount ? amountError : null),
+      receiver: errors.receiver ?? (touched.receiver ? receiverError : null),
+    }),
+    [errors.amount, errors.receiver, touched.amount, touched.receiver, amountError, receiverError],
+  );
+
   const canReview = Boolean(provider) && !amountError && !receiverError && !createWithdrawal.isPending;
   const isOtherNumber = provider === "TELEBIRR" && isOtherTelebirrNumber(ownPhone, receiver);
 
@@ -141,10 +196,12 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
   const review = useCallback((): boolean => {
     if (!provider) return false;
     if (amountError || receiverError) {
+      setTouched({ amount: true, receiver: true });
       setErrors({ amount: amountError, receiver: receiverError });
       haptics.notification("warning");
       return false;
     }
+    confirmIdempotencyKeyRef.current = createIdempotencyKey("wd");
     setPassword("");
     setPasswordError(null);
     setSubmitError(null);
@@ -161,27 +218,39 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     }
     submittingRef.current = true;
     setSubmitError(null);
+    const idempotencyKey = confirmIdempotencyKeyRef.current || createIdempotencyKey("wd");
+    confirmIdempotencyKeyRef.current = idempotencyKey;
+
     try {
       const target = receiver.trim();
       const result = await createWithdrawal.mutateAsync({
-        provider,
-        amount: amount.trim(),
-        password,
-        ...(provider === "TELEBIRR" ? { receiverPhone: target } : { receiverAccount: target }),
+        payload: {
+          provider,
+          amount: amount.trim(),
+          password,
+          ...(provider === "TELEBIRR" ? { receiverPhone: target } : { receiverAccount: target }),
+        },
+        idempotencyKey,
       });
       if (provider === "CBE" && userId) walletStorage.setCbeAccount(userId, target);
+      confirmIdempotencyKeyRef.current = null;
       haptics.notification("success");
       setConfirmOpen(false);
       setPassword("");
       setAmountState("");
+      setTouched((prev) => ({ ...prev, amount: false }));
       setCard({ kind: "pending", withdrawalId: result.id });
     } catch (err) {
       haptics.notification("error");
+      if (isTimeoutOrNetworkError(err)) {
+        // Refresh balance & history in case the withdrawal committed before the timeout.
+        void queryClient.invalidateQueries({ queryKey: walletKeys.all });
+      }
       setSubmitError(err instanceof Error && err.message ? err.message : null);
     } finally {
       submittingRef.current = false;
     }
-  }, [provider, password, receiver, amount, createWithdrawal, userId]);
+  }, [provider, password, receiver, amount, createWithdrawal, userId, queryClient]);
 
   return {
     wallet: walletQuery.data ?? null,
@@ -192,8 +261,8 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
     receiver,
     ownPhone,
     isOtherNumber,
-    errors,
-    card,
+    errors: visibleErrors,
+    card: effectiveCard,
     canReview,
     isSubmitting: createWithdrawal.isPending,
     confirmOpen,
@@ -208,7 +277,10 @@ export function useWithdrawFlow(user: { id: string; phoneNumber?: string | null 
       setPassword(value);
       setPasswordError(null);
     },
-    closeConfirm: () => setConfirmOpen(false),
+    closeConfirm: () => {
+      confirmIdempotencyKeyRef.current = null;
+      setConfirmOpen(false);
+    },
     dismissCard: () => setCard({ kind: "none" }),
     review,
     confirm,

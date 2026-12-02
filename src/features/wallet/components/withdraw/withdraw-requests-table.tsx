@@ -106,25 +106,46 @@ export function WithdrawRequestsTable({
         <p className="py-6 text-center text-xs text-muted-foreground">{t(EMPTY_KEYS[activeTab])}</p>
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
-          {rows.map((w) => (
-            <li key={w.id} className="flex items-center justify-between gap-3 bg-card px-3 py-2.5">
-              <div className="min-w-0">
-                <p className="text-sm font-black tabular-nums text-foreground">
-                  {formatEtb(Number(w.amount))}
-                </p>
-                <p className="truncate text-[10px] text-muted-foreground tabular-nums">
-                  {new Date(w.createdAt).toLocaleString()}
-                  {showProvider
-                    ? ` · ${isPaymentProvider(w.provider) ? PROVIDER_LABELS[w.provider] : w.provider}`
-                    : ""}
-                </p>
-                {w.adminNote ? (
-                  <p className="mt-0.5 truncate text-[10px] text-rose-500">{w.adminNote}</p>
-                ) : null}
-              </div>
-              <WithdrawalStatusPill status={w.status} />
-            </li>
-          ))}
+          {rows.map((w) => {
+            const destination = w.receiverPhone || w.receiverAccount;
+            const isRejectedRow = REJECTED.has(w.status);
+            return (
+              <li key={w.id} className="flex items-center justify-between gap-3 bg-card px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-sm font-black tabular-nums text-foreground">
+                    {formatEtb(Number(w.amount))}
+                  </p>
+                  <p className="truncate text-[10px] text-muted-foreground tabular-nums">
+                    {new Date(w.createdAt).toLocaleString()}
+                    {showProvider
+                      ? ` · ${isPaymentProvider(w.provider) ? PROVIDER_LABELS[w.provider] : w.provider}`
+                      : ""}
+                  </p>
+                  {destination ? (
+                    <p className="truncate font-mono text-[10px] text-muted-foreground tabular-nums">
+                      {destination}
+                      {w.payoutRef ? ` · ${w.payoutRef}` : ""}
+                    </p>
+                  ) : w.payoutRef ? (
+                    <p className="truncate font-mono text-[10px] text-muted-foreground">
+                      {w.payoutRef}
+                    </p>
+                  ) : null}
+                  {w.adminNote ? (
+                    <p
+                      className={cn(
+                        "mt-0.5 truncate text-[10px]",
+                        isRejectedRow ? "text-rose-500" : "text-muted-foreground",
+                      )}
+                    >
+                      {w.adminNote}
+                    </p>
+                  ) : null}
+                </div>
+                <WithdrawalStatusPill status={w.status} />
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

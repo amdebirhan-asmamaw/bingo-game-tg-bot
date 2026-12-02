@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
-import { CheckCircle2, Clock, Eye, EyeOff, Loader2, Lock, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Eye, EyeOff, Loader2, Lock, ShieldCheck, X, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/use-auth";
@@ -57,7 +57,13 @@ function BalanceStrip({ available, locked, total }: { available: number; locked:
   );
 }
 
-function WithdrawStatusCard({ card }: { card: WithdrawCard }) {
+function WithdrawStatusCard({
+  card,
+  onDismiss,
+}: {
+  card: WithdrawCard;
+  onDismiss: () => void;
+}) {
   const t = useTranslations("walletFlow");
   if (card.kind === "none") return null;
   const config = {
@@ -84,12 +90,26 @@ function WithdrawStatusCard({ card }: { card: WithdrawCard }) {
   }[card.kind];
 
   return (
-    <div role="status" aria-live="polite" className={cn("flex items-start gap-2.5 rounded-3xl border p-4", config.tone)}>
-      <span className="mt-px shrink-0">{config.icon}</span>
-      <div className="min-w-0 space-y-1">
-        <p className="text-sm font-black">{config.title}</p>
-        <p className="text-xs leading-relaxed text-foreground/80">{config.body}</p>
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn("flex items-start justify-between gap-2.5 rounded-3xl border p-4", config.tone)}
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <span className="mt-px shrink-0">{config.icon}</span>
+        <div className="min-w-0 space-y-1">
+          <p className="text-sm font-black">{config.title}</p>
+          <p className="text-xs leading-relaxed text-foreground/80">{config.body}</p>
+        </div>
       </div>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label={t("dismiss")}
+        className="shrink-0 rounded-lg p-1 text-foreground/60 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+      >
+        <X className="h-4 w-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }
@@ -193,9 +213,12 @@ function ConfirmWithdrawDialog({ flow }: { flow: ReturnType<typeof useWithdrawFl
 
 export function WithdrawScreen() {
   const t = useTranslations("walletFlow");
-  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
-  const flow = useWithdrawFlow(isAuthenticated && user ? user : null);
+  const { user, isAuthenticated, isLoading: isAuthLoading, refetchUser } = useAuth();
   const withdrawalsQuery = useMyWithdrawalsQuery(1, 50);
+  const flow = useWithdrawFlow(
+    isAuthenticated && user ? user : null,
+    withdrawalsQuery.data?.items,
+  );
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
 
   const header = <SubpageHeader title={t("withdrawScreenTitle")} fallbackHref="/wallet" />;
@@ -240,7 +263,7 @@ export function WithdrawScreen() {
         total={wallet?.totalBalance ?? 0}
       />
 
-      <WithdrawStatusCard card={flow.card} />
+      <WithdrawStatusCard card={flow.card} onDismiss={flow.dismissCard} />
 
       <ProviderChips
         options={PROVIDER_OPTIONS}
@@ -335,6 +358,10 @@ export function WithdrawScreen() {
           isOpen={isSetPasswordOpen}
           onClose={() => setIsSetPasswordOpen(false)}
           hasPassword={false}
+          onPasswordSet={async () => {
+            await refetchUser();
+            flow.review();
+          }}
         />
       ) : null}
     </div>

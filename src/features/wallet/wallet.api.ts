@@ -20,11 +20,11 @@ import {
 } from "./wallet.types";
 
 const DEFAULT_TELEBIRR_RECEIPT_BASE_URL = "https://transactioninfo.ethiotelecom.et/receipt";
-/** Matches the mobile client: deposit creation may wait on provider verification. */
-const DEPOSIT_CREATE_TIMEOUT_MS = 60_000;
-const DEPOSIT_CHECK_TIMEOUT_MS = 45_000;
+/** Slightly above BFF upstream timeouts (65s/50s) so the browser receives structured 504s. */
+const DEPOSIT_CREATE_TIMEOUT_MS = 70_000;
+const DEPOSIT_CHECK_TIMEOUT_MS = 55_000;
 
-function createIdempotencyKey(prefix: string): string {
+export function createIdempotencyKey(prefix: string): string {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
@@ -246,7 +246,10 @@ export const walletApi = {
     return data ?? { code: "OK", message: "" };
   },
 
-  async createDeposit(payload: CreateDepositDto): Promise<CreateDepositResult> {
+  async createDeposit(
+    payload: CreateDepositDto,
+    idempotencyKey?: string,
+  ): Promise<CreateDepositResult> {
     const { data } = await apiClient.post<CreateDepositResult>(
       "/deposits",
       {
@@ -259,7 +262,7 @@ export const walletApi = {
           : {}),
       },
       {
-        headers: { "Idempotency-Key": createIdempotencyKey("dep") },
+        headers: { "Idempotency-Key": idempotencyKey || createIdempotencyKey("dep") },
         timeoutMs: DEPOSIT_CREATE_TIMEOUT_MS,
       },
     );
@@ -313,7 +316,10 @@ export const walletApi = {
     return toPaginated(data, page, pageSize);
   },
 
-  async createWithdrawal(payload: CreateWithdrawalDto): Promise<WithdrawalRecord> {
+  async createWithdrawal(
+    payload: CreateWithdrawalDto,
+    idempotencyKey?: string,
+  ): Promise<WithdrawalRecord> {
     const body: CreateWithdrawalDto = {
       provider: payload.provider,
       amount: String(payload.amount).trim(),
@@ -326,7 +332,7 @@ export const walletApi = {
         : {}),
     };
     const { data } = await apiClient.post<WithdrawalRecord>("/withdrawals", body, {
-      headers: { "Idempotency-Key": createIdempotencyKey("wd") },
+      headers: { "Idempotency-Key": idempotencyKey || createIdempotencyKey("wd") },
     });
     return data;
   },

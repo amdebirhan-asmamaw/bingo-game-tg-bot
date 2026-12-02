@@ -106,9 +106,13 @@
     "depositAmountRangeHelper": "ገቢ ከ {min} እስከ {max} ብር።",
     "depositAmountRow": "መጠን: {amount}",
     "depositApprovedTitle": "ገቢ ጸድቋል",
+    "depositAttemptExpiredHint": "ይህ የማረጋገጫ ሙከራ ሳይጠናቀቅ ጊዜው አልፏል። እባክዎ ደረሰኙን እንደገና ያስገቡ።",
+    "depositCancelAndEdit": "ሰርዝ እና አርም",
+    "depositCancelling": "በመሰረዝ ላይ…",
     "depositCbeReceiptInvalid": "ትክክለኛ የሲቢኢ ደረሰኝ መለያ ወይም ኦፊሴላዊ የደረሰኝ ሊንክ ያስገቡ።",
     "depositChangeProvider": "ቀይር",
     "depositCheckAgain": "እንደገና አረጋግጥ",
+    "depositCheckingStatus": "በማረጋገጥ ላይ…",
     "depositChooseProviderFirst": "1. ገንዘብ የሚልኩበትን ዘዴ ይምረጡ",
     "depositChooseProviderHint": "መጀመሪያ አቅራቢ ይምረጡ። የዚያ አቅራቢ ሂሳብና ቅጽ ብቻ ይታያል።",
     "depositConfigUnavailableMessage": "የክፍያ ዘዴዎችን መጫን አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
@@ -268,7 +272,10 @@
     "withdrawTabRejected": "ተቀባይነት አላገኘም",
     "withdrawTelebirrOnlyHint": "ወጪው በቴሌብር ብቻ ይላካል።",
     "withdrawUseMine": "የራሴን ተጠቀም",
-    "depositReferenceInvalid": "ትክክለኛ የግብይት ማጣቀሻ ያስገቡ።"
+    "depositReferenceInvalid": "ትክክለኛ የግብይት ማጣቀሻ ያስገቡ።",
+    "dismiss": "ዝጋ",
+    "recentActivity": "የቅርብ ጊዜ እንቅስቃሴ",
+    "seeAll": "ሁሉንም እይ"
   },
   "arena": {
     "bingo": "ቢንጎ",

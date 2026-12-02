@@ -93,10 +93,10 @@ export function WalletRealtimeSync(): null {
       } | null;
       const status = typeof payload?.status === "string" ? payload.status.toUpperCase() : "";
       if (getLocalNotificationPreferences().withdrawalStatusAlert) {
-        if (status === "APPROVED" || status === "COMPLETED") {
+        if (status === "PAID" || status === "APPROVED" || status === "COMPLETED") {
           const msg = payload?.message || t("toastWithdrawalApproved");
           toast.success(msg);
-        } else if (status === "REJECTED") {
+        } else if (status === "REJECTED" || status === "FAILED" || status === "REFUNDED") {
           const msg = payload?.message || t("toastWithdrawalRejected");
           toast.error(msg);
         }
@@ -164,7 +164,8 @@ export function useDepositConfigQuery() {
     queryKey: walletKeys.depositConfig(),
     queryFn: () => walletApi.getDepositConfig(),
     enabled: isEnabled,
-    staleTime: 1000 * 60 * 10,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -192,7 +193,12 @@ export function useCreateDepositMutation() {
 export function useCreateWithdrawalMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (payload: CreateWithdrawalDto) => walletApi.createWithdrawal(payload),
+    mutationFn: (
+      input: CreateWithdrawalDto | { payload: CreateWithdrawalDto; idempotencyKey?: string },
+    ) =>
+      "payload" in input
+        ? walletApi.createWithdrawal(input.payload, input.idempotencyKey)
+        : walletApi.createWithdrawal(input),
     onSuccess: () => {
       invalidateWalletBalance(queryClient);
       void queryClient.invalidateQueries({ queryKey: walletKeys.withdrawalsAll() });
