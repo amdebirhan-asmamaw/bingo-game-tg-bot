@@ -1,13 +1,13 @@
 "use client";
 
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSecondsUntil } from "@/features/games/hooks/use-server-now";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
-import { buildPickerBatch, type PickerCellState } from "../registration-rules";
+import { buildPickerBatch, PICKER_BATCH_SIZE, type PickerCellState } from "../registration-rules";
 
 export interface PickerItem {
   id: string;
@@ -225,6 +225,8 @@ interface CartelaPickerGridProps {
   selectedIds: ReadonlySet<string>;
   selectMode?: boolean;
   shuffledIds?: readonly string[] | null;
+  visibleCount?: number;
+  shuffleStep?: number;
   onToggleSelect: (id: string) => void;
   onHoldPreview: (item: PickerItem) => void;
   onOwnedPreview?: (item: PickerItem) => void;
@@ -240,14 +242,15 @@ interface CartelaPickerGridProps {
 /**
  * 8-column registration grid matching mobile `RegistrationCartelaGrid`
  * (`crossAxisCount: 8, crossAxisSpacing: 4, mainAxisSpacing: 4, childAspectRatio: 1.2`).
- * The whole catalog (up to ~10k cards) scrolls continuously, but rows are virtualized:
- * only the rows on screen (plus a small overscan) are mounted.
+ * Shows up to `PICKER_BATCH_SIZE` (300) cartelas at a time; reshuffling swaps in other cards.
  */
 export function CartelaPickerGrid({
   items,
   selectedIds,
   selectMode = false,
   shuffledIds = null,
+  visibleCount = PICKER_BATCH_SIZE,
+  shuffleStep = 0,
   onToggleSelect,
   onHoldPreview,
   onOwnedPreview,
@@ -269,11 +272,16 @@ export function CartelaPickerGrid({
   );
 
   const { visible } = useMemo(
-    () => buildPickerBatch(items, shuffledIds, "", items.length),
-    [items, shuffledIds],
+    () => buildPickerBatch(items, shuffledIds, "", visibleCount),
+    [items, shuffledIds, visibleCount],
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (shuffleStep > 0) {
+      scrollRef.current?.scrollTo({ top: 0 });
+    }
+  }, [shuffleStep]);
   // eslint-disable-next-line react-hooks/incompatible-library -- React Compiler is off; read directly each render
   const virtualizer = useVirtualizer({
     count: Math.ceil(visible.length / COLUMNS),

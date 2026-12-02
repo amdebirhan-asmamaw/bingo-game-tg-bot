@@ -7,19 +7,23 @@ import { toast } from "sonner";
 import { useAuth } from "@/features/auth/use-auth";
 import {
   CartelaPickerGrid,
+  PICKER_BATCH_SIZE,
   RegistrationActionDock,
   RegistrationToolbar,
   affordableCartelaCount,
   canUseBonusCartelas,
+  createShuffledDeck,
+  nextShuffledDeckWindow,
   registrationCost,
   remainingCartelaSlots,
-  sampleWithoutReplacement,
+  sliceShuffledDeckWindow,
   useBulkRegisterMutation,
   useCartelaCatalog,
   useMyCartelas,
   useRegisterCartelaMutation,
   type Cartela,
   type PickerItem,
+  type ShuffledDeckState,
 } from "@/features/cartelas";
 import type { WalletInfo } from "@/features/wallet/wallet.types";
 import { useStableCallback } from "@/lib/hooks/use-stable-callback";
@@ -78,7 +82,10 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   const cancelMutation = useCancelReservationMutation();
 
   const [selectMode, setSelectMode] = useState(false);
-  const [shuffleSeed, setShuffleSeed] = useState(0);
+  const [shuffleDeck, setShuffleDeck] = useState<{
+    catalogRef: typeof catalog;
+    state: ShuffledDeckState;
+  } | null>(null);
   const [payWithTickets, setPayWithTickets] = useState(true);
   const [reservation, setReservation] = useState<CartelaReservationResult | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -87,12 +94,18 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   /** Card whose single hold request is in flight: instant feedback before the round trip. */
   const [pendingHoldId, setPendingHoldId] = useState<string | null>(null);
 
-  // One random order per catalog load; the reshuffle button draws a new one.
+  const activeDeck = useMemo<ShuffledDeckState | null>(() => {
+    if (catalog.length === 0) return null;
+    if (shuffleDeck && shuffleDeck.catalogRef === catalog) return shuffleDeck.state;
+    return createShuffledDeck(catalog);
+  }, [catalog, shuffleDeck]);
+
+  // Show 300 cartelas at a time; tapping shuffle rotates cleanly to the next 300 other cartelas.
   const shuffledIds = useMemo(
-    () => (catalog.length > 0 ? sampleWithoutReplacement(catalog, catalog.length).map((c) => c.id) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- shuffleSeed forces a new draw
-    [catalog, shuffleSeed],
+    () => (activeDeck ? sliceShuffledDeckWindow(activeDeck, PICKER_BATCH_SIZE) : null),
+    [activeDeck],
   );
+  const shuffleStep = activeDeck?.step ?? 0;
 
   const items = useMemo(
     () => buildPickerItems(catalog, registration, myCartelas),
@@ -172,8 +185,16 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   });
 
   const handleShuffle = useCallback(() => {
-    if (catalog.length > 0) setShuffleSeed((s) => s + 1);
-  }, [catalog.length]);
+    if (catalog.length === 0) return;
+    setShuffleDeck((prev) => {
+      const base =
+        prev && prev.catalogRef === catalog ? prev.state : (activeDeck ?? createShuffledDeck(catalog));
+      return {
+        catalogRef: catalog,
+        state: nextShuffledDeckWindow(base, catalog, PICKER_BATCH_SIZE),
+      };
+    });
+  }, [catalog, activeDeck]);
 
   const holdSingle = useCallback(
     async (item: PickerItem) => {
@@ -339,7 +360,7 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
         onSelectBlocked={() =>
           toast.error(remaining <= 0 ? t("maxCartelasReached") : t("insufficientForMore"))
         }
-        isShuffled={shuffleSeed > 0}
+        isShuffled={shuffleStep > 0}
         onShuffle={handleShuffle}
         ownedCards={myCartelas}
         onPreviewOwned={setPreviewOwnedCard}
@@ -360,6 +381,8 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
         selectedIds={selectedIds}
         selectMode={selectMode}
         shuffledIds={shuffledIds}
+        visibleCount={PICKER_BATCH_SIZE}
+        shuffleStep={shuffleStep}
         onToggleSelect={handleToggle}
         onHoldPreview={handleHoldSingle}
         onOwnedPreview={handleOwnedGridTap}

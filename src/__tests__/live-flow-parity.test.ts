@@ -176,10 +176,18 @@ test("advance deadline: finished uses the display hold, cancelled moves on fast"
 });
 
 import { chainInterRoundResults, normalizeChainPlayableCartelas } from "../features/games/chain-round-results";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import enMessages from "../messages/en.json";
+import { CartelaPickerGrid } from "../features/cartelas/components/cartela-picker-grid";
 import {
   affordableCartelaCount,
   buildPickerBatch,
+  createShuffledDeck,
+  nextShuffledDeckWindow,
   PICKER_BATCH_SIZE,
+  sliceShuffledDeckWindow,
 } from "../features/cartelas/registration-rules";
 import type { SessionWinnerResult } from "../features/games/games.types";
 
@@ -254,6 +262,60 @@ test("picker shows 300 at a time and search spans the whole catalog", () => {
   const search = buildPickerBatch(items, shuffled, "99", PICKER_BATCH_SIZE);
   assert.deepEqual(search.visible.slice(0, 3).map((i) => i.cartelaNumber), [99, 990, 991]);
   assert.equal(search.hasMore, false);
+});
+
+test("shuffle cycles through other unseen 300-card slices and CartelaPickerGrid renders only 300 by default", () => {
+  const items = Array.from({ length: 1000 }, (_, i) => ({
+    id: `c${i + 1}`,
+    cartelaNumber: i + 1,
+    state: "available" as const,
+  }));
+
+  const deck0 = createShuffledDeck(items);
+  const batch0 = sliceShuffledDeckWindow(deck0, PICKER_BATCH_SIZE);
+  assert.equal(batch0.length, 300);
+
+  const deck1 = nextShuffledDeckWindow(deck0, items, PICKER_BATCH_SIZE);
+  const batch1 = sliceShuffledDeckWindow(deck1, PICKER_BATCH_SIZE);
+  assert.equal(batch1.length, 300);
+  const set0 = new Set(batch0);
+  assert.equal(batch1.some((id) => set0.has(id)), false, "first shuffle should show 300 other cartelas");
+
+  const deck2 = nextShuffledDeckWindow(deck1, items, PICKER_BATCH_SIZE);
+  const batch2 = sliceShuffledDeckWindow(deck2, PICKER_BATCH_SIZE);
+  assert.equal(batch2.length, 300);
+  const seen01 = new Set([...batch0, ...batch1]);
+  assert.equal(batch2.some((id) => seen01.has(id)), false, "second shuffle should show 300 more unseen cartelas");
+
+  // Final partial tail: remaining 100 unseen cards must still be included in batch 3
+  const deck3 = nextShuffledDeckWindow(deck2, items, PICKER_BATCH_SIZE);
+  const batch3 = sliceShuffledDeckWindow(deck3, PICKER_BATCH_SIZE);
+  assert.equal(batch3.length, 300);
+  const seen012 = new Set([...batch0, ...batch1, ...batch2]);
+  const remaining100 = items.map((i) => i.id).filter((id) => !seen012.has(id));
+  const batch3Set = new Set(batch3);
+  assert.equal(remaining100.every((id) => batch3Set.has(id)), true, "tail unseen cards appear before recycling");
+
+  const IntlProvider = NextIntlClientProvider as React.ComponentType<{
+    locale: string;
+    messages: typeof enMessages;
+    children?: React.ReactNode;
+  }>;
+  const gridHtml = renderToStaticMarkup(
+    React.createElement(
+      IntlProvider,
+      { locale: "en", messages: enMessages },
+      React.createElement(CartelaPickerGrid, {
+        items,
+        selectedIds: new Set<string>(),
+        shuffledIds: batch0,
+        onToggleSelect: () => {},
+        onHoldPreview: () => {},
+      }),
+    ),
+  );
+  // 300 items / 8 columns = 38 rows × 40px = 1520px (not 125 rows × 40px = 5000px for 1000 items)
+  assert.match(gridHtml, /style="height:1520px"/);
 });
 
 import { resolveSocketUrl } from "../config/app-config";

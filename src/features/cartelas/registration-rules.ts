@@ -120,8 +120,73 @@ export function affordableCartelaCount(input: AffordableInput): number {
   return paid + bonus;
 }
 
-/** Registration picker renders this many cartelas at a time; "Show more" adds another batch. */
+/** Registration picker renders this many cartelas at a time; reshuffling cycles to other cards. */
 export const PICKER_BATCH_SIZE = 300;
+
+export interface ShuffledDeckState {
+  deckIds: readonly string[];
+  offset: number;
+  step: number;
+}
+
+/** Build an initial shuffled deck covering every cartela id in the catalog. */
+export function createShuffledDeck(
+  items: readonly { id: string }[],
+  random: () => number = Math.random,
+): ShuffledDeckState {
+  return {
+    deckIds: sampleWithoutReplacement(items, items.length, random).map((item) => item.id),
+    offset: 0,
+    step: 0,
+  };
+}
+
+/**
+ * Advance to the next batch of other cartelas on shuffle:
+ * - when > batchSize cards remain unseen, moves to the next 300-card slice cleanly;
+ * - when reaching the tail (< batchSize unseen left), puts unseen cards first and freshly reshuffles the rest.
+ */
+export function nextShuffledDeckWindow(
+  current: ShuffledDeckState,
+  items: readonly { id: string }[],
+  batchSize: number = PICKER_BATCH_SIZE,
+  random: () => number = Math.random,
+): ShuffledDeckState {
+  const size = Math.max(1, batchSize);
+  if (items.length <= size) {
+    return {
+      deckIds: sampleWithoutReplacement(items, items.length, random).map((item) => item.id),
+      offset: 0,
+      step: current.step + 1,
+    };
+  }
+  const nextOffset = current.offset + size;
+  if (nextOffset + size <= current.deckIds.length) {
+    return {
+      deckIds: current.deckIds,
+      offset: nextOffset,
+      step: current.step + 1,
+    };
+  }
+  const unseenTail = current.deckIds.slice(nextOffset);
+  const unseenSet = new Set(unseenTail);
+  const rest = items.filter((item) => !unseenSet.has(item.id));
+  const reshuffledTail = sampleWithoutReplacement(unseenTail, unseenTail.length, random);
+  const reshuffledRest = sampleWithoutReplacement(rest, rest.length, random).map((item) => item.id);
+  return {
+    deckIds: [...reshuffledTail, ...reshuffledRest],
+    offset: 0,
+    step: current.step + 1,
+  };
+}
+
+export function sliceShuffledDeckWindow(
+  state: ShuffledDeckState,
+  batchSize: number = PICKER_BATCH_SIZE,
+): string[] {
+  const size = Math.max(0, batchSize);
+  return state.deckIds.slice(state.offset, state.offset + size);
+}
 
 export interface PickerBatch<T> {
   visible: T[];
