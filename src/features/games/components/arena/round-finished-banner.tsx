@@ -5,9 +5,11 @@ import { ArrowRight, Award, LayoutGrid, Timer, Trophy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { fireConfetti } from "@/lib/effects/confetti";
 import { haptics } from "@/lib/telegram/haptics";
-import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
-import type { SessionWinnerResult } from "../../games.types";
+import { formatEtb } from "@/lib/utils/money.util";
+import type { ChainRoundResult, SessionWinnerResult } from "../../games.types";
+import type { AllRoundsWinnerGroup } from "../../winner-results-display";
+import { AllRoundsWinnerCards } from "./all-rounds-winner-cards";
 
 interface RoundFinishedBannerProps {
   results: readonly SessionWinnerResult[];
@@ -18,11 +20,74 @@ interface RoundFinishedBannerProps {
   /** Skip the remaining review hold and move to the next game now. */
   onContinue?: () => void;
   continueLabel?: string;
+  /** Chain game multi-round recap rows (final review summary). */
+  chainRoundResults?: readonly ChainRoundResult[];
+  chainRoundCount?: number;
+  /** Chain / Big Game inline per-round winner cards (Mobile `AllRoundsWinnerCards` parity). */
+  allRoundGroups?: readonly AllRoundsWinnerGroup[];
+  allRoundsLoading?: boolean;
+  allRoundsFailed?: boolean;
+  onRetryAllRounds?: () => void;
+  onOpenRoundCard?: (roundIndex: number, cartelaNumber?: number) => void;
+}
+
+/** Condensed per-round outcome list matching Mobile `_ChainRoundsRecap`. */
+function ChainRoundsRecap({
+  rounds,
+  roundCount,
+  inverted,
+}: {
+  rounds: readonly ChainRoundResult[];
+  roundCount: number;
+  inverted: boolean;
+}) {
+  const t = useTranslations("arena");
+  return (
+    <div className="space-y-0.5 border-t border-current/10 pt-1.5">
+      {rounds.map((round) => {
+        const isForfeited = (round.outcome ?? round.state) === "FORFEITED";
+        const numbers = (round.winners ?? []).map((w) => `#${w.cartelaNumber}`).join(" · ");
+        return (
+          <div key={round.roundIndex} className="flex items-center gap-1.5 text-[10px]">
+            <span
+              className={cn(
+                "shrink-0 font-black",
+                inverted ? "text-[#F5C542]" : "text-primary",
+              )}
+            >
+              {t("roundOf", { index: round.roundIndex, count: roundCount })}
+            </span>
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate font-bold tabular-nums",
+                isForfeited
+                  ? "text-muted-foreground line-through opacity-75"
+                  : inverted
+                    ? "text-[#F5C542]"
+                    : "text-amber-700 dark:text-[#F5C542]",
+              )}
+            >
+              {isForfeited ? t("chainRoundState.FORFEITED") : numbers || t("noWinnerTitle")}
+            </span>
+            <span
+              className={cn(
+                "shrink-0 font-black tabular-nums",
+                isForfeited && "line-through opacity-70",
+                inverted ? "text-emerald-300" : "text-emerald-600 dark:text-emerald-400",
+              )}
+            >
+              {formatEtb(Number(round.prizeAmount ?? 0))}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
- * Calm inline post-game summary matching mobile `RoundFinishedBanner`
- * (replaces forced auto-popping center WinnerDialog modal).
+ * Calm inline post-game summary matching Mobile `RoundFinishedBanner`, including
+ * chain rounds recap and inline `AllRoundsWinnerCards` pager for Chain/Big Games.
  */
 export function RoundFinishedBanner({
   results,
@@ -31,10 +96,18 @@ export function RoundFinishedBanner({
   nextGameLabel,
   onContinue,
   continueLabel,
+  chainRoundResults = [],
+  chainRoundCount,
+  allRoundGroups = [],
+  allRoundsLoading = false,
+  allRoundsFailed = false,
+  onRetryAllRounds,
+  onOpenRoundCard,
 }: RoundFinishedBannerProps) {
   const t = useTranslations("arena");
   const iWon = results.some((r) => r.isMine);
   const myTotal = results.filter((r) => r.isMine).reduce((sum, r) => sum + r.amount, 0);
+  const showAllRoundsSection = allRoundGroups.length > 0 || allRoundsLoading || allRoundsFailed;
 
   useEffect(() => {
     if (!iWon) return;
@@ -81,7 +154,7 @@ export function RoundFinishedBanner({
           </div>
         </div>
 
-        {results.length > 0 && onOpenBoards && (
+        {(results.length > 0 || allRoundGroups.length > 0) && onOpenBoards && (
           <button
             type="button"
             onClick={() => {
@@ -118,7 +191,7 @@ export function RoundFinishedBanner({
         </button>
       )}
 
-      {results.length > 0 && (
+      {results.length > 0 && !showAllRoundsSection && (
         <div className="flex flex-wrap gap-1.5 pt-0.5">
           {results.map((w) =>
             onOpenBoards ? (
@@ -162,6 +235,25 @@ export function RoundFinishedBanner({
             ),
           )}
         </div>
+      )}
+
+      {chainRoundResults.length > 0 && (
+        <ChainRoundsRecap
+          rounds={chainRoundResults}
+          roundCount={chainRoundCount ?? chainRoundResults.length}
+          inverted={iWon}
+        />
+      )}
+
+      {showAllRoundsSection && (
+        <AllRoundsWinnerCards
+          groups={allRoundGroups}
+          isLoading={allRoundsLoading}
+          hasError={allRoundsFailed}
+          onRetry={onRetryAllRounds}
+          onOpenCard={onOpenRoundCard}
+          inverted={iWon}
+        />
       )}
     </div>
   );

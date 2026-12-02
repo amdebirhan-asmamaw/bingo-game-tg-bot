@@ -14,7 +14,7 @@ export function chainInterRoundResults(
   results: readonly SessionWinnerResult[],
   round: Pick<ChainRoundEvent, "winners"> | null | undefined,
 ): SessionWinnerResult[] {
-  return mergeRoundWinnerRows(results, round).results;
+  return mergeRoundWinnerRows(results, round, null, { allowMismatchedFallback: true }).results;
 }
 
 /** One winner of a decided chain round, as named by the round plan or `chain:round_finished`. */
@@ -76,6 +76,7 @@ export function mergeRoundWinnerRows(
   rows: readonly SessionWinnerResult[],
   round: { winners: readonly RoundWinnerRef[] } | null | undefined,
   fallbackRoundPrize?: number | null,
+  options?: { allowMismatchedFallback?: boolean },
 ): MergedRoundWinners {
   const validRoundPrize = positiveAmount(fallbackRoundPrize);
   const clampAmounts = (list: SessionWinnerResult[]): SessionWinnerResult[] => {
@@ -107,7 +108,9 @@ export function mergeRoundWinnerRows(
     const share = positiveAmount(winner.amount);
     results.push(share != null && share !== row.amount ? { ...row, amount: share } : row);
   }
-  if (results.length === 0) return { results: clampAmounts([...rows]), missingNumbers: [] };
+  if (results.length === 0 && options?.allowMismatchedFallback && rows.length > 0) {
+    return { results: clampAmounts([...rows]), missingNumbers: [] };
+  }
   return { results: clampAmounts(results), missingNumbers };
 }
 

@@ -1,21 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Award, Eye, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Award, Eye, RefreshCw, Timer } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
 import { formatEtb } from "@/lib/utils/money.util";
-import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
 import {
   useBigGameSlotRoundWinnersQuery,
   useChainRoundsQuery,
   useChainRoundWinnersQuery,
 } from "../games.queries";
 import type { SessionWinnerResult } from "../games.types";
+import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
 import type { WinnerPatternContext } from "../winner-pattern-cells";
+import { buildAllRoundsWinnerGroups, type AllRoundsWinnerGroup } from "../winner-results-display";
 import { WinnerBoardsPager } from "./winner-boards-pager";
 
 interface WinnerDialogProps {
@@ -40,6 +41,8 @@ interface WinnerDialogProps {
   onRetryResults?: () => void;
   /** Close automatically at this time (auto-shown round winners). */
   autoCloseAt?: string | null;
+  /** Notify parent on interaction so any auto-close timer pauses/cancels. */
+  onUserInteract?: () => void;
   /** Rule of `results`' round: used to rebuild the pattern if the server sent none. */
   ruleKey?: string | null;
   /** Session called balls: the pattern fallback uses those up to the winning ball. */
@@ -47,16 +50,7 @@ interface WinnerDialogProps {
   onClose: () => void;
 }
 
-interface RoundEntry {
-  roundIndex: number;
-  prizeAmount: number;
-  gameRuleKey?: string | null;
-  gameRuleName?: string | null;
-  winnerResults: SessionWinnerResult[];
-  pendingNumbers?: number[];
-}
-
-function RoundTitle({ round }: { round: RoundEntry }) {
+function RoundTitle({ round }: { round: AllRoundsWinnerGroup }) {
   const t = useTranslations("arena");
   const locale = useLocale();
   return (
@@ -72,11 +66,11 @@ function RoundTitle({ round }: { round: RoundEntry }) {
 }
 
 /**
- * Bottom-sheet winning boards viewer (never a forced popup). "Round winners" shows the
- * latest result; "All Rounds" lists every decided chain / big-game round, each with a
- * View action and tappable `#N` chips that open that round's winning card(s).
- * Always renders the `BottomSheet` while mounted so loading/error states are visible
- * instead of silently disappearing.
+ * Bottom-sheet winning boards viewer matching Mobile `WinnerCartelaDialog`:
+ * - "Round winners" shows the active round's winner(s);
+ * - "All Rounds" lists every decided Chain / Big Game round strictly isolated per round;
+ * - cancels auto-close immediately on user interaction;
+ * - renders `BottomSheet` while mounted so loading/error states stay visible.
  */
 export function WinnerDialog({
   results,
@@ -92,32 +86,72 @@ export function WinnerDialog({
   isLoadingResults = false,
   onRetryResults,
   autoCloseAt = null,
+  onUserInteract,
   ruleKey = null,
   calledBalls = null,
   onClose,
 }: WinnerDialogProps) {
-  // Parents re-render on every ball; keep the timer keyed on the deadline only.
+  const t = useTranslations("arena");
+  const tCommon = useTranslations();
+  const [interacted, setInteracted] = useState(false);
+  const [autoCloseSecondsLeft, setAutoCloseSecondsLeft] = useState<number | null>(null);
+
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
   });
-  useEffect(() => {
-    if (!autoCloseAt) return;
-    const ms = new Date(autoCloseAt).getTime() - Date.now();
-    const id = setTimeout(() => onCloseRef.current(), Math.max(0, Number.isFinite(ms) ? ms : 0));
-    return () => clearTimeout(id);
-  }, [autoCloseAt]);
 
-  const t = useTranslations("arena");
-  const [tab, setTab] = useState<"round" | "allRounds">(
-    initialRound != null || (results.length === 0 && (isChainGame || isBigGame)) ? "allRounds" : "round",
-  );
+  const effectiveAutoCloseAt = interacted ? null : autoCloseAt;
+
+  // Auto-close timer + header countdown badge, immediately stopped upon user interaction.
+  useEffect(() => {
+    if (!effectiveAutoCloseAt) {
+      return;
+    }
+    const deadlineMs = new Date(effectiveAutoCloseAt).getTime();
+    if (!Number.isFinite(deadlineMs)) {
+      return;
+    }
+    const tick = () => {
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 0) {
+        setAutoCloseSecondsLeft(0);
+        onCloseRef.current();
+        return false;
+      }
+      setAutoCloseSecondsLeft(Math.ceil(remainingMs / 1000));
+      return true;
+    };
+    if (!tick()) return;
+    const interval = setInterval(() => {
+      if (!tick()) clearInterval(interval);
+    }, 250);
+    return () => clearInterval(interval);
+  }, [effectiveAutoCloseAt]);
+
+  const markInteracted = useCallback(() => {
+    setInteracted(true);
+    setAutoCloseSecondsLeft(null);
+    onUserInteract?.();
+  }, [onUserInteract]);
+
+  const defaultTabFor = (round: number | null): "round" | "allRounds" =>
+    round != null || (results.length === 0 && (isChainGame || isBigGame)) ? "allRounds" : "round";
+
+  const [tab, setTab] = useState<"round" | "allRounds">(() => defaultTabFor(initialRound));
   const [viewRound, setViewRound] = useState<number | null>(initialRound);
   const [focusedCartelaNumber, setFocusedCartelaNumber] = useState<number | null>(initialCartelaNumber);
   const [prevInitialCartela, setPrevInitialCartela] = useState<number | null>(initialCartelaNumber);
+  const [prevInitialRound, setPrevInitialRound] = useState<number | null>(initialRound);
+
   if (prevInitialCartela !== initialCartelaNumber) {
     setPrevInitialCartela(initialCartelaNumber);
     setFocusedCartelaNumber(initialCartelaNumber);
+  }
+  if (prevInitialRound !== initialRound) {
+    setPrevInitialRound(initialRound);
+    setViewRound(initialRound);
+    setTab(defaultTabFor(initialRound));
   }
 
   const {
@@ -132,13 +166,13 @@ export function WinnerDialog({
     isError: bigGameWinnersError,
     refetch: refetchBigGameWinners,
   } = useBigGameSlotRoundWinnersQuery(slotId ?? undefined, Boolean(isBigGame && slotId));
-  // `round-winners` carries no rule; the chain plan names each round's pattern.
+  // `round-winners` may omit a round's rule name/key; chain plan fills it in cleanly.
   const { data: chainPlan, refetch: refetchChainPlan } = useChainRoundsQuery(
     sessionId,
     Boolean(isChainGame && sessionId),
   );
 
-  // If the caller opened directly on a round, ensure round-winners data is fresh.
+  // When opening straight to a round, ensure that round's history is fetched if absent.
   useEffect(() => {
     if (viewRound == null) return;
     if (isChainGame && sessionId && !chainWinners?.rounds.some((r) => r.roundIndex === viewRound)) {
@@ -148,43 +182,17 @@ export function WinnerDialog({
     }
   }, [viewRound, isChainGame, isBigGame, sessionId, slotId, chainWinners, bigGameWinners, refetchChainWinners, refetchBigGameWinners]);
 
-  const allRounds: RoundEntry[] = useMemo(() => {
-    const rawRounds: RoundEntry[] =
-      (isChainGame ? chainWinners?.rounds : isBigGame ? bigGameWinners?.rounds : null) ?? [];
-    const byRound = new Map<number, RoundEntry>();
-
-    for (const round of rawRounds) {
-      const plan = chainPlan?.find((p) => p.roundIndex === round.roundIndex);
-      const presentNums = new Set(round.winnerResults.map((w) => w.cartelaNumber));
-      const missingFromPlan = (plan?.winners ?? [])
-        .map((w) => w.cartelaNumber)
-        .filter((n) => !presentNums.has(n));
-      byRound.set(round.roundIndex, {
-        ...round,
-        gameRuleKey: round.gameRuleKey ?? plan?.gameRule?.key ?? plan?.gameRuleKey ?? null,
-        gameRuleName: round.gameRuleName ?? plan?.gameRule?.name ?? plan?.gameRuleName ?? null,
-        pendingNumbers: missingFromPlan,
-      });
-    }
-
-    // Fallback: if `chainPlan` knows a decided round that `chainWinners` hasn't returned yet,
-    // keep it visible with pendingNumbers (or `results` if it matches the latest round).
-    if (isChainGame && chainPlan) {
-      for (const plan of chainPlan) {
-        if (!plan.isDecided || byRound.has(plan.roundIndex)) continue;
-        byRound.set(plan.roundIndex, {
-          roundIndex: plan.roundIndex,
-          prizeAmount: Number(plan.prizeAmount ?? 0),
-          gameRuleKey: plan.gameRule?.key ?? plan.gameRuleKey ?? null,
-          gameRuleName: plan.gameRule?.name ?? plan.gameRuleName ?? null,
-          winnerResults: [],
-          pendingNumbers: (plan.winners ?? []).map((w) => w.cartelaNumber),
-        });
-      }
-    }
-
-    return [...byRound.values()].sort((a, b) => a.roundIndex - b.roundIndex);
-  }, [isChainGame, isBigGame, chainWinners, bigGameWinners, chainPlan]);
+  const allRounds = useMemo(
+    () =>
+      buildAllRoundsWinnerGroups({
+        isChainGame,
+        isBigGame,
+        chainRounds: chainWinners,
+        chainPlan,
+        bigGameRounds: bigGameWinners,
+      }),
+    [isChainGame, isBigGame, chainWinners, chainPlan, bigGameWinners],
+  );
 
   const hasAllRounds = allRounds.length > 0;
   const selectedRound = viewRound != null ? allRounds.find((r) => r.roundIndex === viewRound) : undefined;
@@ -193,21 +201,19 @@ export function WinnerDialog({
   const allRoundsError =
     (isChainGame && chainWinnersError) || (isBigGame && bigGameWinnersError);
 
-  const activeResultsForRound =
-    selectedRound && selectedRound.winnerResults.length > 0
-      ? selectedRound.winnerResults
-      : viewRound != null && results.length > 0 && (!selectedRound || selectedRound.winnerResults.length === 0)
-        ? results
-        : [];
+  // Strictly isolated per round: never borrow caller `results` when viewing another round.
+  const activeResultsForRound = selectedRound ? selectedRound.winnerResults : [];
   const iWon =
-    results.some((r) => r.isMine) ||
-    Boolean(selectedRound?.winnerResults.some((r) => r.isMine));
+    viewRound != null
+      ? Boolean(selectedRound?.winnerResults.some((r) => r.isMine))
+      : results.some((r) => r.isMine);
   const showTabs = (hasAllRounds || isChainGame || isBigGame) && results.length > 0;
   const showAllRounds =
     viewRound != null ||
     ((isChainGame || isBigGame) && (tab === "allRounds" || results.length === 0));
 
   const retryAll = () => {
+    markInteracted();
     onRetryResults?.();
     if (isChainGame) {
       void refetchChainWinners();
@@ -216,10 +222,22 @@ export function WinnerDialog({
     if (isBigGame) void refetchBigGameWinners();
   };
 
+  const countdownChip =
+    effectiveAutoCloseAt && autoCloseSecondsLeft != null && autoCloseSecondsLeft > 0 ? (
+      <span
+        aria-label={t("closesIn", { time: `${autoCloseSecondsLeft}s` })}
+        className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black tabular-nums text-amber-700 dark:text-[#F5C542]"
+      >
+        <Timer className="h-3 w-3" />
+        {autoCloseSecondsLeft}s
+      </span>
+    ) : null;
+
   return (
     <BottomSheet
       open
       onClose={onClose}
+      headerRight={countdownChip}
       title={
         title ??
         (selectedRound
@@ -239,8 +257,17 @@ export function WinnerDialog({
             <button
               type="button"
               onClick={() => {
+                markInteracted();
                 setViewRound(null);
                 setTab("round");
+                // Clear cartela focus carried over from another round.
+                if (
+                  focusedCartelaNumber != null &&
+                  !results.some((r) => r.cartelaNumber === focusedCartelaNumber) &&
+                  !pendingNumbers.includes(focusedCartelaNumber)
+                ) {
+                  setFocusedCartelaNumber(null);
+                }
               }}
               className={cn(
                 "flex-1 rounded-lg py-1.5 text-[11px] font-black transition",
@@ -252,6 +279,7 @@ export function WinnerDialog({
             <button
               type="button"
               onClick={() => {
+                markInteracted();
                 setTab("allRounds");
                 setViewRound(null);
                 setFocusedCartelaNumber(null);
@@ -274,6 +302,7 @@ export function WinnerDialog({
                   type="button"
                   onClick={() => {
                     haptics.selection();
+                    markInteracted();
                     setViewRound(null);
                     setFocusedCartelaNumber(null);
                   }}
@@ -295,10 +324,11 @@ export function WinnerDialog({
                   <WinnerBoardsPager
                     key={`${selectedRound.roundIndex}-${focusedCartelaNumber ?? "first"}`}
                     results={activeResultsForRound}
-                    pendingNumbers={selectedRound.pendingNumbers ?? []}
+                    pendingNumbers={selectedRound.pendingNumbers}
                     initialCartelaNumber={focusedCartelaNumber}
                     isLoading={allRoundsLoading || isLoadingResults}
                     onPendingChipTap={retryAll}
+                    onUserInteract={markInteracted}
                     context={{ ruleKey: selectedRound.gameRuleKey ?? ruleKey, calledBalls }}
                   />
                 </>
@@ -307,15 +337,6 @@ export function WinnerDialog({
                   <Spinner className="size-6" />
                   <span>{t("loadingWinner")}</span>
                 </div>
-              ) : results.length > 0 ? (
-                <WinnerBoardsPager
-                  key={`fallback-${viewRound}-${focusedCartelaNumber ?? "first"}`}
-                  results={results}
-                  pendingNumbers={pendingNumbers}
-                  initialCartelaNumber={focusedCartelaNumber}
-                  onPendingChipTap={retryAll}
-                  context={{ ruleKey, calledBalls }}
-                />
               ) : allRoundsError ? (
                 <div className="flex flex-col items-center justify-center gap-2.5 py-6 text-center">
                   <p className="text-xs font-semibold text-muted-foreground">{t("winnerResultsLoadFailed")}</p>
@@ -328,7 +349,7 @@ export function WinnerDialog({
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5C542] px-3 py-1.5 text-xs font-black text-[#2B0A57] active:scale-95"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    {t("retry")}
+                    {tCommon("retry")}
                   </button>
                 </div>
               ) : (
@@ -361,7 +382,7 @@ export function WinnerDialog({
             <div className="space-y-2">
               {allRounds.map((round) => {
                 const hasWinners =
-                  round.winnerResults.length > 0 || (round.pendingNumbers?.length ?? 0) > 0;
+                  round.winnerResults.length > 0 || round.pendingNumbers.length > 0;
                 return (
                   <div
                     key={round.roundIndex}
@@ -369,11 +390,20 @@ export function WinnerDialog({
                   >
                     <div className="flex items-center justify-between gap-2 text-xs font-black">
                       <RoundTitle round={round} />
-                      <span className="shrink-0 tabular-nums text-amber-600 dark:text-[#F5C542]">
+                      <span
+                        className={cn(
+                          "shrink-0 tabular-nums text-amber-600 dark:text-[#F5C542]",
+                          round.isForfeited && "line-through opacity-70",
+                        )}
+                      >
                         {formatEtb(round.prizeAmount)}
                       </span>
                     </div>
-                    {!hasWinners ? (
+                    {round.isForfeited ? (
+                      <p className="text-[11px] text-muted-foreground line-through">
+                        {t("chainRoundState.FORFEITED")}
+                      </p>
+                    ) : !hasWinners ? (
                       <p className="text-[11px] text-muted-foreground">{t("noWinnerTitle")}</p>
                     ) : (
                       <div className="flex items-stretch gap-2">
@@ -384,6 +414,7 @@ export function WinnerDialog({
                               type="button"
                               onClick={() => {
                                 haptics.selection();
+                                markInteracted();
                                 setFocusedCartelaNumber(w.cartelaNumber);
                                 setViewRound(round.roundIndex);
                               }}
@@ -398,12 +429,13 @@ export function WinnerDialog({
                               </span>
                             </button>
                           ))}
-                          {(round.pendingNumbers ?? []).map((n) => (
+                          {round.pendingNumbers.map((n) => (
                             <button
                               key={`pending-${n}`}
                               type="button"
                               onClick={() => {
                                 haptics.selection();
+                                markInteracted();
                                 setFocusedCartelaNumber(n);
                                 setViewRound(round.roundIndex);
                                 retryAll();
@@ -421,6 +453,7 @@ export function WinnerDialog({
                           type="button"
                           onClick={() => {
                             haptics.selection();
+                            markInteracted();
                             setFocusedCartelaNumber(null);
                             setViewRound(round.roundIndex);
                           }}
@@ -446,6 +479,7 @@ export function WinnerDialog({
             initialCartelaNumber={focusedCartelaNumber}
             isLoading={isLoadingResults}
             onPendingChipTap={retryAll}
+            onUserInteract={markInteracted}
           />
         )}
       </div>

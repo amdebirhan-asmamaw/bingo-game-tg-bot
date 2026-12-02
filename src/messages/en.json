@@ -463,7 +463,8 @@
     "viewVisually": "View pattern",
     "rulePreviewTitle": "Winning pattern",
     "rulePatternSample": "Sample winning pattern",
-    "winnerResultsLoadFailed": "Could not load winning boards."
+    "winnerResultsLoadFailed": "Could not load winning boards.",
+    "allRoundsWinnersTitle": "All rounds winners"
   },
   "bigGameFlow": {
     "title": "Big Game",

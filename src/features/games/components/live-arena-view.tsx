@@ -35,6 +35,7 @@ import {
 } from "../live-presentation-phase";
 import { initialLiveState, liveGameReducer } from "../live-state-engine";
 import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
+import { buildAllRoundsWinnerGroups } from "../winner-results-display";
 import {
   ArenaCartelaList,
 } from "./arena/arena-cartela-list";
@@ -178,7 +179,10 @@ function LiveArenaActiveSession({
   const currentRound = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
   // The chain plan is refetched on every round event, so it names the current round's
   // pattern before the session detail catches up.
-  const { data: chainPlan, isLoading: chainPlanLoading } = useChainRoundsQuery(sessionId, isChainGame);
+  const { data: chainPlan, isLoading: chainPlanLoading, isFetching: chainPlanFetching } = useChainRoundsQuery(
+    sessionId,
+    isChainGame,
+  );
   const currentRoundPlan = isChainGame
     ? chainPlan?.find((r) => r.roundIndex === currentRound && !r.isDecided)
     : undefined;
@@ -320,6 +324,7 @@ function LiveArenaActiveSession({
     claimsOpen,
   });
 
+  const latestCalledBall = liveState.calledBalls[liveState.calledBalls.length - 1] ?? null;
   const {
     isInterRoundPause,
     finishedRound,
@@ -327,11 +332,17 @@ function LiveArenaActiveSession({
     finishedRoundWinners,
     finalRoundIndex,
     chainWinners,
+    chainWinnersFailed,
+    bigGameWinners,
+    bigGameWinnersLoading,
+    bigGameWinnersFailed,
     interRound,
     interRoundResults,
     winnerResults,
+    terminalModalResults,
     terminalMissingNumbers,
     isLoadingResults,
+    isFetchingResults,
     refetchWinners,
   } = useRoundWinners({
     sessionId,
@@ -341,15 +352,26 @@ function LiveArenaActiveSession({
     isChainGame,
     chainPlan,
     chainPlanLoading,
+    chainPlanFetching,
     lastFinishedChainRound,
-    onAutoShow: ({ kind, autoCloseAt }) => {
+    myCartelas,
+    lastCalledNumber: latestCalledBall
+      ? { letter: latestCalledBall.letter, number: latestCalledBall.number }
+      : null,
+    onAutoShow: ({ kind, roundIndex, autoCloseAt }) => {
       setBoards((prev) =>
         kind === "interRound"
           ? { round: null, cartelaNumber: null, interRound: true, autoCloseAt }
-          : (prev ?? { round: null, cartelaNumber: null, interRound: false, autoCloseAt }),
+          : prev && !prev.interRound
+            ? prev
+            : { round: roundIndex, cartelaNumber: null, interRound: false, autoCloseAt },
       );
     },
   });
+
+  const clearBoardsAutoClose = useCallback(() => {
+    setBoards((prev) => (prev?.autoCloseAt ? { ...prev, autoCloseAt: null } : prev));
+  }, []);
 
   const openBoards = useCallback(
     (roundIndex: number | null = null, cartelaNumber: number | null = null) => {
@@ -388,6 +410,33 @@ function LiveArenaActiveSession({
   const continueLabel = nextSession ? t("continue") : t("backToGames");
 
   const isReviewPhase = phase === "review";
+  const terminalAllRoundGroups = useMemo(() => {
+    if (!isReviewPhase || (!isChainGame && !session.isBigGame)) return [];
+    return buildAllRoundsWinnerGroups({
+      isChainGame,
+      isBigGame: Boolean(session.isBigGame),
+      chainRounds: chainWinners,
+      chainPlan,
+      bigGameRounds: bigGameWinners,
+      sessionRoundResults: session.roundResults,
+      activeResults: winnerResults,
+      activeRoundIndex: finalRoundIndex,
+      activePendingNumbers: terminalMissingNumbers,
+      roundCount: session.roundCount,
+    });
+  }, [
+    isReviewPhase,
+    isChainGame,
+    session.isBigGame,
+    chainWinners,
+    chainPlan,
+    bigGameWinners,
+    session.roundResults,
+    winnerResults,
+    finalRoundIndex,
+    terminalMissingNumbers,
+    session.roundCount,
+  ]);
   const displayArenaEntries = useMemo(() => {
     if (!isReviewPhase || !isChainGame || winnerResults.length === 0) return arenaEntries;
     const finalWinnerIds = new Set(winnerResults.map((w) => w.gameCartelaId));
@@ -603,13 +652,29 @@ function LiveArenaActiveSession({
               results={winnerResults}
               noWinner={session.status === "NO_WINNER"}
               onOpenBoards={
-                winnerResults.length > 0 || isChainGame
+                winnerResults.length > 0 || isChainGame || session.isBigGame
                   ? (cartelaNumber) => openBoards(null, cartelaNumber ?? null)
                   : undefined
               }
               nextGameLabel={nextGameLabel}
               onContinue={handleContinue}
               continueLabel={continueLabel}
+              chainRoundResults={
+                isChainGame
+                  ? (chainPlan?.length
+                      ? chainPlan.filter((r) => r.isDecided !== false)
+                      : (session.roundResults ?? []))
+                  : undefined
+              }
+              chainRoundCount={isChainGame ? (session.roundCount ?? chainPlan?.length) : undefined}
+              allRoundGroups={terminalAllRoundGroups}
+              allRoundsLoading={
+                (isChainGame && (isLoadingResults || isFetchingResults) && terminalAllRoundGroups.length === 0) ||
+                (Boolean(session.isBigGame) && bigGameWinnersLoading && terminalAllRoundGroups.length === 0)
+              }
+              allRoundsFailed={Boolean((isChainGame && chainWinnersFailed) || (session.isBigGame && bigGameWinnersFailed))}
+              onRetryAllRounds={refetchWinners}
+              onOpenRoundCard={(roundIndex, cartelaNumber) => openBoards(roundIndex, cartelaNumber ?? null)}
             />
           )}
           {(phase === "cancelled" || phase === "noPlayersJoined") && (
@@ -721,9 +786,11 @@ function LiveArenaActiveSession({
           results={
             visibleBoards.interRound
               ? interRoundResults
-              : phase === "review" || phase === "winnerWindow"
-                ? winnerResults
-                : []
+              : phase === "review"
+                ? (terminalModalResults.length > 0 ? terminalModalResults : winnerResults)
+                : phase === "winnerWindow"
+                  ? winnerResults
+                  : []
           }
           sessionId={sessionId}
           slotId={session.slotId}
@@ -752,9 +819,10 @@ function LiveArenaActiveSession({
                 ? terminalMissingNumbers
                 : []
           }
-          isLoadingResults={isLoadingResults}
+          isLoadingResults={isLoadingResults || isFetchingResults}
           onRetryResults={refetchWinners}
           autoCloseAt={visibleBoards.autoCloseAt}
+          onUserInteract={clearBoardsAutoClose}
           ruleKey={
             visibleBoards.interRound
               ? (finishedRoundPlan?.gameRule?.key ?? finishedRoundPlan?.gameRuleKey ?? null)

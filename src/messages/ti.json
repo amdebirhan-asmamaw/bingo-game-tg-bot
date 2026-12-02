@@ -463,7 +463,8 @@
     "viewVisually": "ብምስሊ ርአ",
     "rulePreviewTitle": "ናይ ምዕዋት ቅርጺ",
     "rulePatternSample": "ኣብነት ቅርጺ ምዕዋት",
-    "winnerResultsLoadFailed": "ናይ ተዓወትቲ ካርቴላታት ምጽዓን ኣይተኻእለን።"
+    "winnerResultsLoadFailed": "ናይ ተዓወትቲ ካርቴላታት ምጽዓን ኣይተኻእለን።",
+    "allRoundsWinnersTitle": "ተዓወትቲ ኩሎም ዙርያታት"
   },
   "bigGameFlow": {
     "title": "ዓቢ ጸወታ",

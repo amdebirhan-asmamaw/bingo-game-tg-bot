@@ -463,7 +463,8 @@
     "viewVisually": "Bifa ilaali",
     "rulePreviewTitle": "Bifa mo’ichaa",
     "rulePatternSample": "Fakkeenya bifa mo’ichaa",
-    "winnerResultsLoadFailed": "Gabatee mo’attootaa fe’uun hin danda’amne."
+    "winnerResultsLoadFailed": "Gabatee mo’attootaa fe’uun hin danda’amne.",
+    "allRoundsWinnersTitle": "Mo’attoota marsaa hundaa"
   },
   "bigGameFlow": {
     "title": "Tapha Guddaa",

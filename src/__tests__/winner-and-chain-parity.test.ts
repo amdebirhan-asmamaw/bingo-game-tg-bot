@@ -19,6 +19,14 @@ import {
   normalizeChainPlayableCartelas,
   resolveChainRoundForCartela,
 } from "../features/games/chain-round-results";
+import {
+  buildAllRoundsWinnerGroups,
+  filterCompleteModalWinnerResults,
+  isWinnerAutoShowReady,
+  mergeSessionWinnerResultsForDisplay,
+  resolveMissingWinnerNumbers,
+} from "../features/games/winner-results-display";
+import { AllRoundsWinnerCards } from "../features/games/components/arena/all-rounds-winner-cards";
 import { WinnerBoardsPager } from "../features/games/components/winner-boards-pager";
 import { WinnerDialog } from "../features/games/components/winner-dialog";
 import { WinnerWindowBanner } from "../features/games/components/winner-window-banner";
@@ -385,5 +393,179 @@ describe("BigGameRoundHistory & GameHistoryDetailModal winner interactivity", ()
       },
     );
     assert.match(html, /<button[^>]*>#933<\/button>/);
+  });
+});
+
+describe("Winner completeness, cross-round isolation, and Mobile AllRoundsWinnerCards parity", () => {
+  it("merges myCartelas & winnerPayouts, prefers fuller duplicates, and filters incomplete modal rows", () => {
+    const merged = mergeSessionWinnerResultsForDisplay({
+      apiResults: [
+        makeWinner(9669, { amount: 0, winningCellIndices: [], completedPatterns: [] }),
+        makeWinner(9669, { amount: 500 }),
+        makeWinner(4167, { matrix: [], winningCellIndices: [], completedPatterns: [], amount: 0 }),
+      ],
+      myCartelas: [
+        {
+          id: "gc-9669",
+          cartelaId: "c-9669",
+          cartelaNumber: 9669,
+          sessionId: "sess-1",
+          status: "WINNER",
+          matrix: MATRIX,
+        },
+      ],
+      winnerPayouts: [{ cartelaId: "gc-4167", cartelaNumber: 4167, amount: 500 }],
+      lastCalledNumber: { letter: "B", number: 5 },
+    });
+
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0]?.isMine, true);
+    assert.equal(merged[0]?.amount, 500);
+    assert.equal(merged[1]?.amount, 500);
+
+    const complete = filterCompleteModalWinnerResults(merged);
+    assert.deepEqual(
+      complete.map((w) => w.cartelaNumber),
+      [9669],
+    );
+    assert.deepEqual(resolveMissingWinnerNumbers(complete, [9669, 4167]), [4167]);
+  });
+
+  it("holds auto-show while fetching or co-winners are missing until settle grace", () => {
+    assert.equal(
+      isWinnerAutoShowReady({ completeCount: 1, missingCount: 1, isFetching: false, hasSettled: false }),
+      false,
+    );
+    assert.equal(
+      isWinnerAutoShowReady({ completeCount: 2, missingCount: 0, isFetching: true, hasSettled: false }),
+      false,
+    );
+    assert.equal(
+      isWinnerAutoShowReady({ completeCount: 2, missingCount: 0, isFetching: false, hasSettled: false }),
+      true,
+    );
+    assert.equal(
+      isWinnerAutoShowReady({ completeCount: 1, missingCount: 1, isFetching: true, hasSettled: true }),
+      true,
+    );
+  });
+
+  it("mergeRoundWinnerRows preserves missingNumbers when server rows are empty or from another round", () => {
+    const emptyMerge = mergeRoundWinnerRows([], {
+      winners: [{ cartelaNumber: 9669, amount: 500 }, { cartelaNumber: 4167, amount: 500 }],
+    });
+    assert.deepEqual(emptyMerge.results, []);
+    assert.deepEqual(emptyMerge.missingNumbers, [9669, 4167]);
+
+    const mismatchMerge = mergeRoundWinnerRows([makeWinner(933, { amount: 1000 })], {
+      winners: [{ cartelaNumber: 9669, amount: 500 }, { cartelaNumber: 4167, amount: 500 }],
+    });
+    assert.deepEqual(mismatchMerge.results, []);
+    assert.deepEqual(mismatchMerge.missingNumbers, [9669, 4167]);
+  });
+
+  it("WinnerDialog does not leak Round 2 results when Round 1 is selected with empty round rows", () => {
+    const html = renderWithProviders(
+      React.createElement(WinnerDialog, {
+        results: [makeWinner(4167, { amount: 1000 })],
+        sessionId: "sess-chain-isolation",
+        isChainGame: true,
+        initialRound: 1,
+        isLoadingResults: false,
+        onClose: () => {},
+      }),
+      "am",
+      (qc) => {
+        qc.setQueryData(["games", "chain-round-winners", "sess-chain-isolation"], {
+          sessionId: "sess-chain-isolation",
+          roundCount: 2,
+          rounds: [
+            {
+              roundIndex: 1,
+              status: "WON",
+              outcome: "WON",
+              prizeAmount: 1000,
+              winnerResults: [],
+            },
+            {
+              roundIndex: 2,
+              status: "WON",
+              outcome: "WON",
+              prizeAmount: 1000,
+              winnerResults: [makeWinner(4167, { amount: 1000 })],
+            },
+          ],
+        });
+      },
+    );
+
+    assert.match(html, /የዙር 1 አሸናፊዎች/);
+    assert.doesNotMatch(html, /#4167/);
+  });
+
+  it("AllRoundsWinnerCards & RoundFinishedBanner default to the last round and render chain recap", () => {
+    const groups = buildAllRoundsWinnerGroups({
+      isChainGame: true,
+      chainRounds: {
+        sessionId: "sess-bg-cards",
+        roundCount: 3,
+        rounds: [
+          {
+            roundIndex: 1,
+            status: "WON",
+            outcome: "WON",
+            gameRuleKey: "ONE_LINE",
+            prizeAmount: 1000,
+            winnerResults: [makeWinner(933, { amount: 500 }), makeWinner(6819, { amount: 500 })],
+          },
+          {
+            roundIndex: 2,
+            status: "WON",
+            outcome: "WON",
+            gameRuleKey: "TWO_LINES",
+            prizeAmount: 1000,
+            winnerResults: [makeWinner(4167, { amount: 1000, isMine: true })],
+          },
+          {
+            roundIndex: 3,
+            status: "FORFEITED",
+            outcome: "FORFEITED",
+            prizeAmount: 1000,
+            winnerResults: [],
+          },
+        ],
+      },
+    });
+    assert.equal(groups.length, 3);
+    assert.equal(groups[2]?.isForfeited, true);
+
+    const cardsHtml = renderWithProviders(
+      React.createElement(AllRoundsWinnerCards, {
+        groups: groups.slice(0, 2),
+        onOpenCard: () => {},
+      }),
+      "am",
+    );
+    assert.match(cardsHtml, /የሁሉም ዙሮች አሸናፊዎች/);
+    assert.match(cardsHtml, /ዙር 2\/3/);
+    assert.match(cardsHtml, /#4167/);
+
+    const bannerHtml = renderWithProviders(
+      React.createElement(RoundFinishedBanner, {
+        results: [makeWinner(4167, { amount: 1000, isMine: true })],
+        chainRoundResults: [
+          { roundIndex: 1, outcome: "WON", prizeAmount: 1000, winners: [{ cartelaNumber: 933, amount: 1000 }] },
+          { roundIndex: 2, outcome: "WON", prizeAmount: 1000, winners: [{ cartelaNumber: 4167, amount: 1000 }] },
+        ],
+        chainRoundCount: 2,
+        allRoundGroups: groups.slice(0, 2),
+        onOpenBoards: () => {},
+        onOpenRoundCard: () => {},
+      }),
+      "am",
+    );
+    assert.match(bannerHtml, /የሁሉም ዙሮች አሸናፊዎች/);
+    assert.match(bannerHtml, /#933/);
+    assert.match(bannerHtml, /#4167/);
   });
 });

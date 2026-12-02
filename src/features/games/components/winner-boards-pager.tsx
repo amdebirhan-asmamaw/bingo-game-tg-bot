@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Spinner } from "@/components/ui/spinner";
 import { flattenCartelaMatrix, FREE_CELL_INDEX } from "@/features/cartelas/cartela-evaluator";
@@ -63,6 +63,7 @@ export function WinnerBoardsPager({
   initialCartelaNumber = null,
   isLoading = false,
   onPendingChipTap,
+  onUserInteract,
 }: {
   results: readonly SessionWinnerResult[];
   context?: WinnerPatternContext;
@@ -70,8 +71,10 @@ export function WinnerBoardsPager({
   initialCartelaNumber?: number | null;
   isLoading?: boolean;
   onPendingChipTap?: (cartelaNumber: number) => void;
+  onUserInteract?: () => void;
 }) {
   const t = useTranslations("arena");
+  const tCommon = useTranslations();
   const ordered = useMemo(() => orderWinnerResults(results), [results]);
   const [selection, setSelection] = useState<
     { type: "id"; id: string } | { type: "pending"; number: number } | null
@@ -124,6 +127,7 @@ export function WinnerBoardsPager({
   }, [index, count, showingPendingBoard]);
 
   const goTo = (next: number) => {
+    onUserInteract?.();
     const target = ordered[Math.max(0, Math.min(count - 1, next))];
     if (target) {
       setSelection({ type: "id", id: target.gameCartelaId });
@@ -136,6 +140,7 @@ export function WinnerBoardsPager({
     if (!track || track.clientWidth === 0) return;
     const inView = ordered[Math.round(track.scrollLeft / track.clientWidth)];
     if (inView && inView.gameCartelaId !== ordered[index]?.gameCartelaId) {
+      onUserInteract?.();
       setSelection({ type: "id", id: inView.gameCartelaId });
     }
   };
@@ -222,6 +227,7 @@ export function WinnerBoardsPager({
                   type="button"
                   onClick={() => {
                     haptics.selection();
+                    onUserInteract?.();
                     setSelection({ type: "pending", number: n });
                     onPendingChipTap?.(n);
                   }}
@@ -245,9 +251,23 @@ export function WinnerBoardsPager({
 
       {/* Swipeable boards or loading state for a pending co-winner */}
       {showingPendingBoard || !current ? (
-        <div className="mx-auto flex h-[230px] w-full max-w-[230px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-surface-raised text-xs text-muted-foreground">
+        <div className="mx-auto flex h-[230px] w-full max-w-[230px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-border bg-surface-raised text-xs text-muted-foreground">
           <Spinner className="size-6" />
           <span className="px-3 text-center font-semibold">{t("loadingWinner")}</span>
+          {onPendingChipTap && (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.selection();
+                onUserInteract?.();
+                onPendingChipTap(pendingSelected ?? pendingNumbers[0] ?? 0);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-1 text-[11px] font-black text-foreground active:scale-95"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {tCommon("retry")}
+            </button>
+          )}
         </div>
       ) : (
         <div className="relative">

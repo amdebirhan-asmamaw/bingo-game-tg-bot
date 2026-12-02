@@ -266,7 +266,7 @@ export function useChainRoundWinnersQuery(sessionId?: string, enabled = true) {
     queryKey: gameKeys.chainRoundWinners(sessionId || ""),
     queryFn: () => gamesApi.getChainRoundWinners(sessionId!),
     enabled: Boolean(sessionId) && enabled,
-    staleTime: 30_000,
+    staleTime: 3_000,
   });
 }
 

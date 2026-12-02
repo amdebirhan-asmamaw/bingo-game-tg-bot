@@ -463,7 +463,8 @@
     "viewVisually": "በምስል እይ",
     "rulePreviewTitle": "የማሸነፊያ ቅርጽ",
     "rulePatternSample": "የማሸነፊያ ቅርጽ ምሳሌ",
-    "winnerResultsLoadFailed": "የአሸናፊ ካርቴላዎችን መጫን አልተቻለም።"
+    "winnerResultsLoadFailed": "የአሸናፊ ካርቴላዎችን መጫን አልተቻለም።",
+    "allRoundsWinnersTitle": "የሁሉም ዙሮች አሸናፊዎች"
   },
   "bigGameFlow": {
     "title": "ትልቅ ጨዋታ",
