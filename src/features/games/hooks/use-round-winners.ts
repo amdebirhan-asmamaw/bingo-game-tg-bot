@@ -13,6 +13,7 @@ import {
 } from "../chain-round-results";
 import {
   gameKeys,
+  LIVE_WINNER_SCOPE,
   TERMINAL_WINNER_SCOPE,
   useBigGameSlotRoundWinnersQuery,
   useChainRoundWinnersQuery,
@@ -134,6 +135,7 @@ export function useRoundWinners({
     data: fetchedResults,
     isLoading: winnerResultsLoading,
     isFetching: winnerResultsFetching,
+    isError: winnerResultsFailed,
     refetch: refetchResults,
   } = useWinnerResultsQuery(sessionId, resultsReady, winnerScope);
 
@@ -142,13 +144,14 @@ export function useRoundWinners({
   const chainWinnersEnabled = Boolean(
     isChainGame && sessionId && (isInterRoundPause || phase === "review"),
   );
+  const chainWinnersScope = phase === "review" ? TERMINAL_WINNER_SCOPE : LIVE_WINNER_SCOPE;
   const {
     data: chainWinners,
     isLoading: chainWinnersLoading,
     isFetching: chainWinnersFetching,
     isError: chainWinnersFailed,
     refetch: refetchChainWinners,
-  } = useChainRoundWinnersQuery(sessionId, chainWinnersEnabled);
+  } = useChainRoundWinnersQuery(sessionId, chainWinnersEnabled, chainWinnersScope);
 
   const bigGameWinnersEnabled = Boolean(isBigGame && session.slotId && phase === "review");
   const {
@@ -177,6 +180,17 @@ export function useRoundWinners({
     [enrichRows, fetchedResults, sessionWinnerResults],
   );
 
+  const enrichedChainWinners = useMemo(() => {
+    if (!chainWinners) return chainWinners;
+    return {
+      ...chainWinners,
+      rounds: chainWinners.rounds.map((round) => ({
+        ...round,
+        winnerResults: enrichRows(round.winnerResults),
+      })),
+    };
+  }, [chainWinners, enrichRows]);
+
   const prizes = useMemo(
     () => (isChainGame ? chainPrizeSummary(session, chainPlan) : null),
     [isChainGame, session, chainPlan],
@@ -188,7 +202,7 @@ export function useRoundWinners({
       ? lastFinishedChainRound
       : null;
   const finishedRoundPlan = chainPlan?.find((r) => r.roundIndex === finishedRound && r.isDecided);
-  const finishedChainWinnersRound = chainWinners?.rounds.find((r) => r.roundIndex === finishedRound);
+  const finishedChainWinnersRound = enrichedChainWinners?.rounds.find((r) => r.roundIndex === finishedRound);
   const finishedRoundWinners = useMemo(() => {
     if (finishedRoundPlan?.winners?.length) return planWinners(finishedRoundPlan);
     if (finishedChainWinnersRound?.winnerResults.length) {
@@ -252,13 +266,13 @@ export function useRoundWinners({
   }, [isChainGame, chainPlan, finalRoundIndex]);
 
   const finalChainWinnersRound = useMemo(() => {
-    if (!isChainGame || !chainWinners?.rounds.length) return null;
+    if (!isChainGame || !enrichedChainWinners?.rounds.length) return null;
     return (
-      chainWinners.rounds.find(
+      enrichedChainWinners.rounds.find(
         (r) => r.roundIndex === finalRoundIndex && r.winnerResults.length > 0,
       ) ?? null
     );
-  }, [isChainGame, chainWinners, finalRoundIndex]);
+  }, [isChainGame, enrichedChainWinners, finalRoundIndex]);
 
   const terminalRoundRef = useMemo(() => {
     if (finalRoundPlan?.winners?.length) return planWinners(finalRoundPlan);
@@ -315,9 +329,22 @@ export function useRoundWinners({
 
   const refetchAllWinners = useCallback(() => {
     void refetchResults();
-    if (isChainGame && chainWinnersEnabled) void refetchChainWinners();
+    if (isChainGame && chainWinnersEnabled) {
+      void refetchChainWinners();
+      void queryClient.invalidateQueries({ queryKey: gameKeys.chainRounds(sessionId) });
+    }
     if (isBigGame && bigGameWinnersEnabled) void refetchBigGameWinners();
-  }, [refetchResults, refetchChainWinners, refetchBigGameWinners, isChainGame, chainWinnersEnabled, isBigGame, bigGameWinnersEnabled]);
+  }, [
+    refetchResults,
+    refetchChainWinners,
+    refetchBigGameWinners,
+    queryClient,
+    sessionId,
+    isChainGame,
+    chainWinnersEnabled,
+    isBigGame,
+    bigGameWinnersEnabled,
+  ]);
 
   // Invalidate cached chain & winner queries whenever pause or terminal review is reached via
   // any path (socket OR HTTP polling/resync), so earlier [R1, R2] caches never stick on Round 3.
@@ -404,9 +431,7 @@ export function useRoundWinners({
     !isChainGame ||
     (session.status === "FINISHED" &&
       !session.roundPausedUntil &&
-      !winnerResultsFetching &&
-      !chainWinnersFetching &&
-      (rawWinnerResults.length > 0 || Boolean(finalChainWinnersRound)));
+      terminalModalResults.length > 0);
   const terminalWaitKey =
     phase === "review" && session.status === "FINISHED" && terminalModalResults.length > 0 ? sessionId : null;
   const terminalSettled = useSettleGrace(terminalWaitKey);
@@ -435,9 +460,10 @@ export function useRoundWinners({
     finishedRoundPlan,
     finishedRoundWinners,
     finalRoundIndex,
-    chainWinners,
+    chainWinners: enrichedChainWinners,
     chainWinnersFetching,
     chainWinnersFailed,
+    winnerResultsFailed,
     terminalHistoryIncomplete,
     bigGameWinners,
     bigGameWinnersLoading: bigGameWinnersLoading || bigGameWinnersFetching,

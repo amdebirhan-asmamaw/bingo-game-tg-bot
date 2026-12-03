@@ -9,7 +9,7 @@ import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import { chainPrizeSummary } from "../../chain-prizes";
 import { isTerminalStatus } from "../../games.mappers";
-import { useChainRoundsQuery, useChainRoundWinnersQuery } from "../../games.queries";
+import { LIVE_WINNER_SCOPE, TERMINAL_WINNER_SCOPE, useChainRoundsQuery, useChainRoundWinnersQuery } from "../../games.queries";
 import type { GameSession } from "../../games.types";
 import { getLocalizedRuleName, getLocalizedRuleSamples } from "../../patterns/game-rule-catalog";
 import { RulePatternPreviewGrid } from "./rule-pattern-popover";
@@ -36,7 +36,11 @@ export function ChainRoundsSheet({ session, open, onClose, onViewRound }: ChainR
   const isTerminal = isTerminalStatus(session.status);
 
   const { data: plan = [] } = useChainRoundsQuery(session.id, open);
-  const { data: chainWinners } = useChainRoundWinnersQuery(session.id, open && !isRegistration);
+  const { data: chainWinners } = useChainRoundWinnersQuery(
+    session.id,
+    open && !isRegistration,
+    isTerminal ? TERMINAL_WINNER_SCOPE : LIVE_WINNER_SCOPE,
+  );
 
   const prizes = chainPrizeSummary(session, plan);
   const roundCount = prizes.perRound.length;

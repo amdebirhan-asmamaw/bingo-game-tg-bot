@@ -635,6 +635,7 @@ describe("Winner completeness, cross-round isolation, and Mobile AllRoundsWinner
       React.createElement(WinnerDialog, {
         sessionId: "sess-r3-lag",
         isChainGame: true,
+        isTerminal: true,
         results: [r3Winner],
         initialRound: null,
         activeRoundIndex: 3,
@@ -647,5 +648,25 @@ describe("Winner completeness, cross-round isolation, and Mobile AllRoundsWinner
     );
     assert.match(dialogHtml, /Round 3 winners/);
     assert.match(dialogHtml, /#777/);
+
+    assert.equal(
+      isWinnerAutoShowReady({
+        completeCount: 1,
+        missingCount: 1,
+        isFetching: true,
+        hasSettled: false,
+      }),
+      false,
+    );
+    assert.equal(
+      isWinnerAutoShowReady({
+        completeCount: 1,
+        missingCount: 1,
+        isFetching: true,
+        hasSettled: true,
+      }),
+      true,
+      "auto-shows after settle grace even if a background retry fetch is still running",
+    );
   });
 });

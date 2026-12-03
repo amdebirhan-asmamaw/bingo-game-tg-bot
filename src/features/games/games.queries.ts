@@ -23,7 +23,14 @@ export const gameKeys = {
   calledNumbers: (id: string) => [...gameKeys.all, "called-numbers", id] as const,
   registrationState: (id: string) => [...gameKeys.all, "registration-state", id] as const,
   chainRounds: (id: string) => [...gameKeys.all, "chain-rounds", id] as const,
+  /** Prefix (no scope) matches every scope of a session — use it to invalidate. */
   chainRoundWinners: (id: string) => [...gameKeys.all, "chain-round-winners", id] as const,
+  /**
+   * Scope round-winners per lifecycle phase (`live` vs `terminal`) so [R1, R2]
+   * fetched during Round 2–3 play never pre-populates terminal Round 3 review.
+   */
+  chainRoundWinnersScoped: (id: string, scope: string) =>
+    [...gameKeys.all, "chain-round-winners", id, scope] as const,
   /** Prefix (no scope) matches every scope of a session — use it to invalidate. */
   winnerResults: (id: string) => [...gameKeys.all, "winner-results", id] as const,
   /**
@@ -262,9 +269,17 @@ export function useDisplayConfig() {
   });
 }
 
-export function useChainRoundWinnersQuery(sessionId?: string, enabled = true) {
+export function useChainRoundWinnersQuery(
+  sessionId?: string,
+  enabled = true,
+  scope: string = LIVE_WINNER_SCOPE,
+) {
+  const queryKey =
+    scope === TERMINAL_WINNER_SCOPE
+      ? gameKeys.chainRoundWinnersScoped(sessionId || "", scope)
+      : gameKeys.chainRoundWinners(sessionId || "");
   return useQuery({
-    queryKey: gameKeys.chainRoundWinners(sessionId || ""),
+    queryKey,
     queryFn: () => gamesApi.getChainRoundWinners(sessionId!),
     enabled: Boolean(sessionId) && enabled,
     staleTime: 3_000,

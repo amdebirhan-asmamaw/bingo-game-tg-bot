@@ -421,3 +421,87 @@ test("SMART sort: winners above a ready card; several winners follow the remains
   ];
   assert.deepEqual(sortArenaEntries(list).map((e) => e.id), ["w-done", "w-far", "ready", "two-left", "blocked"]);
 });
+
+import { mapSession, mergeSessionViews } from "../features/games/games.mappers";
+import { shouldHoldFollowedSession } from "../features/games/hooks/use-active-session";
+
+test("follow gate holds an in-progress live session while waiting for Round 3 terminal confirmation", () => {
+  assert.equal(
+    shouldHoldFollowedSession({
+      session: { id: "g1", status: "WINNER_WINDOW" },
+      candidateId: "g2",
+      dismissed: false,
+      missingFromOps: true,
+      missingGraceTimedOut: false,
+    }),
+    true,
+    "WINNER_WINDOW missing from operations holds until terminal state or grace timeout",
+  );
+  assert.equal(
+    shouldHoldFollowedSession({
+      session: { id: "g1", status: "PLAYING" },
+      candidateId: "g2",
+      dismissed: false,
+      missingFromOps: true,
+      missingGraceTimedOut: true,
+    }),
+    false,
+    "switches to next candidate after grace timeout expires",
+  );
+  assert.equal(
+    shouldHoldFollowedSession({
+      session: { id: "g1", status: "FINISHED" },
+      candidateId: "g2",
+      dismissed: false,
+      missingFromOps: true,
+      missingGraceTimedOut: true,
+    }),
+    true,
+    "terminal session always holds until explicitly dismissed",
+  );
+  assert.equal(
+    shouldHoldFollowedSession({
+      session: { id: "g1", status: "FINISHED" },
+      candidateId: "g2",
+      dismissed: true,
+      missingFromOps: true,
+      missingGraceTimedOut: false,
+    }),
+    false,
+  );
+});
+
+test("mapSession and mergeSessionViews preserve roundPrizeAmount and roundResults across partial updates", () => {
+  const existing = mapSession({
+    id: "chain-1",
+    category: "CHAIN_GAME",
+    status: "WINNER_WINDOW",
+    entryFee: 10,
+    prizeAmount: 1000,
+    roundPrizeAmount: 400,
+    roundCount: 3,
+    roundIndex: 3,
+    roundResults: [
+      { roundIndex: 1, state: "WON", outcome: "WON", prizeAmount: 300, winners: [{ cartelaNumber: 12 }] },
+      { roundIndex: 2, state: "WON", outcome: "WON", prizeAmount: 300, winners: [{ cartelaNumber: 34 }] },
+    ],
+  });
+  assert.equal(existing?.roundPrizeAmount, 400);
+
+  const partialFinished = mapSession({
+    id: "chain-1",
+    category: "CHAIN_GAME",
+    status: "FINISHED",
+    entryFee: 10,
+    prizeAmount: 1000,
+    roundCount: 3,
+    roundIndex: 3,
+    winnerResults: [],
+  });
+  assert.equal(partialFinished?.roundPrizeAmount, undefined, "omitted roundPrizeAmount does not mimic whole pool");
+
+  const merged = mergeSessionViews(existing, partialFinished);
+  assert.equal(merged?.status, "FINISHED");
+  assert.equal(merged?.roundPrizeAmount, 400, "preserves prior roundPrizeAmount over partial FINISHED view");
+  assert.equal(merged?.roundResults?.length, 2, "preserves prior roundResults when partial payload omits them");
+});

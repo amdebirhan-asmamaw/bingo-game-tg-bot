@@ -9,6 +9,8 @@ import { haptics } from "@/lib/telegram/haptics";
 import { cn } from "@/lib/utils";
 import { formatEtb } from "@/lib/utils/money.util";
 import {
+  LIVE_WINNER_SCOPE,
+  TERMINAL_WINNER_SCOPE,
   useBigGameSlotRoundWinnersQuery,
   useChainRoundsQuery,
   useChainRoundWinnersQuery,
@@ -25,6 +27,8 @@ interface WinnerDialogProps {
   slotId?: string | null;
   isChainGame?: boolean;
   isBigGame?: boolean;
+  /** True during terminal game review so chain winner history stays isolated from live round caches. */
+  isTerminal?: boolean;
   /** Open straight on one round's winning card(s) (chain / big game). */
   initialRound?: number | null;
   /** Focus directly on this cartela number inside the pager when opening. */
@@ -84,6 +88,7 @@ export function WinnerDialog({
   slotId,
   isChainGame = false,
   isBigGame = false,
+  isTerminal = false,
   initialRound = null,
   initialCartelaNumber = null,
   title,
@@ -168,7 +173,11 @@ export function WinnerDialog({
     isLoading: chainWinnersLoading,
     isError: chainWinnersError,
     refetch: refetchChainWinners,
-  } = useChainRoundWinnersQuery(sessionId, Boolean(isChainGame && sessionId));
+  } = useChainRoundWinnersQuery(
+    sessionId,
+    Boolean(isChainGame && sessionId),
+    isTerminal ? TERMINAL_WINNER_SCOPE : LIVE_WINNER_SCOPE,
+  );
   const {
     data: bigGameWinners,
     isLoading: bigGameWinnersLoading,

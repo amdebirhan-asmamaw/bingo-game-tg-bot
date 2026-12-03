@@ -333,6 +333,7 @@ function LiveArenaActiveSession({
     finalRoundIndex,
     chainWinners,
     chainWinnersFailed,
+    winnerResultsFailed,
     terminalHistoryIncomplete,
     bigGameWinners,
     bigGameWinnersLoading,
@@ -447,8 +448,8 @@ function LiveArenaActiveSession({
     isChainGame &&
       isReviewPhase &&
       !chainWinnersFailed &&
-      (!chainExpectedFinalReady ||
-        (terminalAllRoundGroups.length === 0 && (isLoadingResults || isFetchingResults || terminalHistoryIncomplete))),
+      (isLoadingResults || isFetchingResults) &&
+      (!chainExpectedFinalReady || terminalAllRoundGroups.length === 0 || terminalHistoryIncomplete),
   );
   const chainRecapRounds = useMemo(() => {
     if (!isChainGame || !isReviewPhase) return undefined;
@@ -478,21 +479,69 @@ function LiveArenaActiveSession({
     chainPlan,
     session.roundResults,
   ]);
+  const finalChainWinnerIds = useMemo(() => {
+    const ids = new Set<string>();
+    const nums = new Set<number>();
+    for (const w of winnerResults) {
+      ids.add(w.gameCartelaId);
+      nums.add(w.cartelaNumber);
+    }
+    return { ids, nums };
+  }, [winnerResults]);
+
+  const earlierChainOnlyWinners = useMemo(() => {
+    const ids = new Set<string>();
+    const nums = new Set<number>();
+    if (!isReviewPhase || !isChainGame) return { ids, nums };
+    const finalIds = new Set(finalChainWinnerIds.ids);
+    const finalNums = new Set(finalChainWinnerIds.nums);
+    const addFinal = (roundIndex: number, winners?: ReadonlyArray<{ gameCartelaId?: string | null; cartelaNumber: number }>) => {
+      if (roundIndex < finalRoundIndex || !winners) return;
+      for (const w of winners) {
+        if (w.gameCartelaId) finalIds.add(w.gameCartelaId);
+        finalNums.add(w.cartelaNumber);
+      }
+    };
+    const addEarlier = (roundIndex: number, winners?: ReadonlyArray<{ gameCartelaId?: string | null; cartelaNumber: number }>) => {
+      if (roundIndex >= finalRoundIndex || !winners) return;
+      for (const w of winners) {
+        if (w.gameCartelaId && !finalIds.has(w.gameCartelaId)) ids.add(w.gameCartelaId);
+        if (!finalNums.has(w.cartelaNumber)) nums.add(w.cartelaNumber);
+      }
+    };
+    for (const r of session.roundResults ?? []) addFinal(r.roundIndex, r.winners);
+    for (const r of chainPlan ?? []) addFinal(r.roundIndex, r.winners);
+    for (const r of chainWinners?.rounds ?? []) addFinal(r.roundIndex, r.winnerResults);
+    for (const r of session.roundResults ?? []) addEarlier(r.roundIndex, r.winners);
+    for (const r of chainPlan ?? []) addEarlier(r.roundIndex, r.winners);
+    for (const r of chainWinners?.rounds ?? []) addEarlier(r.roundIndex, r.winnerResults);
+    return { ids, nums };
+  }, [isReviewPhase, isChainGame, finalRoundIndex, finalChainWinnerIds, session.roundResults, chainPlan, chainWinners]);
+
+  const isStaleChainCartelaWinner = useCallback(
+    (cartelaId: string, cartelaNumber: number) => {
+      if (!isReviewPhase || !isChainGame) return false;
+      if (session.status === "NO_WINNER") return true;
+      if (winnerResults.length > 0) {
+        return !finalChainWinnerIds.ids.has(cartelaId) && !finalChainWinnerIds.nums.has(cartelaNumber);
+      }
+      return earlierChainOnlyWinners.ids.has(cartelaId) || earlierChainOnlyWinners.nums.has(cartelaNumber);
+    },
+    [isReviewPhase, isChainGame, session.status, winnerResults.length, finalChainWinnerIds, earlierChainOnlyWinners],
+  );
+
   const displayArenaEntries = useMemo(() => {
-    if (!isReviewPhase || !isChainGame || winnerResults.length === 0) return arenaEntries;
-    const finalWinnerIds = new Set(winnerResults.map((w) => w.gameCartelaId));
-    const finalWinnerNums = new Set(winnerResults.map((w) => w.cartelaNumber));
+    if (!isReviewPhase || !isChainGame) return arenaEntries;
     return arenaEntries.map((entry) => {
       if (
         entry.cartela.status === "WINNER" &&
-        !finalWinnerIds.has(entry.cartela.id) &&
-        !finalWinnerNums.has(entry.cartela.cartelaNumber)
+        isStaleChainCartelaWinner(entry.cartela.id, entry.cartela.cartelaNumber)
       ) {
         return { ...entry, cartela: { ...entry.cartela, status: "REGISTERED" as const } };
       }
       return entry;
     });
-  }, [arenaEntries, isReviewPhase, isChainGame, winnerResults]);
+  }, [arenaEntries, isReviewPhase, isChainGame, isStaleChainCartelaWinner]);
 
   const claimSummary = useMemo<StripClaimSummary>(() => {
     const checkingNumbers: number[] = [];
@@ -501,7 +550,7 @@ function LiveArenaActiveSession({
     for (const c of myCartelas) {
       const cs = claims.get(c.id);
       if (cs?.phase === "submitting" || cs?.phase === "checking") checkingNumbers.push(c.cartelaNumber);
-      else if (cs?.phase === "valid" || (c.status === "WINNER" && (!isReviewPhase || !isChainGame || winnerResults.length === 0)))
+      else if (cs?.phase === "valid" || (c.status === "WINNER" && !isStaleChainCartelaWinner(c.id, c.cartelaNumber)))
         winnerSet.add(c.cartelaNumber);
       else if (cs?.phase === "invalid" || (c.status === "BLOCKED" && (!isReviewPhase || c.blockReason)))
         blockedNumbers.push(c.cartelaNumber);
@@ -524,7 +573,7 @@ function LiveArenaActiveSession({
     claims,
     liveState.checking,
     isReviewPhase,
-    isChainGame,
+    isStaleChainCartelaWinner,
     isInterRoundPause,
     phase,
     interRoundResults,
@@ -707,7 +756,13 @@ function LiveArenaActiveSession({
                 chainAllRoundsLoading ||
                 (Boolean(session.isBigGame) && bigGameWinnersLoading && terminalAllRoundGroups.length === 0)
               }
-              allRoundsFailed={Boolean((isChainGame && chainWinnersFailed) || (session.isBigGame && bigGameWinnersFailed))}
+              allRoundsFailed={Boolean(
+                (isChainGame &&
+                  (chainWinnersFailed ||
+                    (winnerResultsFailed && winnerResults.length === 0) ||
+                    (!chainAllRoundsLoading && !chainExpectedFinalReady && terminalAllRoundGroups.length === 0))) ||
+                  (session.isBigGame && bigGameWinnersFailed),
+              )}
               onRetryAllRounds={refetchWinners}
               onOpenRoundCard={(roundIndex, cartelaNumber) => openBoards(roundIndex, cartelaNumber ?? null)}
             />
@@ -831,6 +886,7 @@ function LiveArenaActiveSession({
           slotId={session.slotId}
           isChainGame={isChainGame}
           isBigGame={session.isBigGame}
+          isTerminal={isReviewPhase}
           initialRound={visibleBoards.round}
           initialCartelaNumber={visibleBoards.cartelaNumber}
           title={

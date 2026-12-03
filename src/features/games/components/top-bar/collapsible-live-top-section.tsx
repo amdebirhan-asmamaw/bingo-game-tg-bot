@@ -10,7 +10,7 @@ import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import { chainPrizeSummary } from "../../chain-prizes";
 import { isTerminalStatus } from "../../games.mappers";
-import { useChainRoundsQuery, useChainRoundWinnersQuery } from "../../games.queries";
+import { LIVE_WINNER_SCOPE, TERMINAL_WINNER_SCOPE, useChainRoundsQuery, useChainRoundWinnersQuery } from "../../games.queries";
 import type { ChainRoundResult, GameSession } from "../../games.types";
 import { getLocalizedRuleName } from "../../patterns/game-rule-catalog";
 import { GameCompactInfoBar } from "./game-compact-info-bar";
@@ -53,14 +53,14 @@ export function CollapsibleLiveTopSection({
 
   const isChain = Boolean(session.isChainGame);
   const isTerminal = isTerminalStatus(session.status);
+  const roundCount = Math.max(1, session.roundCount ?? 1);
+  const currentRound = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
   const { data: fetchedRounds = [] } = useChainRoundsQuery(session.id, isChain);
   const { data: chainWinners } = useChainRoundWinnersQuery(
     session.id,
-    Boolean(isChain && (isTerminal || (session.roundIndex ?? session.currentRound ?? 1) > 1)),
+    Boolean(isChain && (isTerminal || ((chainExpanded || expanded) && currentRound > 1))),
+    isTerminal ? TERMINAL_WINNER_SCOPE : LIVE_WINNER_SCOPE,
   );
-
-  const roundCount = Math.max(1, session.roundCount ?? 1);
-  const currentRound = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
   const prizes = isChain ? chainPrizeSummary(session, fetchedRounds) : null;
 
   // Merge `chainRounds`, `session.roundResults`, and `chainWinners` so decided rounds

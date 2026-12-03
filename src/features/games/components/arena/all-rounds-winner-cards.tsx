@@ -38,6 +38,16 @@ export function AllRoundsWinnerCards({
   const [userNavigated, setUserNavigated] = useState(false);
 
   const lastIndex = Math.max(0, groups.length - 1);
+  const nextMaxRound = groups.length > 0 ? groups[lastIndex].roundIndex : 0;
+  const [prevMaxRound, setPrevMaxRound] = useState<number>(nextMaxRound);
+  if (nextMaxRound > prevMaxRound) {
+    setPrevMaxRound(nextMaxRound);
+    setUserNavigated(false);
+    setSelectedIndex(lastIndex);
+  } else if (nextMaxRound < prevMaxRound) {
+    setPrevMaxRound(nextMaxRound);
+  }
+
   const activeIndex = userNavigated ? Math.min(selectedIndex, lastIndex) : lastIndex;
   const activeGroup = groups[activeIndex];
 

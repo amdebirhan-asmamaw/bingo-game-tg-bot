@@ -158,7 +158,7 @@ export function mapSession(input: unknown): GameSession | null {
     currentRound: toNumber(raw.currentRound, 1),
     roundPrizes: (raw.roundPrizes as string[] | null | undefined) ?? null,
     roundGameRuleIds: (raw.roundGameRuleIds as string[] | null | undefined) ?? null,
-    roundPrizeAmount: raw.roundPrizeAmount != null ? toNumber(raw.roundPrizeAmount) : prizeAmount,
+    roundPrizeAmount: raw.roundPrizeAmount != null ? toNumber(raw.roundPrizeAmount) : undefined,
     roundPausedUntil: toIso(raw.roundPausedUntil),
     nextRoundStartsAt: toIso(raw.nextRoundStartsAt),
     roundResults: Array.isArray(raw.roundResults)
@@ -264,10 +264,18 @@ export function mergeSessionViews(
   if (!detail || detail.id !== fromOps.id) return fromOps;
   const opsAhead = STATUS_RANK[fromOps.status] > STATUS_RANK[detail.status];
   const base: GameSession = opsAhead ? { ...detail, ...stripUndefined(fromOps) } : { ...fromOps, ...stripUndefined(detail) };
+  const roundResults =
+    base.roundResults && base.roundResults.length > 0
+      ? base.roundResults
+      : (detail.roundResults && detail.roundResults.length > 0
+          ? detail.roundResults
+          : fromOps.roundResults);
   return {
     ...base,
     calledNumbersCount: Math.max(fromOps.calledNumbersCount ?? 0, detail.calledNumbersCount ?? 0),
     slotId: base.slotId ?? fromOps.slotId ?? detail.slotId,
+    roundPrizeAmount: base.roundPrizeAmount ?? fromOps.roundPrizeAmount ?? detail.roundPrizeAmount,
+    ...(roundResults !== undefined ? { roundResults } : {}),
   };
 }
 

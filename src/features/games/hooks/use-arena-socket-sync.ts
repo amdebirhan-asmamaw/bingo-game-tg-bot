@@ -28,6 +28,7 @@ import { gameKeys, TERMINAL_WINNER_SCOPE } from "../games.queries";
 import { applySessionCartelaChanges, isTerminalStatus, mergeSessionViews } from "../games.mappers";
 import type { GameSession, OperationsSnapshot, SessionRegistrationState } from "../games.types";
 import { LiveResumeSyncCoordinator, serverClock, type LiveGameAction } from "../live-state-engine";
+import { isCompleteWinnerResultForModal } from "../winner-results-display";
 
 /** Poll called numbers this often while the socket is down. */
 const DISCONNECTED_POLL_MS = 2_000;
@@ -238,10 +239,31 @@ export function useArenaSocketSync({
     const invalidate = (...keys: ReadonlyArray<readonly unknown[]>) =>
       keys.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
 
-    const onRoundEnded = () => {
+    let leaveFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearLeaveFallback = () => {
+      if (leaveFallbackTimer) {
+        clearTimeout(leaveFallbackTimer);
+        leaveFallbackTimer = null;
+      }
+    };
+
+    const onRoundEnded = (deferLeave = false) => {
+      invalidate(gameKeys.operations(), gameKeys.bigGame(), cartelaKeys.myCartelas(sessionId), ["wallet"]);
+      if (deferLeave) {
+        // `game:status_changed (FINISHED)` arrives slightly before `game:finished`. Leaving
+        // `session:<id>` immediately races with `game:finished` delivery, so wait briefly for
+        // `game:finished` before restoring `games:public`.
+        if (!leaveFallbackTimer) {
+          leaveFallbackTimer = setTimeout(() => {
+            leaveFallbackTimer = null;
+            socketService.leaveSession(sessionId);
+          }, 3_000);
+        }
+        return;
+      }
+      clearLeaveFallback();
       // Restore `games:public` so the next READY game's events reach us.
       socketService.leaveSession(sessionId);
-      invalidate(gameKeys.operations(), gameKeys.bigGame(), cartelaKeys.myCartelas(sessionId), ["wallet"]);
     };
 
     const unsubs = [
@@ -287,8 +309,10 @@ export function useArenaSocketSync({
               gameKeys.chainRoundWinners(sessionId),
               gameKeys.winnerResults(sessionId),
             );
+            onRoundEnded(true);
+          } else {
+            onRoundEnded(false);
           }
-          onRoundEnded();
         }
       }),
 
@@ -306,8 +330,10 @@ export function useArenaSocketSync({
               gameKeys.chainRoundWinners(sessionId),
               gameKeys.winnerResults(sessionId),
             );
+            onRoundEnded(true);
+          } else {
+            onRoundEnded(false);
           }
-          onRoundEnded();
         }
       }),
 
@@ -380,21 +406,27 @@ export function useArenaSocketSync({
           : next;
         upsertSession(queryClient, normalizedNext);
         patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, normalizedNext) ?? prev);
+        const hasCompleteSocketWinners = Boolean(
+          enrichedWinnerResults &&
+            enrichedWinnerResults.length > 0 &&
+            enrichedWinnerResults.every(isCompleteWinnerResultForModal),
+        );
         if (enrichedWinnerResults) {
           queryClient.setQueryData(
             gameKeys.winnerResultsScoped(sessionId, TERMINAL_WINNER_SCOPE),
             enrichedWinnerResults,
           );
         }
-        // Always refetch authenticated winner-results + chain plan/round-winners on terminal finish:
-        // public `game:finished` omits `owner` and chain round metadata.
+        // Always refetch session + chain plan/round-winners on terminal finish:
+        // public `game:finished` omits `roundResults` and chain round metadata.
+        // Only refetch `winnerResults` if socket rows were absent or incomplete.
         invalidate(
           gameKeys.session(sessionId),
           gameKeys.chainRounds(sessionId),
           gameKeys.chainRoundWinners(sessionId),
-          gameKeys.winnerResults(sessionId),
+          ...(!hasCompleteSocketWinners ? [gameKeys.winnerResults(sessionId)] : []),
         );
-        onRoundEnded();
+        onRoundEnded(false);
       }),
 
       socketService.on(SOCKET_EVENTS.GAME_CANCELLED, (payload) => {
@@ -533,6 +565,7 @@ export function useArenaSocketSync({
     ];
 
     return () => {
+      clearLeaveFallback();
       socketService.leaveSession(sessionId);
       unsubs.forEach((unsub) => unsub());
     };
