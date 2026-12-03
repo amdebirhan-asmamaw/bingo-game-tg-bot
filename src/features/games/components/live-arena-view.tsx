@@ -4,12 +4,14 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import dynamic from "next/dynamic";
 import { ArrowRight, ChevronDown, ChevronUp, Hourglass, LogIn, PlusCircle, Radio, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
 import { useAuth } from "@/features/auth/use-auth";
 import { useMyCartelas } from "@/features/cartelas";
 import { getClaimBlocker, releaseClaimStores, useAutoBingo, useBingoClaims } from "@/features/claims";
 import { useWalletQuery } from "@/features/wallet/wallet.queries";
 import type { ChainRoundEvent } from "@/lib/socket/socket-payloads";
+import { soundEffects } from "@/lib/audio/sound-effects";
 import { haptics } from "@/lib/telegram/haptics";
 import { useTelegramBackButton } from "@/lib/telegram/telegram-sdk";
 import {
@@ -35,7 +37,7 @@ import {
 } from "../live-presentation-phase";
 import { initialLiveState, liveGameReducer } from "../live-state-engine";
 import { getLocalizedRuleName } from "../patterns/game-rule-catalog";
-import { buildAllRoundsWinnerGroups } from "../winner-results-display";
+import { buildAllRoundsWinnerGroups, resolveChainFinalRoundsView } from "../winner-results-display";
 import {
   ArenaCartelaList,
 } from "./arena/arena-cartela-list";
@@ -50,6 +52,9 @@ import { CollapsibleLiveTopSection } from "./top-bar/collapsible-live-top-sectio
 import { RegistrationOpenCluster } from "./top-bar/registration-open-cluster";
 import { PhaseBanner } from "./ui/phase-banner";
 import { WinnerWindowBanner } from "./winner-window-banner";
+
+/** How long the final review waits for the last chain round's winners before offering Retry. */
+const CHAIN_FINAL_ROUND_WAIT_MS = 30_000;
 
 const WinnerDialog = dynamic(() => import("./winner-dialog").then((m) => m.WinnerDialog), { ssr: false });
 
@@ -420,6 +425,29 @@ function LiveArenaActiveSession({
 
   // The round winners popup belongs to the pause: hidden once the next round starts.
   const visibleBoards = boards?.interRound && !isInterRoundPause ? null : boards;
+  // Mobile `_onChainRoundResumed`: the pause popup is dismissed when the next round starts,
+  // so it can never re-open (or flash closed) at the following pause.
+  const [boardsPauseState, setBoardsPauseState] = useState(isInterRoundPause);
+  if (boardsPauseState !== isInterRoundPause) {
+    setBoardsPauseState(isInterRoundPause);
+    if (!isInterRoundPause && boards?.interRound) setBoards(null);
+  }
+
+  // Mobile `SoundEvent.roundTransition` + "new pattern" sheet: announce each resumed chain
+  // round once (socket `chain:round_started` or local pause expiry / resync alike).
+  const wasChainPauseRef = useRef(isChainPause);
+  const announcedRoundRef = useRef<string | null>(null);
+  useEffect(() => {
+    const wasPaused = wasChainPauseRef.current;
+    wasChainPauseRef.current = isChainPause;
+    if (!isChainGame || !wasPaused || isChainPause || session.status !== "PLAYING") return;
+    const key = `${sessionId}:${currentRound}`;
+    if (announcedRoundRef.current === key) return;
+    announcedRoundRef.current = key;
+    soundEffects.playOnce("game_start", `${sessionId}:round:${currentRound}`);
+    haptics.notification("success");
+    toast(t("chainRoundStarted", { index: currentRound, pattern: ruleName }), { duration: 4_000 });
+  }, [isChainGame, isChainPause, session.status, sessionId, currentRound, ruleName, t]);
 
   // Post-game hold; never moves on while the player is looking at the winning boards.
   const { secondsLeft: advanceSeconds, nextSession } = useNextGameCountdown(
@@ -474,6 +502,38 @@ function LiveArenaActiveSession({
       !chainWinnersFailed &&
       (isLoadingResults || isFetchingResults) &&
       (!chainExpectedFinalReady || terminalAllRoundGroups.length === 0 || terminalHistoryIncomplete),
+  );
+  // Never show [R1, R2] as the final list while the final round is still finalizing.
+  const finalRoundsWaitKey =
+    isChainGame && isReviewPhase && !chainExpectedFinalReady ? `${sessionId}:${finalRoundIndex}` : null;
+  const [expiredFinalWaitKey, setExpiredFinalWaitKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!finalRoundsWaitKey) return;
+    const timer = setTimeout(() => setExpiredFinalWaitKey(finalRoundsWaitKey), CHAIN_FINAL_ROUND_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [finalRoundsWaitKey]);
+  const chainFinalView =
+    isChainGame && isReviewPhase
+      ? resolveChainFinalRoundsView({
+          groups: terminalAllRoundGroups,
+          finalRoundIndex,
+          waitExpired: expiredFinalWaitKey != null && expiredFinalWaitKey === finalRoundsWaitKey,
+        })
+      : { groups: terminalAllRoundGroups, awaitingFinal: false, finalMissing: false };
+  const retryAllRounds = useCallback(() => {
+    setExpiredFinalWaitKey(null);
+    refetchWinners();
+  }, [refetchWinners]);
+  // Mobile "Game Finished" banner: the player's winnings across every chain round.
+  const myChainTotal = useMemo(
+    () =>
+      isChainGame
+        ? terminalAllRoundGroups.reduce(
+            (sum, g) => sum + g.winnerResults.filter((w) => w.isMine).reduce((s, w) => s + w.amount, 0),
+            0,
+          )
+        : 0,
+    [isChainGame, terminalAllRoundGroups],
   );
   const chainRecapRounds = useMemo(() => {
     if (!isChainGame || !isReviewPhase) return undefined;
@@ -702,7 +762,14 @@ function LiveArenaActiveSession({
             ruleName={ruleName}
             myRegisteredCount={myCartelas.length}
             expanded={gameInfoExpanded}
-            lastFinishedChainRound={lastFinishedChainRound}
+            lastFinishedChainRound={
+              // Mobile winners bar: the finished round's chip belongs to its pause only.
+              isInterRoundPause &&
+              lastFinishedChainRound &&
+              (lastFinishedChainRound.finishedRoundIndex ?? finishedRound) === finishedRound
+                ? lastFinishedChainRound
+                : null
+            }
             onViewRound={openBoards}
           />
 
@@ -775,19 +842,23 @@ function LiveArenaActiveSession({
               continueLabel={continueLabel}
               chainRoundResults={chainRecapRounds}
               chainRoundCount={isChainGame ? (session.roundCount ?? chainPlan?.length) : undefined}
-              allRoundGroups={chainAllRoundsLoading ? [] : terminalAllRoundGroups}
+              isChainGame={isChainGame}
+              myChainTotal={myChainTotal}
+              allRoundGroups={chainAllRoundsLoading ? [] : chainFinalView.groups}
               allRoundsLoading={
                 chainAllRoundsLoading ||
+                chainFinalView.awaitingFinal ||
                 (Boolean(session.isBigGame) && bigGameWinnersLoading && terminalAllRoundGroups.length === 0)
               }
               allRoundsFailed={Boolean(
                 (isChainGame &&
                   (chainWinnersFailed ||
                     (winnerResultsFailed && winnerResults.length === 0) ||
+                    chainFinalView.finalMissing ||
                     (!chainAllRoundsLoading && !chainExpectedFinalReady && terminalAllRoundGroups.length === 0))) ||
                   (session.isBigGame && bigGameWinnersFailed),
               )}
-              onRetryAllRounds={refetchWinners}
+              onRetryAllRounds={retryAllRounds}
               onOpenRoundCard={(roundIndex, cartelaNumber) => openBoards(roundIndex, cartelaNumber ?? null)}
             />
           )}

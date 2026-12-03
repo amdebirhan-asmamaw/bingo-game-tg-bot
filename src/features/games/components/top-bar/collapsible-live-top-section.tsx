@@ -164,8 +164,9 @@ export function CollapsibleLiveTopSection({
                       stateUpper === "WON" ||
                       stateUpper === "FORFEITED" ||
                       stateUpper === "NO_WINNER");
-                  const isEndedRound =
-                    isTerminal && (session.status === "FINISHED" ? rNum <= currentRound : decided);
+                  // FINISHED means the final round was won, so every round was played to a win;
+                  // never infer it from `currentRound`, which may lag behind the terminal event.
+                  const isEndedRound = isTerminal && (session.status === "FINISHED" || decided);
                   const done = decided || isEndedRound || rNum < currentRound;
                   const current = !isTerminal && rNum === currentRound && !decided;
                   const stepPrize = prizes?.perRound[idx] ?? entry?.prizeAmount ?? session.roundPrizes?.[idx];

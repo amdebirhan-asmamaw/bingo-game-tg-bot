@@ -19,6 +19,7 @@ import {
   parseTelebirrSmartDepositInput,
   type SmartDepositParseResult,
 } from "../domain/smart-deposit-parsers";
+import { isOwnDuplicateDeposit } from "../domain/deposit-duplicate";
 import { validateDepositAmount, type ValidationError } from "../domain/wallet-limits";
 import { previewTelebirrReceipt } from "../telebirr-receipt-preview";
 import { createIdempotencyKey, walletApi } from "../wallet.api";
@@ -77,7 +78,8 @@ interface State {
   card: DepositCard;
   isChecking: boolean;
   isCancelling: boolean;
-  duplicate: { code: "UNDER_REVIEW" | "ALREADY_USED"; message: string } | null;
+  /** `own`: the reference is this user's own deposit/attempt — informational, never blocks. */
+  duplicate: { code: "UNDER_REVIEW" | "ALREADY_USED"; message: string; own: boolean } | null;
 }
 
 type Action =
@@ -400,15 +402,24 @@ export function useDepositFlow(userId: string | null) {
     const timer = setTimeout(() => {
       walletApi
         .checkDepositRef(provider, canonicalReference)
-        .then((res) => {
+        .then(async (res) => {
           if (cancelled) return;
-          dispatch({
-            type: "setDuplicate",
-            duplicate:
-              res.code === "UNDER_REVIEW" || res.code === "ALREADY_USED"
-                ? { code: res.code, message: res.message }
-                : null,
-          });
+          if (res.code !== "UNDER_REVIEW" && res.code !== "ALREADY_USED") {
+            dispatch({ type: "setDuplicate", duplicate: null });
+            return;
+          }
+          const recent = await walletApi
+            .getMyDeposits(1, 20)
+            .then((page) => page.items)
+            .catch(() => [] as DepositRecord[]);
+          if (cancelled) return;
+          const own = isOwnDuplicateDeposit(
+            provider,
+            canonicalReference,
+            walletStorage.getPendingAttempt(userId),
+            recent,
+          );
+          dispatch({ type: "setDuplicate", duplicate: { code: res.code, message: res.message, own } });
         })
         .catch(() => {
           if (!cancelled) dispatch({ type: "setDuplicate", duplicate: null });
@@ -1197,12 +1208,12 @@ export function useDepositFlow(userId: string | null) {
   const canSubmit =
     Boolean(state.provider) &&
     Boolean(providerConfig) &&
+    // Mobile parity: a pending verification / review never locks the form — resubmitting the
+    // same reference resumes it server-side. Only an in-flight submit blocks.
     state.card.kind !== "verifying" &&
-    state.card.kind !== "verificationPending" &&
-    state.card.kind !== "underReview" &&
     effectiveReference.trim().length > 0 &&
     validateDepositAmount(effectiveAmount) === null &&
-    state.duplicate === null;
+    (state.duplicate === null || state.duplicate.own);
 
   return {
     state,

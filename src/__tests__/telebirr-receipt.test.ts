@@ -136,7 +136,7 @@ test("rejects non-completed receipts", () => {
   assert.equal(evaluateTelebirrReceipt(fields, "DGS1BJ2WJ3", "10", config).status, "invalidReceipt");
 });
 
-test("falls back to previewUnavailable when creditedPartyName or creditedPartyAccountNo is empty", () => {
+test("blocks (invalidReceipt, mobile parity) when creditedPartyName or creditedPartyAccountNo is empty", () => {
   const { tables, bodyText } = parseReceiptHtml(
     buildReceiptHtml({
       invoiceNumber: "DGS1BJ2WJ3",
@@ -148,6 +148,6 @@ test("falls back to previewUnavailable when creditedPartyName or creditedPartyAc
   assert.ok(fields);
   assert.equal(
     evaluateTelebirrReceipt(fields, "DGS1BJ2WJ3", "10", config).status,
-    "previewUnavailable",
+    "invalidReceipt",
   );
 });

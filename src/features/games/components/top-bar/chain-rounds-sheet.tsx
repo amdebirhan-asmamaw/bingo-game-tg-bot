@@ -8,6 +8,7 @@ import { haptics } from "@/lib/telegram/haptics";
 import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import { chainPrizeSummary } from "../../chain-prizes";
+import { terminalChainRoundState } from "../../chain-round-results";
 import { isTerminalStatus } from "../../games.mappers";
 import { LIVE_WINNER_SCOPE, TERMINAL_WINNER_SCOPE, useChainRoundsQuery, useChainRoundWinnersQuery } from "../../games.queries";
 import type { GameSession } from "../../games.types";
@@ -88,13 +89,7 @@ export function ChainRoundsSheet({ session, open, onClose, onViewRound }: ChainR
           : rawState === "FORFEITED" || rawState === "NO_WINNER"
             ? rawState
             : isTerminal
-              ? winners.length > 0
-                ? "WON"
-                : session.status === "NO_WINNER"
-                  ? "NO_WINNER"
-                  : roundIndex <= currentRound
-                    ? "WON"
-                    : "FORFEITED"
+              ? terminalChainRoundState(session.status, roundIndex, currentRound, winners.length > 0)
               : rawState === "CURRENT" || (!entry && roundIndex === currentRound && !isRegistration)
                 ? "CURRENT"
                 : roundIndex < currentRound && !isRegistration

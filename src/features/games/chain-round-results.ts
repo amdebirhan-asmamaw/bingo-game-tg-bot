@@ -206,3 +206,36 @@ export function resolveChainTerminalRoundIndex({
   const normalizedCurrent = Math.max(1, currentRound);
   return status === "FINISHED" ? Math.max(normalizedCurrent, roundCount ?? 1) : normalizedCurrent;
 }
+
+const TERMINAL_CHAIN_STATUSES: ReadonlySet<string> = new Set(["FINISHED", "NO_WINNER", "CANCELLED"]);
+
+/**
+ * A `chain:round_finished` / `chain:round_started` event that must not patch the session:
+ * the session already ended, or the event names the final round (the backend reports the
+ * final round via `game:finished`, never `chain:round_finished`).
+ */
+export function isStaleChainRoundEvent(
+  prev: Pick<GameSession, "status">,
+  event: Pick<ChainRoundEvent, "finishedRoundIndex" | "roundCount">,
+): boolean {
+  if (TERMINAL_CHAIN_STATUSES.has(prev.status)) return true;
+  return (
+    event.finishedRoundIndex != null && event.roundCount != null && event.finishedRoundIndex >= event.roundCount
+  );
+}
+
+/**
+ * Label for a chain round of a terminal session when no round data has arrived yet.
+ * A FINISHED chain won every round (the final round's win ends it); a NO_WINNER chain won
+ * every round before the one where the balls ran out, which (and any later one) is forfeited.
+ */
+export function terminalChainRoundState(
+  status: string,
+  roundIndex: number,
+  currentRound: number,
+  hasWinners: boolean,
+): "WON" | "FORFEITED" | "NO_WINNER" {
+  if (hasWinners || status === "FINISHED") return "WON";
+  if (status === "NO_WINNER") return roundIndex < currentRound ? "WON" : "FORFEITED";
+  return "NO_WINNER";
+}

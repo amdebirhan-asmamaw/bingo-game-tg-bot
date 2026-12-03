@@ -300,6 +300,8 @@ export function mergeSessionViews(
     slotId: base.slotId ?? fromOps.slotId ?? detail.slotId,
     roundPrizeAmount: base.roundPrizeAmount ?? fromOps.roundPrizeAmount ?? detail.roundPrizeAmount,
     ...(roundResults !== undefined ? { roundResults } : {}),
+    // A finished session has no inter-round pause; never keep a stale one from either view.
+    ...(isTerminalStatus(base.status) ? { roundPausedUntil: null } : {}),
   };
 }
 

@@ -29,6 +29,12 @@ interface RoundFinishedBannerProps {
   allRoundsFailed?: boolean;
   onRetryAllRounds?: () => void;
   onOpenRoundCard?: (roundIndex: number, cartelaNumber?: number) => void;
+  /**
+   * Chain game: the review covers the whole chain, not one round (Mobile "Game Finished").
+   * `myChainTotal` is the player's winnings summed over every round.
+   */
+  isChainGame?: boolean;
+  myChainTotal?: number;
 }
 
 /** Condensed per-round outcome list matching Mobile `_ChainRoundsRecap`. */
@@ -103,10 +109,21 @@ export function RoundFinishedBanner({
   allRoundsFailed = false,
   onRetryAllRounds,
   onOpenRoundCard,
+  isChainGame = false,
+  myChainTotal = 0,
 }: RoundFinishedBannerProps) {
   const t = useTranslations("arena");
-  const iWon = results.some((r) => r.isMine);
-  const myTotal = results.filter((r) => r.isMine).reduce((sum, r) => sum + r.amount, 0);
+  const iWon = isChainGame ? myChainTotal > 0 : results.some((r) => r.isMine);
+  const myTotal = isChainGame
+    ? myChainTotal
+    : results.filter((r) => r.isMine).reduce((sum, r) => sum + r.amount, 0);
+  const headline = isChainGame
+    ? `${noWinner ? t("noWinnerTitle") : t("gameFinished")}${iWon ? ` · ${t("youWon")} +${formatEtb(myTotal)}` : ""}`
+    : noWinner
+      ? t("noWinnerTitle")
+      : iWon
+        ? `${t("youWon")} +${formatEtb(myTotal)}`
+        : t("roundFinishedTitle");
   const showAllRoundsSection = allRoundGroups.length > 0 || allRoundsLoading || allRoundsFailed;
 
   useEffect(() => {
@@ -136,11 +153,7 @@ export function RoundFinishedBanner({
           </span>
           <div className="min-w-0">
             <p className={cn("truncate text-xs font-black", iWon && "text-[#F5C542]")}>
-              {noWinner
-                ? t("noWinnerTitle")
-                : iWon
-                  ? `${t("youWon")} +${formatEtb(myTotal)}`
-                  : t("roundFinishedTitle")}
+              {headline}
             </p>
             <p
               className={cn(

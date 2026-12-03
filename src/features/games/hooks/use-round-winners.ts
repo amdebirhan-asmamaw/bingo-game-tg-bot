@@ -243,7 +243,11 @@ export function useRoundWinners({
         missingNumbers: [] as number[],
       };
     }
-    const merged = mergeRoundWinnerRows(interRoundCombinedRows, finishedRoundWinners, interRoundPrize);
+    // A winner list that matches no row (stale event / id drift) must not hide the server's
+    // rows for the finished round — same fallback as `chainInterRoundResults` (mobile parity).
+    const merged = mergeRoundWinnerRows(interRoundCombinedRows, finishedRoundWinners, interRoundPrize, {
+      allowMismatchedFallback: true,
+    });
     const modalResults = filterCompleteModalWinnerResults(merged.results);
     const expectedNums = (finishedRoundWinners?.winners ?? []).map((w) => w.cartelaNumber);
     const missingNumbers = Array.from(
@@ -438,11 +442,10 @@ export function useRoundWinners({
 
   // 2. Terminal review auto-show (Round N of a chain game, or single-round FINISHED).
   const autoShownTerminalRef = useRef<string | null>(null);
+  // FINISHED is terminal: a cached `roundPausedUntil` from a missed `chain:round_started`
+  // must not suppress the final popup (mobile gates on the final round's results only).
   const chainFinalReady =
-    !isChainGame ||
-    (session.status === "FINISHED" &&
-      !session.roundPausedUntil &&
-      terminalModalResults.length > 0);
+    !isChainGame || (session.status === "FINISHED" && terminalModalResults.length > 0);
   const terminalWaitKey =
     phase === "review" && session.status === "FINISHED" && terminalModalResults.length > 0 ? sessionId : null;
   const terminalSettled = useSettleGrace(terminalWaitKey);

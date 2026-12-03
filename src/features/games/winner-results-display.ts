@@ -364,3 +364,25 @@ export function buildAllRoundsWinnerGroups({
 export function extractSessionWinnerPayouts(session: Pick<GameSession, "winnerPayouts">): WinnerPayout[] {
   return session.winnerPayouts ?? [];
 }
+
+/**
+ * Chain final review (Mobile `shouldShowChainFinalWinnerCartelaDialog` parity): the
+ * all-rounds cards are shown only once the final round's group exists. A partial list
+ * ([R1, R2] while R3 is still finalizing) would make R2 look like the last round, so it is
+ * held back: "loading" while the final round is awaited, "failed" (with Retry) after the
+ * wait expires.
+ */
+export function resolveChainFinalRoundsView({
+  groups,
+  finalRoundIndex,
+  waitExpired,
+}: {
+  groups: readonly AllRoundsWinnerGroup[];
+  finalRoundIndex: number;
+  waitExpired: boolean;
+}): { groups: readonly AllRoundsWinnerGroup[]; awaitingFinal: boolean; finalMissing: boolean } {
+  if (groups.some((g) => g.roundIndex >= finalRoundIndex)) {
+    return { groups, awaitingFinal: false, finalMissing: false };
+  }
+  return { groups: [], awaitingFinal: !waitExpired, finalMissing: waitExpired };
+}

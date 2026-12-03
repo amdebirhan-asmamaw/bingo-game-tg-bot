@@ -27,6 +27,7 @@ import { gamesApi } from "../games.api";
 import { gameKeys, TERMINAL_WINNER_SCOPE } from "../games.queries";
 import { applySessionCartelaChanges, isTerminalStatus, mergeSessionViews } from "../games.mappers";
 import type { GameSession, OperationsSnapshot, SessionRegistrationState } from "../games.types";
+import { isStaleChainRoundEvent } from "../chain-round-results";
 import { LiveResumeSyncCoordinator, serverClock, type LiveGameAction } from "../live-state-engine";
 import { isCompleteWinnerResultForModal } from "../winner-results-display";
 
@@ -448,6 +449,9 @@ export function useArenaSocketSync({
         if (!event || event.sessionId !== sessionId) return;
         dispatch({ type: "CHAIN_ROUND_BOUNDARY", round: event.roundIndex });
         const patchChainFinish = (prev: GameSession): GameSession => {
+          // Out-of-order delivery must never revive a finished chain (mobile `live_terminal_apply`):
+          // the backend sends `chain:round_finished` for non-final rounds only.
+          if (isStaleChainRoundEvent(prev, event)) return prev;
           const finishedRound = event.finishedRoundIndex;
           const existingRounds = prev.roundResults ?? [];
           const hasFinishedRound =
@@ -503,7 +507,7 @@ export function useArenaSocketSync({
         dispatch({ type: "CHAIN_ROUND_BOUNDARY", round: event.roundIndex });
         dispatch({ type: "CLAIM_RESOLVED", gameCartelaId: null });
         dispatch({ type: "WINNER_WINDOW", endsAt: null });
-        const patchChainStart = (prev: GameSession): GameSession => ({
+        const patchChainStart = (prev: GameSession): GameSession => isStaleChainRoundEvent(prev, event) ? prev : ({
           ...prev,
           status: prev.isChainGame ? "PLAYING" : prev.status,
           roundIndex: event.roundIndex ?? prev.roundIndex,

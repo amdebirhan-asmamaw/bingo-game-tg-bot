@@ -306,7 +306,9 @@ export function evaluateTelebirrReceipt(
   const creditedPartyName = fields.creditedPartyName.trim().slice(0, 200);
   const creditedPartyAccountNo = fields.creditedPartyAccountNo.trim().slice(0, 60);
 
-  // Backend TelebirrClientReceiptDto requires all 5 fields to be non-empty.
+  // Backend TelebirrClientReceiptDto requires all 5 fields to be non-empty. Mobile parity
+  // (`TelebirrReceiptPreview.isValid` + `DepositSubmissionPreparer`): a receipt that loaded
+  // but is missing a field blocks the submit; only a failed lookup is "unavailable".
   if (
     !invoiceNumber ||
     !transactionStatus ||
@@ -314,7 +316,7 @@ export function evaluateTelebirrReceipt(
     !creditedPartyName ||
     !creditedPartyAccountNo
   ) {
-    return { status: "previewUnavailable" };
+    return { status: "invalidReceipt" };
   }
 
   return {

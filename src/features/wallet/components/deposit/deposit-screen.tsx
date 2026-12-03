@@ -218,7 +218,14 @@ export function DepositScreen() {
               />
             )}
 
-            {state.duplicate ? (
+            {state.duplicate?.own ? (
+              <p
+                role="status"
+                className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+              >
+                {t("depositRefOwnSubmitted")}
+              </p>
+            ) : state.duplicate ? (
               <p
                 role="alert"
                 className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] font-semibold text-rose-600 dark:text-rose-400"
