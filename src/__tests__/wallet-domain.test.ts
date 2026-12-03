@@ -8,6 +8,12 @@ import amMessages from "../messages/am.json";
 import omMessages from "../messages/om.json";
 import tiMessages from "../messages/ti.json";
 import {
+  DEFAULT_CBE_RECEIPT_BASE_URL,
+  DEFAULT_TELEBIRR_RECEIPT_BASE_URL,
+  resolveTelebirrReceiptBaseUrl,
+} from "../config/deposit-config";
+import { appConfig } from "../config/app-config";
+import {
   DEFAULT_BFF_DEPOSIT_CHECK_TIMEOUT_MS,
   DEFAULT_BFF_DEPOSIT_CREATE_TIMEOUT_MS,
   DEFAULT_BFF_TIMEOUT_MS,
@@ -314,4 +320,15 @@ test("DepositGuide normalizes bare 11-char YouTube IDs to a watch URL instead of
   );
 
   assert.match(html, /href="https:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ"/);
+});
+
+test("deposit config constants & Telebirr receipt URL resolver match mobile defaults", () => {
+  assert.equal(appConfig.telebirrReceiptBaseUrl, DEFAULT_TELEBIRR_RECEIPT_BASE_URL);
+  assert.equal(appConfig.cbeReceiptBaseUrl, DEFAULT_CBE_RECEIPT_BASE_URL);
+  assert.equal(resolveTelebirrReceiptBaseUrl({}), DEFAULT_TELEBIRR_RECEIPT_BASE_URL);
+  assert.equal(resolveTelebirrReceiptBaseUrl({ TELEBIRR_RECEIPT_BASE_URL: "  " }), DEFAULT_TELEBIRR_RECEIPT_BASE_URL);
+  assert.equal(
+    resolveTelebirrReceiptBaseUrl({ TELEBIRR_RECEIPT_BASE_URL: "https://receipt.example.com/path///" }),
+    "https://receipt.example.com/path",
+  );
 });

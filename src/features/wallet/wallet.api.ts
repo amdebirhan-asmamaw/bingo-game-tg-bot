@@ -1,3 +1,4 @@
+import { DEFAULT_TELEBIRR_RECEIPT_BASE_URL } from "@/config/deposit-config";
 import { apiClient } from "@/lib/http/api-client";
 import type { PaginatedResponse } from "@/types/pagination.types";
 import {
@@ -19,7 +20,6 @@ import {
   type WithdrawalRecord,
 } from "./wallet.types";
 
-const DEFAULT_TELEBIRR_RECEIPT_BASE_URL = "https://transactioninfo.ethiotelecom.et/receipt";
 /** Slightly above BFF upstream timeouts (65s/50s) so the browser receives structured 504s. */
 const DEPOSIT_CREATE_TIMEOUT_MS = 70_000;
 const DEPOSIT_CHECK_TIMEOUT_MS = 55_000;

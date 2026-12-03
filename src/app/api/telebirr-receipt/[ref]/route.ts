@@ -3,6 +3,7 @@ import {
   applySessionCookieUpdates,
   resolveServerAccessToken,
 } from "@/lib/auth/bff-session";
+import { resolveTelebirrReceiptBaseUrl } from "@/config/deposit-config";
 import { resolveTelebirrReceiptFetchTimeoutMs } from "@/lib/auth/bff-timeouts";
 import { extractTelebirrReceipt } from "@/features/wallet/domain/telebirr-receipt";
 import { parseReceiptHtml } from "@/lib/telebirr/receipt-html";
@@ -15,9 +16,7 @@ import { parseReceiptHtml } from "@/lib/telebirr/receipt-html";
  */
 export const runtime = "nodejs";
 
-const RECEIPT_BASE_URL = (
-  process.env.TELEBIRR_RECEIPT_BASE_URL || "https://transactioninfo.ethiotelecom.et/receipt"
-).replace(/\/+$/, "");
+const RECEIPT_BASE_URL = resolveTelebirrReceiptBaseUrl();
 const REF_PATTERN = /^[A-Z0-9]{6,20}$/;
 const CACHE_OK_TTL_MS = 5 * 60_000;
 const CACHE_NOT_FOUND_TTL_MS = 20_000;

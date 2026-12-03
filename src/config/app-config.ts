@@ -1,3 +1,8 @@
+import {
+  DEFAULT_CBE_RECEIPT_BASE_URL,
+  DEFAULT_TELEBIRR_RECEIPT_BASE_URL,
+} from "./deposit-config";
+
 /**
  * The socket must use the page's security level: an `http://` socket URL inside the
  * HTTPS Telegram webview is blocked as mixed content, which silently leaves the app on
@@ -23,4 +28,6 @@ export const appConfig = {
   /** Raw value; use `resolveSocketUrl` at connect time (needs the page protocol). */
   socketUrl: process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000",
   tmaUrl: process.env.NEXT_PUBLIC_TMA_URL || "http://localhost:3000",
+  telebirrReceiptBaseUrl: DEFAULT_TELEBIRR_RECEIPT_BASE_URL,
+  cbeReceiptBaseUrl: DEFAULT_CBE_RECEIPT_BASE_URL,
 } as const;

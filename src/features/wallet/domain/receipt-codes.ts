@@ -2,8 +2,9 @@
  * Deposit reference normalization, ported from the mobile app
  * (deposit_receipt_code.dart / cbe_manual_receipt_reference.dart).
  */
+import { DEFAULT_CBE_RECEIPT_BASE_URL } from "@/config/deposit-config";
 
-export const DEFAULT_CBE_RECEIPT_BASE_URL = "https://mbreciept.cbe.com.et/receipt";
+export { DEFAULT_CBE_RECEIPT_BASE_URL };
 
 const TELEBIRR_RECEIPT_CODE_PATTERN = /^[A-Z0-9]{6,20}$/;
 const CBE_RECEIPT_REFERENCE_PATTERN = /^[A-Za-z0-9-]{6,120}$/;
