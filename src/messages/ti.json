@@ -117,6 +117,7 @@
     "depositChooseProviderHint": "መጀመርያ ኣቕራቢ ምረጹ። ናይቲ ኣቕራቢ ሕሳብን ፎርምን ጥራይ ክረአ እዩ።",
     "depositConfigUnavailableMessage": "ኣገባባት ክፍሊት ምጽዓን ኣይተኻእለን። በጃኹም እንደገና ፈትኑ።",
     "depositConfigUnavailableTitle": "ኣታዊ ንግዚኡ ኣይርከብን",
+    "depositClipboardFailed": "ብኣውቶማቲክ ክቅዳሕ ኣይተኻእለን። ነቲ ቁጽሪ ብኢድኩም ቅድሑ።",
     "depositCopyAccount": "ሕሳብ ቅዳሕ",
     "depositCopyThenSend": "ቁጽሪ ቅዳሕ፣ ድሕሪኡ ብዝመረጽካዮ ኣቕራቢ ጥራይ ልኣኹ።",
     "depositCreatedRow": "ተፈጢሩ: {date}",

@@ -117,6 +117,7 @@
     "depositChooseProviderHint": "Dura dhiyeessaa tokko filadhu. Akkaawuntii fi unka dhiyeessaa sanaa qofa ni mul'ata.",
     "depositConfigUnavailableMessage": "Mala kaffaltii fe'uu hin dandeenye. Mee irra deebi'ii yaali.",
     "depositConfigUnavailableTitle": "Galchichi yeroof hin argamu",
+    "depositClipboardFailed": "Ofumaan waraabuu hin dandeenye. Lakkoofsa harkaadhaan waraabi.",
     "depositCopyAccount": "Akkaawuntii waraabi",
     "depositCopyThenSend": "Lakkoofsa copy godhi, sana booda dhiyeessaa filatte qofa irraa ergi.",
     "depositCreatedRow": "Uumame: {date}",

@@ -82,6 +82,16 @@ function RoundTitle({ round }: { round: AllRoundsWinnerGroup }) {
  * - cancels auto-close immediately on user interaction;
  * - renders `BottomSheet` while mounted so loading/error states stay visible.
  */
+function sliceBallsThroughWinningNumber(
+  calledBalls: WinnerPatternContext["calledBalls"],
+  winningNumber: number | null | undefined,
+): WinnerPatternContext["calledBalls"] {
+  if (!calledBalls?.length || winningNumber == null) return calledBalls;
+  const ordered = [...calledBalls].sort((a, b) => a.order - b.order);
+  const idx = ordered.findIndex((b) => b.number === winningNumber);
+  return idx >= 0 ? ordered.slice(0, idx + 1) : ordered;
+}
+
 export function WinnerDialog({
   results,
   sessionId,
@@ -363,7 +373,20 @@ export function WinnerDialog({
                     isLoading={allRoundsLoading || isLoadingResults}
                     onPendingChipTap={retryAll}
                     onUserInteract={markInteracted}
-                    context={{ ruleKey: selectedRound.gameRuleKey ?? ruleKey, calledBalls }}
+                    context={{
+                      ruleKey: selectedRound.gameRuleKey ?? ruleKey,
+                      calledBalls: sliceBallsThroughWinningNumber(
+                        calledBalls,
+                        selectedRound.winningBallNumber ??
+                          activeResultsForRound.find((r) => r.lastCalledNumber?.number != null)?.lastCalledNumber
+                            ?.number,
+                      ),
+                      winningBallNumber:
+                        selectedRound.winningBallNumber ??
+                        activeResultsForRound.find((r) => r.lastCalledNumber?.number != null)?.lastCalledNumber
+                          ?.number ??
+                        null,
+                    }}
                   />
                 </>
               ) : allRoundsLoading || isLoadingResults ? (
@@ -508,7 +531,22 @@ export function WinnerDialog({
           <WinnerBoardsPager
             key={`round-${focusedCartelaNumber ?? "first"}`}
             results={results}
-            context={{ ruleKey, calledBalls }}
+            context={{
+              ruleKey,
+              calledBalls: sliceBallsThroughWinningNumber(
+                calledBalls,
+                (activeRoundIndex != null
+                  ? allRounds.find((r) => r.roundIndex === activeRoundIndex)?.winningBallNumber
+                  : undefined) ??
+                  results.find((r) => r.lastCalledNumber?.number != null)?.lastCalledNumber?.number,
+              ),
+              winningBallNumber:
+                (activeRoundIndex != null
+                  ? allRounds.find((r) => r.roundIndex === activeRoundIndex)?.winningBallNumber
+                  : undefined) ??
+                results.find((r) => r.lastCalledNumber?.number != null)?.lastCalledNumber?.number ??
+                null,
+            }}
             pendingNumbers={pendingNumbers}
             initialCartelaNumber={focusedCartelaNumber}
             isLoading={isLoadingResults}

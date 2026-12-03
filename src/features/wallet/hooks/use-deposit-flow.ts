@@ -92,6 +92,7 @@ type Action =
   | { type: "setCancelling"; value: boolean }
   | { type: "setDuplicate"; duplicate: State["duplicate"] }
   | { type: "prefillFromCancelled"; provider: PaymentProvider; amount: string; reference: string }
+  | { type: "prefillFromRejected"; provider: PaymentProvider; amount: string; reference: string }
   | { type: "resetAfterSuccess" };
 
 const initialState: State = {
@@ -118,6 +119,24 @@ function clearTransientCardOnEdit(card: DepositCard): DepositCard {
   return card;
 }
 
+function prefillManualRetryState(
+  state: State,
+  action: { provider: PaymentProvider; amount: string; reference: string },
+): State {
+  return {
+    ...state,
+    provider: action.provider,
+    mode: "manual",
+    smartText: "",
+    amount: action.amount,
+    reference: action.reference,
+    touched: { amount: false, reference: false },
+    errors: {},
+    duplicate: null,
+    card: { kind: "none" },
+  };
+}
+
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "selectProvider":
@@ -133,7 +152,7 @@ function reducer(state: State, action: Action): State {
     case "setMode":
       return {
         ...state,
-        mode: action.mode,
+        mode: action.mode === "smart" && !supportsSmartDeposit(state.provider) ? "manual" : action.mode,
         ...(action.prefillAmount !== undefined ? { amount: action.prefillAmount } : {}),
         ...(action.prefillReference !== undefined ? { reference: action.prefillReference } : {}),
         touched: { amount: false, reference: false },
@@ -180,18 +199,8 @@ function reducer(state: State, action: Action): State {
     case "setDuplicate":
       return { ...state, duplicate: action.duplicate };
     case "prefillFromCancelled":
-      return {
-        ...state,
-        provider: action.provider,
-        mode: "manual",
-        smartText: "",
-        amount: action.amount,
-        reference: action.reference,
-        touched: { amount: false, reference: false },
-        errors: {},
-        duplicate: null,
-        card: { kind: "none" },
-      };
+    case "prefillFromRejected":
+      return prefillManualRetryState(state, action);
     case "resetAfterSuccess":
       return {
         ...state,
@@ -606,6 +615,7 @@ export function useDepositFlow(userId: string | null) {
     if (!stored) {
       try {
         const recent = await walletApi.getMyDeposits(1, 5);
+        if (cardRef.current.kind !== "none") return;
         const pendingDeposit = recent.items.find(
           (item) => item.status === "PENDING" && isPaymentProvider(item.provider),
         );
@@ -616,6 +626,7 @@ export function useDepositFlow(userId: string | null) {
               pendingDeposit.transactionRef,
             )
             .catch(() => null);
+          if (cardRef.current.kind !== "none") return;
           if (active) {
             showPendingAttempt(active);
           } else {
@@ -880,12 +891,16 @@ export function useDepositFlow(userId: string | null) {
       const card = cardRef.current;
       const matches =
         (card.kind === "submitted" &&
-          (payload.id === card.depositId || payload.transactionRef === card.transactionRef)) ||
+          (payload.id === card.depositId ||
+            (payload.transactionRef === card.transactionRef &&
+              (!payload.provider || payload.provider === card.provider)))) ||
         (card.kind === "verificationPending" &&
-          payload.transactionRef === card.attempt.transactionRef) ||
+          payload.transactionRef === card.attempt.transactionRef &&
+          (!payload.provider || payload.provider === card.attempt.provider)) ||
         (card.kind === "underReview" &&
           payload.transactionRef &&
-          payload.transactionRef === card.transactionRef);
+          payload.transactionRef === card.transactionRef &&
+          (!payload.provider || payload.provider === card.provider));
       if (!matches) return;
 
       const meta: DepositSummaryMeta = {
@@ -1139,18 +1154,51 @@ export function useDepositFlow(userId: string | null) {
 
   const retryFromCard = useCallback(() => {
     const current = cardRef.current;
-    if (current.kind === "rejected" && current.retryLabel === "tryAgain") {
-      dispatch({ type: "setCard", card: { kind: "none" } });
-      void submit();
-      return;
+    if (current.kind === "rejected") {
+      if (current.retryLabel === "tryAgain") {
+        if (
+          state.provider !== null &&
+          (state.reference.trim().length > 0 || state.smartText.trim().length > 0)
+        ) {
+          dispatch({ type: "setCard", card: { kind: "none" } });
+          void submit();
+          return;
+        }
+        if (current.provider && isPaymentProvider(current.provider)) {
+          dispatch({
+            type: "prefillFromRejected",
+            provider: current.provider,
+            amount: current.amount ?? "",
+            reference: current.transactionRef ?? "",
+          });
+          return;
+        }
+      }
+      if (
+        current.provider &&
+        isPaymentProvider(current.provider) &&
+        (state.provider === null ||
+          state.provider !== current.provider ||
+          !state.reference.trim() ||
+          !state.amount.trim())
+      ) {
+        dispatch({
+          type: "prefillFromRejected",
+          provider: current.provider,
+          amount: current.amount ?? state.amount,
+          reference: current.transactionRef ?? state.reference,
+        });
+        return;
+      }
     }
     dispatch({ type: "setCard", card: { kind: "none" } });
-  }, [submit]);
+  }, [submit, state.provider, state.reference, state.smartText, state.amount]);
 
   const canSubmit =
     Boolean(state.provider) &&
     Boolean(providerConfig) &&
     state.card.kind !== "verifying" &&
+    state.card.kind !== "verificationPending" &&
     state.card.kind !== "underReview" &&
     effectiveReference.trim().length > 0 &&
     validateDepositAmount(effectiveAmount) === null &&
@@ -1177,7 +1225,10 @@ export function useDepositFlow(userId: string | null) {
     },
     setMode: (mode: DepositMode) => {
       idempotencyKeyRef.current = null;
-      dispatch({ type: "setMode", mode });
+      dispatch({
+        type: "setMode",
+        mode: mode === "smart" && !supportsSmartDeposit(state.provider) ? "manual" : mode,
+      });
     },
     switchToManualFromSmart,
     setSmartText: (value: string) => {

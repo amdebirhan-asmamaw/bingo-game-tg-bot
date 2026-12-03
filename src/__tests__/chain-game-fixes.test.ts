@@ -6,11 +6,15 @@ import {
   resolveChainRoundBaseline,
 } from "../features/games/chain-round-armed";
 import { chainPrizeSummary } from "../features/games/chain-prizes";
-import { chainInterRoundResults } from "../features/games/chain-round-results";
-import { mapWinnerResult } from "../features/games/games.mappers";
-import type { SessionWinnerResult } from "../features/games/games.types";
+import {
+  chainInterRoundResults,
+  normalizeChainPlayableCartelas,
+} from "../features/games/chain-round-results";
+import { mapSession, mapWinnerResult, mergeSessionViews } from "../features/games/games.mappers";
+import type { GameSession, SessionWinnerResult } from "../features/games/games.types";
 import { initialLiveState, liveGameReducer } from "../features/games/live-state-engine";
 import { resolveWinnerPatternCells } from "../features/games/winner-pattern-cells";
+import { buildAllRoundsWinnerGroups } from "../features/games/winner-results-display";
 
 // Columns B..O, rows top→bottom; 0 is the FREE cell. Row 0 = 1 16 31 46 61.
 const MATRIX = [
@@ -151,4 +155,138 @@ test("winner pattern cells: server cells, then numbers, then the round rule", ()
   for (const idx of [0, 1, 3, 4]) assert.ok(cells.includes(idx), `cell ${idx} highlighted`);
   // Nothing to go on: no fabricated pattern.
   assert.deepEqual(resolveWinnerPatternCells(winner()), []);
+
+  // Context winningBallNumber fallback truncates later balls from Round 2/3.
+  const round1AndLaterBalls = [1, 16, 31, 46, 61, 2, 17, 32, 47, 62].map((number, i) => ({
+    number,
+    order: i + 1,
+  }));
+  const scopedCells = resolveWinnerPatternCells(winner(), {
+    ruleKey: "ONE_LINE",
+    calledBalls: round1AndLaterBalls,
+    winningBallNumber: 61,
+  });
+  for (const idx of [0, 1, 3, 4]) assert.ok(scopedCells.includes(idx));
+  assert.ok(!scopedCells.includes(5));
+});
+
+test("mergeSessionViews lets Chain Game PLAYING on Round 2 beat stale WINNER_WINDOW on Round 1", () => {
+  const opsStale = {
+    id: "sess-chain-1",
+    slotId: "slot-1",
+    playCode: "CH-1",
+    gameType: "ONE_LINE",
+    category: "CHAIN_GAME",
+    isChainGame: true,
+    isBigGame: false,
+    isBonus: false,
+    ruleType: "ONE_LINE",
+    entryFee: 50,
+    prizeAmount: 1500,
+    roundIndex: 1,
+    currentRound: 1,
+    roundCount: 3,
+    status: "WINNER_WINDOW",
+    winnerWindowEndsAt: "2026-12-03T10:01:00.000Z",
+    roundPausedUntil: null,
+    roundResults: [],
+    calledNumbersCount: 15,
+    registeredCartelasCount: 20,
+  } as unknown as GameSession;
+
+  const detailRound2 = {
+    ...opsStale,
+    status: "PLAYING" as const,
+    roundIndex: 2,
+    currentRound: 2,
+    winnerWindowEndsAt: null,
+    roundPausedUntil: "2026-12-03T10:01:20.000Z",
+    roundResults: [
+      {
+        roundIndex: 1,
+        prizeAmount: "500",
+        outcome: "WON",
+        winners: [{ cartelaNumber: 7, amount: "500" }],
+      },
+    ],
+  } as unknown as GameSession;
+
+  const merged = mergeSessionViews(opsStale, detailRound2)!;
+  assert.equal(merged.status, "PLAYING");
+  assert.equal(merged.roundIndex, 2);
+  assert.equal(merged.roundPausedUntil, "2026-12-03T10:01:20.000Z");
+
+  // Omitted roundPausedUntil from partial ops payload never overwrites an active pause on the same round.
+  const partialOps = mapSession({
+    id: "sess-chain-1",
+    status: "PLAYING",
+    category: "CHAIN_GAME",
+    isChainGame: true,
+    roundIndex: 2,
+    currentRound: 2,
+    roundCount: 3,
+    calledNumbersCount: 16,
+  });
+  const mergedWithPausePreserved = mergeSessionViews(partialOps, detailRound2)!;
+  assert.equal(mergedWithPausePreserved.roundPausedUntil, "2026-12-03T10:01:20.000Z");
+});
+
+test("buildAllRoundsWinnerGroups preserves per-round winningBallLetter/Number and normalizes cartelas only on authoritative advance", () => {
+  const groups = buildAllRoundsWinnerGroups({
+    isChainGame: true,
+    roundCount: 3,
+    chainPlan: [
+      {
+        roundIndex: 1,
+        prizeAmount: 300,
+        outcome: "WON",
+        state: "WON",
+        isDecided: true,
+        winningBallLetter: "O",
+        winningBallNumber: 61,
+        winners: [{ gameCartelaId: "gc-1", cartelaNumber: 7, amount: 300 }],
+      },
+      {
+        roundIndex: 3,
+        prizeAmount: 700,
+        outcome: "WON",
+        state: "WON",
+        isDecided: true,
+        winningBallLetter: "B",
+        winningBallNumber: 5,
+        winners: [{ gameCartelaId: "gc-3", cartelaNumber: 12, amount: 700 }],
+      },
+    ],
+    activeRoundIndex: 3,
+    activeResults: [winner({ gameCartelaId: "gc-3", cartelaNumber: 12 })],
+  });
+
+  assert.equal(groups.find((g) => g.roundIndex === 1)?.winningBallNumber, 61);
+  assert.equal(groups.find((g) => g.roundIndex === 3)?.winningBallNumber, 5);
+
+  const cards = [{ id: "gc-1", cartelaNumber: 7, status: "WINNER" as const }];
+  // Speculative round 2 with roundResults: [] and roundPausedUntil: null keeps WINNER.
+  assert.equal(
+    normalizeChainPlayableCartelas(cards, {
+      isChainGame: true,
+      status: "PLAYING",
+      roundIndex: 2,
+      currentRound: 2,
+      roundPausedUntil: null,
+      roundResults: [],
+    })[0].status,
+    "WINNER",
+  );
+  // Once round 1 is decided, round 1 winner becomes REGISTERED again.
+  assert.equal(
+    normalizeChainPlayableCartelas(cards, {
+      isChainGame: true,
+      status: "PLAYING",
+      roundIndex: 2,
+      currentRound: 2,
+      roundPausedUntil: null,
+      roundResults: [{ roundIndex: 1, prizeAmount: 300, outcome: "WON", isDecided: true }],
+    })[0].status,
+    "REGISTERED",
+  );
 });

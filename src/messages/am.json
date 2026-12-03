@@ -117,6 +117,7 @@
     "depositChooseProviderHint": "መጀመሪያ አቅራቢ ይምረጡ። የዚያ አቅራቢ ሂሳብና ቅጽ ብቻ ይታያል።",
     "depositConfigUnavailableMessage": "የክፍያ ዘዴዎችን መጫን አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
     "depositConfigUnavailableTitle": "ገቢ ማድረግ አሁን አይገኝም",
+    "depositClipboardFailed": "በራስ-ሰር መቅዳት አልተቻለም። ቁጥሩን በእጅ ይቅዱ።",
     "depositCopyAccount": "ሂሳብ ቅዳ",
     "depositCopyThenSend": "ቁጥሩን ቅዱ፣ ከዚያ በመረጡት አቅራቢ ብቻ ይላኩ።",
     "depositCreatedRow": "ተፈጥሯል: {date}",

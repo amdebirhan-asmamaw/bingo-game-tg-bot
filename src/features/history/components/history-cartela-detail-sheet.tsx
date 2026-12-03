@@ -25,6 +25,7 @@ export interface HistoryCartelaWin {
   roundIndex: number | null;
   ruleKey: string | null;
   ruleName: string | null;
+  winningBallNumber?: number | null;
   result: SessionWinnerResult;
 }
 
@@ -114,7 +115,7 @@ export function HistoryCartelaDetailSheet({
   );
 
   // A winner is shown at the moment it won; non-winners with every called ball.
-  const winningNumber = win?.result.lastCalledNumber?.number ?? null;
+  const winningNumber = win?.result.lastCalledNumber?.number ?? win?.winningBallNumber ?? null;
   const cutoffOrder =
     winningNumber != null ? orderedBalls.find((b) => b.number === winningNumber)?.order : undefined;
 
@@ -135,9 +136,13 @@ export function HistoryCartelaDetailSheet({
   const patternList = useMemo(
     () =>
       effectiveWinResult
-        ? resolveWinnerPatternCells(effectiveWinResult, { ruleKey, calledBalls: orderedBalls })
+        ? resolveWinnerPatternCells(effectiveWinResult, {
+            ruleKey,
+            calledBalls: visibleBalls,
+            winningBallNumber: winningNumber,
+          })
         : [],
-    [effectiveWinResult, ruleKey, orderedBalls],
+    [effectiveWinResult, ruleKey, visibleBalls, winningNumber],
   );
   const patternCells = useMemo(() => new Set(patternList), [patternList]);
   const patternOverlay = useMemo(

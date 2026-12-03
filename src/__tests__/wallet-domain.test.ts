@@ -287,3 +287,31 @@ test("DepositStatusCard renders retry guidance for fixable rejections", () => {
   assert.match(html, /Fix and submit again/);
   assert.match(html, /You can fix the details and submit again/);
 });
+
+test("looksLikeCbeInput rejects mixed Telebirr SMS code even without trailing spaces", () => {
+  const mixed = "Ref: DL45XYZ789. FT26152ZN0XY ETB 500.00";
+  const parsed = parseCbeSmartDepositInput(mixed);
+  assert.equal(parsed.status, "incomplete");
+});
+
+test("DepositGuide normalizes bare 11-char YouTube IDs to a watch URL instead of relative href", () => {
+  const IntlProvider = NextIntlClientProvider as React.ComponentType<{
+    locale: string;
+    messages: typeof enMessages;
+    children?: React.ReactNode;
+  }>;
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      IntlProvider,
+      { locale: "en", messages: enMessages },
+      React.createElement(DepositGuide, {
+        provider: "TELEBIRR",
+        guideVideoUrl: "dQw4w9WgXcQ",
+        defaultTab: "video",
+      }),
+    ),
+  );
+
+  assert.match(html, /href="https:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ"/);
+});

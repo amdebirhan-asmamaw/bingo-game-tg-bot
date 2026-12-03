@@ -7,6 +7,8 @@ export interface WinnerPatternContext {
   ruleKey?: string | null;
   /** Called balls of the session; only those up to the winning ball are used. */
   calledBalls?: readonly { number: number; order: number }[] | null;
+  /** Fallback winning ball number for older/cached rounds lacking `lastCalledNumber`. */
+  winningBallNumber?: number | null;
 }
 
 /**
@@ -30,10 +32,12 @@ export function resolveWinnerPatternCells(
 
   const balls = context.calledBalls;
   if (!context.ruleKey || !balls?.length) return [];
-  const winningNumber = result.lastCalledNumber?.number;
-  const winningOrder = balls.find((b) => b.number === winningNumber)?.order;
+  const orderedBalls = [...balls].sort((a, b) => a.order - b.order);
+  const winningNumber = result.lastCalledNumber?.number ?? context.winningBallNumber ?? null;
+  const winningOrder =
+    winningNumber != null ? orderedBalls.find((b) => b.number === winningNumber)?.order : undefined;
   const called = new Set(
-    balls.filter((b) => winningOrder == null || b.order <= winningOrder).map((b) => b.number),
+    orderedBalls.filter((b) => winningOrder == null || b.order <= winningOrder).map((b) => b.number),
   );
   const marked = new Set<number>([FREE_CELL_INDEX]);
   cells.forEach((n, idx) => {

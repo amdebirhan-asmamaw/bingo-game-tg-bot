@@ -121,14 +121,39 @@ export function mergeRoundWinnerRows(
  * claim moves the session to WINNER_WINDOW first — so any WINNER status there is a
  * stale cache entry (mobile `normalizeChainPlayableCartelas`). BLOCKED stays blocked.
  */
+function hasDecidedRoundBefore(
+  roundResults: GameSession["roundResults"] | undefined,
+  round: number,
+): boolean {
+  if (!roundResults?.length) return false;
+  return roundResults.some(
+    (r) =>
+      r.roundIndex < round &&
+      (r.isDecided ??
+        (r.outcome === "WON" ||
+          r.outcome === "NO_WINNER" ||
+          r.outcome === "FORFEITED" ||
+          r.state === "WON" ||
+          r.state === "NO_WINNER" ||
+          r.state === "FORFEITED")),
+  );
+}
+
 export function normalizeChainPlayableCartelas<C extends Pick<Cartela, "status"> & { id?: string; cartelaNumber?: number }>(
   cartelas: C[],
-  session: Pick<GameSession, "isChainGame" | "status" | "roundIndex" | "currentRound">,
+  session: Pick<GameSession, "isChainGame" | "status" | "roundIndex" | "currentRound"> &
+    Partial<Pick<GameSession, "roundPausedUntil" | "roundResults">>,
   finalRoundWinners?: readonly Pick<SessionWinnerResult, "gameCartelaId" | "cartelaNumber">[],
 ): C[] {
   if (!session.isChainGame) return cartelas;
   const round = session.roundIndex ?? session.currentRound ?? 1;
   if (session.status === "PLAYING" && round > 1) {
+    const authoritativeAdvance =
+      session.roundPausedUntil != null ||
+      (session.roundResults != null
+        ? hasDecidedRoundBefore(session.roundResults, round)
+        : session.roundPausedUntil === undefined);
+    if (!authoritativeAdvance) return cartelas;
     if (!cartelas.some((c) => c.status === "WINNER")) return cartelas;
     return cartelas.map((c) => (c.status === "WINNER" ? { ...c, status: "REGISTERED" as const } : c));
   }

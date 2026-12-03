@@ -9,6 +9,7 @@ import { getLocalNotificationPreferences } from "@/features/notifications/notifi
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { normalizeWallet, walletApi } from "./wallet.api";
+import { walletStorage } from "./wallet-storage";
 import type { CreateDepositDto, CreateWithdrawalDto, WalletInfo } from "./wallet.types";
 
 export const walletKeys = {
@@ -46,6 +47,8 @@ export function invalidateWalletBalance(queryClient: QueryClient): void {
  */
 export function WalletRealtimeSync(): null {
   const t = useTranslations();
+  const { data: session } = useSession();
+  const userId = session?.user?.id;
   const isEnabled = useIsWalletEnabled();
   const queryClient = useQueryClient();
 
@@ -72,14 +75,22 @@ export function WalletRealtimeSync(): null {
       const payload = (Array.isArray(raw) ? raw[0] : raw) as {
         status?: string;
         message?: string;
+        rejectionReason?: string;
       } | null;
       const status = typeof payload?.status === "string" ? payload.status.toUpperCase() : "";
+      if (
+        userId &&
+        (status === "APPROVED" || status === "COMPLETED" || status === "REJECTED")
+      ) {
+        walletStorage.clearPendingAttempt(userId);
+      }
       if (getLocalNotificationPreferences().depositStatusAlert) {
         if (status === "APPROVED" || status === "COMPLETED") {
           const msg = payload?.message || t("toastDepositApproved");
           toast.success(msg);
         } else if (status === "REJECTED") {
-          const msg = payload?.message || t("toastDepositRejected");
+          const msg =
+            payload?.rejectionReason || payload?.message || t("toastDepositRejected");
           toast.error(msg);
         }
       }
@@ -113,7 +124,7 @@ export function WalletRealtimeSync(): null {
       // Reconnect resync: handled once for the whole app by `ReconnectResync`.
     ];
     return () => unsubs.forEach((unsub) => unsub());
-  }, [isEnabled, queryClient, t]);
+  }, [isEnabled, queryClient, t, userId]);
 
   return null;
 }

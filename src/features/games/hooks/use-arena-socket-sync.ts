@@ -447,13 +447,42 @@ export function useArenaSocketSync({
         const event = parseChainRound(payload);
         if (!event || event.sessionId !== sessionId) return;
         dispatch({ type: "CHAIN_ROUND_BOUNDARY", round: event.roundIndex });
-        const patchChainFinish = (prev: GameSession): GameSession => ({
-          ...prev,
-          roundIndex: event.roundIndex ?? prev.roundIndex,
-          roundPrizeAmount: event.roundPrizeAmount ?? prev.roundPrizeAmount,
-          roundPausedUntil: event.pausedUntil,
-          winnerWindowEndsAt: null,
-        });
+        const patchChainFinish = (prev: GameSession): GameSession => {
+          const finishedRound = event.finishedRoundIndex;
+          const existingRounds = prev.roundResults ?? [];
+          const hasFinishedRound =
+            finishedRound != null && existingRounds.some((r) => r.roundIndex === finishedRound);
+          const nextRoundResults =
+            finishedRound != null && !hasFinishedRound
+              ? [
+                  ...existingRounds,
+                  {
+                    roundIndex: finishedRound,
+                    prizeAmount: event.roundPrizeAmount ?? prev.roundPrizeAmount ?? 0,
+                    outcome: event.winners.length > 0 ? "WON" : "NO_WINNER",
+                    state: event.winners.length > 0 ? "WON" : "NO_WINNER",
+                    isDecided: true,
+                    winners: event.winners.map((w) => ({
+                      gameCartelaId: w.cartelaId,
+                      cartelaNumber: w.cartelaNumber,
+                      amount: w.amount ?? 0,
+                      owner: w.owner,
+                    })),
+                  },
+                ]
+              : existingRounds;
+          return {
+            ...prev,
+            status: prev.isChainGame ? "PLAYING" : prev.status,
+            roundIndex: event.roundIndex ?? prev.roundIndex,
+            currentRound: event.roundIndex ?? prev.currentRound,
+            roundPrizeAmount: event.roundPrizeAmount ?? prev.roundPrizeAmount,
+            roundPausedUntil: event.pausedUntil,
+            nextAutoCallAt: null,
+            winnerWindowEndsAt: null,
+            roundResults: nextRoundResults,
+          };
+        };
         patchSessionEverywhere(queryClient, sessionId, patchChainFinish);
         latestRef.current.onChainRoundFinished?.(event);
         invalidate(
@@ -476,7 +505,9 @@ export function useArenaSocketSync({
         dispatch({ type: "WINNER_WINDOW", endsAt: null });
         const patchChainStart = (prev: GameSession): GameSession => ({
           ...prev,
+          status: prev.isChainGame ? "PLAYING" : prev.status,
           roundIndex: event.roundIndex ?? prev.roundIndex,
+          currentRound: event.roundIndex ?? prev.currentRound,
           roundCount: event.roundCount ?? prev.roundCount,
           roundPrizeAmount: event.roundPrizeAmount ?? prev.roundPrizeAmount,
           roundPausedUntil: null,

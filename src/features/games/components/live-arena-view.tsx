@@ -158,7 +158,14 @@ function LiveArenaActiveSession({
   const { data: allMyCartelas = [], isLoading: cartelasLoading } = useMyCartelas(sessionId);
   // Earlier chain-round winners are playable again (mobile `normalizeChainPlayableCartelas`).
   // Keyed on primitives: the session object is replaced on every ball.
-  const { isChainGame: sessionIsChain, status: sessionStatus, roundIndex: sessionRoundIndex, currentRound: sessionCurrentRound } = session;
+  const {
+    isChainGame: sessionIsChain,
+    status: sessionStatus,
+    roundIndex: sessionRoundIndex,
+    currentRound: sessionCurrentRound,
+    roundPausedUntil: sessionRoundPausedUntil,
+    roundResults: sessionRoundResults,
+  } = session;
   const myCartelas = useMemo(
     () =>
       normalizeChainPlayableCartelas(
@@ -168,9 +175,20 @@ function LiveArenaActiveSession({
           status: sessionStatus,
           roundIndex: sessionRoundIndex,
           currentRound: sessionCurrentRound,
+          roundPausedUntil: sessionRoundPausedUntil,
+          roundResults: sessionRoundResults,
         },
       ),
-    [allMyCartelas, sessionId, sessionIsChain, sessionStatus, sessionRoundIndex, sessionCurrentRound],
+    [
+      allMyCartelas,
+      sessionId,
+      sessionIsChain,
+      sessionStatus,
+      sessionRoundIndex,
+      sessionCurrentRound,
+      sessionRoundPausedUntil,
+      sessionRoundResults,
+    ],
   );
   const myCartelaIds = useMemo(() => new Set(myCartelas.map((c) => c.id)), [myCartelas]);
 
@@ -183,8 +201,13 @@ function LiveArenaActiveSession({
     sessionId,
     isChainGame,
   );
+  const isTerminalReview =
+    session.status === "FINISHED" || session.status === "NO_WINNER";
   const currentRoundPlan = isChainGame
-    ? chainPlan?.find((r) => r.roundIndex === currentRound && !r.isDecided)
+    ? isTerminalReview
+      ? (chainPlan?.find((r) => r.roundIndex === currentRound) ??
+        [...(chainPlan ?? [])].reverse().find((r) => r.isDecided !== false))
+      : chainPlan?.find((r) => r.roundIndex === currentRound && !r.isDecided)
     : undefined;
   const rule =
     currentRoundPlan?.gameRule?.key ??
@@ -357,9 +380,10 @@ function LiveArenaActiveSession({
     chainPlanFetching,
     lastFinishedChainRound,
     myCartelas,
-    lastCalledNumber: latestCalledBall
-      ? { letter: latestCalledBall.letter, number: latestCalledBall.number }
-      : null,
+    lastCalledNumber:
+      !isChainGame && latestCalledBall
+        ? { letter: latestCalledBall.letter, number: latestCalledBall.number }
+        : null,
     onAutoShow: ({ kind, roundIndex, autoCloseAt }) => {
       setBoards((prev) =>
         kind === "interRound"

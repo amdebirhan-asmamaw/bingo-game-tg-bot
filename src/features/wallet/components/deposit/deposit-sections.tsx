@@ -17,6 +17,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { haptics } from "@/lib/telegram/haptics";
+import { openExternalLink } from "@/lib/telegram/telegram-sdk";
 import { formatEtb } from "@/lib/utils/money.util";
 import { DEPOSIT_MAX, DEPOSIT_MIN, formatLimit, type ValidationError } from "../../domain/wallet-limits";
 import type { SmartDepositParseResult } from "../../domain/smart-deposit-parsers";
@@ -61,7 +62,7 @@ export const SettlementAccountCard = memo(function SettlementAccountCard({
       await navigator.clipboard.writeText(value);
       toast.success(t("depositAccountCopied"));
     } catch {
-      toast.error(value);
+      toast.error(t("depositClipboardFailed"));
     }
   };
 
@@ -375,15 +376,18 @@ export function DepositManualSection({
 export function DepositGuide({
   provider,
   guideVideoUrl,
+  defaultTab = "steps",
 }: {
   provider: PaymentProvider;
   guideVideoUrl?: string | null;
+  defaultTab?: "steps" | "video";
 }) {
   const t = useTranslations("walletFlow");
-  const [tab, setTab] = useState<"steps" | "video">("steps");
+  const [tab, setTab] = useState<"steps" | "video">(defaultTab);
   const [zoomedStep, setZoomedStep] = useState<number | null>(null);
   const prefix = GUIDE_STEP_PREFIX[provider];
   const videoId = youtubeVideoIdFromUrl(guideVideoUrl);
+  const guideHref = videoId ? `https://www.youtube.com/watch?v=${videoId}` : guideVideoUrl;
 
   return (
     <div className={cn(walletCardClass, "space-y-3")}>
@@ -478,11 +482,14 @@ export function DepositGuide({
             </div>
           )}
 
-          {guideVideoUrl ? (
+          {guideHref ? (
             <a
-              href={guideVideoUrl}
+              href={guideHref}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => {
+                if (openExternalLink(guideHref)) e.preventDefault();
+              }}
               className="flex items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-raised py-2.5 text-[11px] font-black text-foreground transition hover:border-purple-500/40 dark:hover:border-amber-500/40"
             >
               <PlayCircle className="h-4 w-4 text-rose-500" aria-hidden="true" />

@@ -117,6 +117,7 @@
     "depositChooseProviderHint": "Pick one provider first. Only that provider’s account and form will appear.",
     "depositConfigUnavailableMessage": "We could not load payment methods. Please try again.",
     "depositConfigUnavailableTitle": "Deposits are unavailable",
+    "depositClipboardFailed": "Could not copy automatically. Copy the number manually.",
     "depositCopyAccount": "Copy account",
     "depositCopyThenSend": "Copy the number, then send from the same provider you selected.",
     "depositCreatedRow": "Created: {date}",

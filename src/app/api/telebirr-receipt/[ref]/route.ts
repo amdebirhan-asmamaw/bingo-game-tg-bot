@@ -19,7 +19,8 @@ const RECEIPT_BASE_URL = (
   process.env.TELEBIRR_RECEIPT_BASE_URL || "https://transactioninfo.ethiotelecom.et/receipt"
 ).replace(/\/+$/, "");
 const REF_PATTERN = /^[A-Z0-9]{6,20}$/;
-const CACHE_TTL_MS = 5 * 60_000;
+const CACHE_OK_TTL_MS = 5 * 60_000;
+const CACHE_NOT_FOUND_TTL_MS = 20_000;
 const CACHE_MAX_ENTRIES = 500;
 
 type LookupResult =
@@ -83,7 +84,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ ref: st
 
   const cached = cache.get(ref);
   let result: LookupResult;
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
+  const cacheTtlMs = cached?.result.ok ? CACHE_OK_TTL_MS : CACHE_NOT_FOUND_TTL_MS;
+  if (cached && Date.now() - cached.at < cacheTtlMs) {
     result = cached.result;
   } else {
     result = await lookup(ref);

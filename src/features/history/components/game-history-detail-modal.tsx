@@ -57,6 +57,8 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
           ...round,
           gameRuleKey: round.gameRuleKey ?? plan?.gameRule?.key ?? plan?.gameRuleKey ?? null,
           gameRuleName: round.gameRuleName ?? plan?.gameRule?.name ?? plan?.gameRuleName ?? null,
+          winningBallLetter: round.winningBallLetter ?? plan?.winningBallLetter ?? null,
+          winningBallNumber: round.winningBallNumber ?? plan?.winningBallNumber ?? null,
         };
       }),
     [chainRounds, chainPlan],
@@ -78,7 +80,13 @@ export function GameHistoryDetailModal({ entry, onClose }: GameHistoryDetailModa
     if (isChain) {
       rounds.forEach((round) =>
         round.winnerResults.forEach((result) =>
-          add({ roundIndex: round.roundIndex, ruleKey: round.gameRuleKey, ruleName: round.gameRuleName, result }),
+          add({
+            roundIndex: round.roundIndex,
+            ruleKey: round.gameRuleKey,
+            ruleName: round.gameRuleName,
+            winningBallNumber: round.winningBallNumber ?? null,
+            result,
+          }),
         ),
       );
     } else {

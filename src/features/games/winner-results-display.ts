@@ -185,6 +185,8 @@ export interface AllRoundsWinnerGroup {
   isForfeited: boolean;
   gameRuleKey: string | null;
   gameRuleName: string | null;
+  winningBallLetter?: string | null;
+  winningBallNumber?: number | null;
   prizeAmount: number;
   winnerResults: SessionWinnerResult[];
   pendingNumbers: number[];
@@ -260,6 +262,8 @@ export function buildAllRoundsWinnerGroups({
       isForfeited: (round.outcome ?? round.status) === "FORFEITED",
       gameRuleKey: round.gameRuleKey ?? null,
       gameRuleName: round.gameRuleName ?? null,
+      winningBallLetter: round.winningBallLetter ?? null,
+      winningBallNumber: round.winningBallNumber ?? null,
       prizeAmount: Number(round.prizeAmount ?? 0),
       winnerResults: round.winnerResults,
       pendingNumbers: [],
@@ -292,6 +296,8 @@ export function buildAllRoundsWinnerGroups({
         isForfeited,
         gameRuleKey: plan.gameRule?.key ?? plan.gameRuleKey ?? null,
         gameRuleName: plan.gameRule?.name ?? plan.gameRuleName ?? null,
+        winningBallLetter: plan.winningBallLetter ?? null,
+        winningBallNumber: plan.winningBallNumber ?? null,
         prizeAmount: Number(plan.prizeAmount ?? 0),
         winnerResults: [...resultsForRound],
         pendingNumbers,
@@ -299,8 +305,19 @@ export function buildAllRoundsWinnerGroups({
     } else if (resultsForRound.length > existing.winnerResults.length || pendingNumbers.length > 0) {
       groupsByRound.set(plan.roundIndex, {
         ...existing,
+        winningBallLetter: existing.winningBallLetter ?? plan.winningBallLetter ?? null,
+        winningBallNumber: existing.winningBallNumber ?? plan.winningBallNumber ?? null,
         winnerResults: [...resultsForRound],
         pendingNumbers,
+      });
+    } else if (
+      (existing.winningBallNumber == null && plan.winningBallNumber != null) ||
+      (existing.winningBallLetter == null && plan.winningBallLetter != null)
+    ) {
+      groupsByRound.set(plan.roundIndex, {
+        ...existing,
+        winningBallLetter: existing.winningBallLetter ?? plan.winningBallLetter ?? null,
+        winningBallNumber: existing.winningBallNumber ?? plan.winningBallNumber ?? null,
       });
     }
   }
@@ -331,6 +348,8 @@ export function buildAllRoundsWinnerGroups({
         isForfeited: false,
         gameRuleKey: planEntry?.gameRule?.key ?? planEntry?.gameRuleKey ?? null,
         gameRuleName: planEntry?.gameRule?.name ?? planEntry?.gameRuleName ?? null,
+        winningBallLetter: planEntry?.winningBallLetter ?? activeResults[0]?.lastCalledNumber?.letter ?? null,
+        winningBallNumber: planEntry?.winningBallNumber ?? activeResults[0]?.lastCalledNumber?.number ?? null,
         prizeAmount: Number(planEntry?.prizeAmount ?? 0) || activePrizeSum,
         winnerResults: [...activeResults],
         pendingNumbers: Array.from(new Set([...missingFromPlan, ...activePendingNumbers])),

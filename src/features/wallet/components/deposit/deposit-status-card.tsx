@@ -12,13 +12,20 @@ import { PROVIDER_LABELS, type PaymentProvider } from "../../wallet.types";
 function useSecondsUntil(target: number | null): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (target === null || target <= Date.now()) return;
+    if (target === null) return;
+    const syncTimer = setTimeout(() => setNow(Date.now()), 0);
+    if (target <= Date.now()) {
+      return () => clearTimeout(syncTimer);
+    }
     const timer = setInterval(() => {
       const current = Date.now();
       setNow(current);
       if (current >= target) clearInterval(timer);
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(syncTimer);
+      clearInterval(timer);
+    };
   }, [target]);
   return target === null ? 0 : Math.max(0, Math.ceil((target - now) / 1000));
 }

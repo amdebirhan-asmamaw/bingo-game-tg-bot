@@ -67,7 +67,7 @@ function useSettleGrace(waitKey: string | null): boolean {
 export interface AutoShowWinnerPayload {
   kind: "interRound" | "terminal";
   roundIndex: number | null;
-  autoCloseAt: string;
+  autoCloseAt: string | null;
 }
 
 interface RoundWinnersInput {
@@ -142,7 +142,12 @@ export function useRoundWinners({
   // Mirror Mobile: fetch chain `/round-winners` on inter-round pause or terminal review (not during play),
   // preventing stale [R1, R2] caches from blocking Round 3 on poll/reconnect transitions.
   const chainWinnersEnabled = Boolean(
-    isChainGame && sessionId && (isInterRoundPause || phase === "review"),
+    isChainGame &&
+      sessionId &&
+      (isInterRoundPause ||
+        phase === "review" ||
+        session.status === "FINISHED" ||
+        session.status === "NO_WINNER"),
   );
   const chainWinnersScope = phase === "review" ? TERMINAL_WINNER_SCOPE : LIVE_WINNER_SCOPE;
   const {
@@ -391,13 +396,19 @@ export function useRoundWinners({
     const retry = () => {
       refetchAllWinners();
       attempt += 1;
-      if (attempt < ROUND_WINNERS_RETRY_MS.length) {
-        timer = setTimeout(retry, ROUND_WINNERS_RETRY_MS[attempt]);
+      const keepPollingReviewHistory =
+        attempt < 20 && terminalHistoryIncomplete && phase === "review";
+      if (attempt < ROUND_WINNERS_RETRY_MS.length || keepPollingReviewHistory) {
+        const delay =
+          ROUND_WINNERS_RETRY_MS[
+            Math.min(attempt, ROUND_WINNERS_RETRY_MS.length - 1)
+          ];
+        timer = setTimeout(retry, delay);
       }
     };
     timer = setTimeout(retry, ROUND_WINNERS_RETRY_MS[0]);
     return () => clearTimeout(timer);
-  }, [activeMissingKey, refetchAllWinners]);
+  }, [activeMissingKey, refetchAllWinners, terminalHistoryIncomplete, phase]);
 
   const onAutoShowRef = useRef(onAutoShow);
   useEffect(() => {
@@ -450,7 +461,7 @@ export function useRoundWinners({
     onAutoShowRef.current({
       kind: "terminal",
       roundIndex: null,
-      autoCloseAt: new Date(Date.now() + ROUND_WINNERS_AUTO_CLOSE_MS).toISOString(),
+      autoCloseAt: null,
     });
   }, [terminalWaitKey, terminalAutoShowReady, sessionId]);
 

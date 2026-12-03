@@ -51,7 +51,7 @@ function looksLikeCbeInput(text: string): boolean {
   if (lower.includes("commercial bank of ethiopia")) return true;
   return (
     CBE_FT_TOKEN.test(text) &&
-    !/D[A-Z][A-Z0-9]{6,18}/.test(text) &&
+    !/\bD[A-Z][A-Z0-9]{6,18}\b/.test(text) &&
     !lower.includes("telebirr") &&
     !lower.includes("you have transferred")
   );

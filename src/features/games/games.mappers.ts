@@ -159,7 +159,7 @@ export function mapSession(input: unknown): GameSession | null {
     roundPrizes: (raw.roundPrizes as string[] | null | undefined) ?? null,
     roundGameRuleIds: (raw.roundGameRuleIds as string[] | null | undefined) ?? null,
     roundPrizeAmount: raw.roundPrizeAmount != null ? toNumber(raw.roundPrizeAmount) : undefined,
-    roundPausedUntil: toIso(raw.roundPausedUntil),
+    roundPausedUntil: raw.roundPausedUntil === undefined ? undefined : toIso(raw.roundPausedUntil),
     nextRoundStartsAt: toIso(raw.nextRoundStartsAt),
     roundResults: Array.isArray(raw.roundResults)
       ? (raw.roundResults as GameSession["roundResults"])
@@ -256,13 +256,37 @@ export function isTerminalStatus(status: GameStatus | null | undefined): boolean
  * from whichever view is further along the lifecycle so a stale cache can never
  * move the UI backwards.
  */
+function isDecidedRoundEntry(round: ChainRoundResult): boolean {
+  if (round.isDecided !== undefined) return round.isDecided;
+  const tag = round.outcome || round.state || "";
+  return tag === "WON" || tag === "NO_WINNER" || tag === "FORFEITED";
+}
+
+function isOpsViewAhead(fromOps: GameSession, detail: GameSession): boolean {
+  const opsRank = STATUS_RANK[fromOps.status];
+  const detailRank = STATUS_RANK[detail.status];
+  // Terminal states always dominate non-terminal ones.
+  if (opsRank >= 4 || detailRank >= 4) {
+    return opsRank > detailRank;
+  }
+  if (fromOps.isChainGame || detail.isChainGame) {
+    const opsRound = fromOps.roundIndex ?? fromOps.currentRound ?? 1;
+    const detailRound = detail.roundIndex ?? detail.currentRound ?? 1;
+    if (opsRound !== detailRound) return opsRound > detailRound;
+    const opsDecided = (fromOps.roundResults ?? []).filter(isDecidedRoundEntry).length;
+    const detailDecided = (detail.roundResults ?? []).filter(isDecidedRoundEntry).length;
+    if (opsDecided !== detailDecided) return opsDecided > detailDecided;
+  }
+  return opsRank > detailRank;
+}
+
 export function mergeSessionViews(
   fromOps: GameSession | null | undefined,
   detail: GameSession | null | undefined,
 ): GameSession | null {
   if (!fromOps) return detail ?? null;
   if (!detail || detail.id !== fromOps.id) return fromOps;
-  const opsAhead = STATUS_RANK[fromOps.status] > STATUS_RANK[detail.status];
+  const opsAhead = isOpsViewAhead(fromOps, detail);
   const base: GameSession = opsAhead ? { ...detail, ...stripUndefined(fromOps) } : { ...fromOps, ...stripUndefined(detail) };
   const roundResults =
     base.roundResults && base.roundResults.length > 0

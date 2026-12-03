@@ -35,6 +35,25 @@ export function getTelegramUser(): TelegramUser | null {
   return (webApp?.initDataUnsafe?.user as TelegramUser) || null;
 }
 
+/**
+ * Opens an external URL via Telegram's `openLink` inside the Mini App WebView.
+ * Returns `false` outside Telegram so callers can fall back to standard anchor navigation.
+ */
+export function openExternalLink(url: string): boolean {
+  const webApp = getTelegramWebApp() as
+    | (ReturnType<typeof getTelegramWebApp> & {
+        openLink?: (target: string, options?: { try_instant_view?: boolean }) => void;
+      })
+    | null;
+  if (!webApp?.openLink) return false;
+  try {
+    webApp.openLink(url, { try_instant_view: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface SharedTelegramContact {
   /** User approved sharing. */
   shared: boolean;
