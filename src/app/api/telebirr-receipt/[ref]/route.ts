@@ -3,7 +3,7 @@ import {
   applySessionCookieUpdates,
   resolveServerAccessToken,
 } from "@/lib/auth/bff-session";
-import { resolveTelebirrReceiptBaseUrl } from "@/config/deposit-config";
+import { resolveTelebirrReceiptSource } from "@/config/deposit-config";
 import { resolveTelebirrReceiptFetchTimeoutMs } from "@/lib/auth/bff-timeouts";
 import { extractTelebirrReceipt } from "@/features/wallet/domain/telebirr-receipt";
 import { parseReceiptHtml } from "@/lib/telebirr/receipt-html";
@@ -11,12 +11,15 @@ import { parseReceiptHtml } from "@/lib/telebirr/receipt-html";
 /**
  * Server-side Telebirr receipt lookup. The official receipt page cannot be
  * fetched from the Mini App webview (CORS), so the mobile app's on-device
- * preview runs here instead. Only the fixed Ethio Telecom origin is ever
- * fetched; the client can only choose the receipt code.
+ * preview runs here instead. The client can only choose the receipt code.
+ *
+ * Ethio Telecom only answers Ethiopian IPs. On Vercel the page is read through
+ * the cheki passthrough (CHEKI_BASE_URL / CHEKI_API_KEY), which runs on an
+ * Ethiopian network and returns the official page unchanged.
  */
 export const runtime = "nodejs";
 
-const RECEIPT_BASE_URL = resolveTelebirrReceiptBaseUrl();
+const RECEIPT_SOURCE = resolveTelebirrReceiptSource();
 const REF_PATTERN = /^[A-Z0-9]{6,20}$/;
 const CACHE_OK_TTL_MS = 5 * 60_000;
 const CACHE_NOT_FOUND_TTL_MS = 20_000;
@@ -40,12 +43,13 @@ async function lookup(ref: string): Promise<LookupResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), resolveTelebirrReceiptFetchTimeoutMs());
   try {
-    const response = await fetch(`${RECEIPT_BASE_URL}/${ref}`, {
+    const response = await fetch(`${RECEIPT_SOURCE.baseUrl}/${ref}`, {
       signal: controller.signal,
       cache: "no-store",
       headers: {
         Accept: "text/html,application/xhtml+xml",
         "User-Agent": "FriendsBingo/1.0",
+        ...RECEIPT_SOURCE.headers,
       },
     });
     if (response.status === 404) return { ok: false, reason: "not_found", status: 404 };

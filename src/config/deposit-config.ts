@@ -16,3 +16,31 @@ export function resolveTelebirrReceiptBaseUrl(
   const configured = (env.TELEBIRR_RECEIPT_BASE_URL ?? "").trim();
   return (configured || DEFAULT_TELEBIRR_RECEIPT_BASE_URL).replace(/\/+$/, "");
 }
+
+export interface TelebirrReceiptSource {
+  /** Base URL; the receipt code is appended as the last path segment. */
+  baseUrl: string;
+  headers: Record<string, string>;
+}
+
+/**
+ * Where the server-side receipt route reads Telebirr receipts from.
+ *
+ * Ethio Telecom only answers Ethiopian IPs, so a hosted deployment (Vercel)
+ * goes through the cheki passthrough running on an Ethiopian network
+ * (`CHEKI_BASE_URL` + `CHEKI_API_KEY`). It returns the official page unchanged,
+ * so parsing and validation stay here. Without it the page is fetched directly.
+ */
+export function resolveTelebirrReceiptSource(
+  env: Record<string, string | undefined> = process.env,
+): TelebirrReceiptSource {
+  const chekiUrl = (env.CHEKI_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const chekiKey = (env.CHEKI_API_KEY ?? "").trim();
+  if (chekiUrl && chekiKey) {
+    return {
+      baseUrl: `${chekiUrl}/telebirr/receipt`,
+      headers: { Authorization: `Bearer ${chekiKey}` },
+    };
+  }
+  return { baseUrl: resolveTelebirrReceiptBaseUrl(env), headers: {} };
+}
