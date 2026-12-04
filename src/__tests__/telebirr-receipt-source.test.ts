@@ -18,14 +18,22 @@ describe("Telebirr receipt source", () => {
       }),
       {
         baseUrl: "https://cheki.example.com/telebirr/receipt",
-        headers: { Authorization: "Bearer secret-key" },
+        headers: { Authorization: "Bearer secret-key", "X-Api-Key": "secret-key" },
       },
     );
   });
 
-  it("needs both the URL and the key", () => {
-    for (const env of [{ CHEKI_BASE_URL: "https://cheki.example.com" }, { CHEKI_API_KEY: "k" }]) {
-      assert.equal(resolveTelebirrReceiptSource(env).baseUrl, "https://transactioninfo.ethiotelecom.et/receipt");
-    }
+  it("works without a key, sending no auth headers", () => {
+    assert.deepEqual(resolveTelebirrReceiptSource({ CHEKI_BASE_URL: "https://cheki.example.com" }), {
+      baseUrl: "https://cheki.example.com/telebirr/receipt",
+      headers: {},
+    });
+  });
+
+  it("ignores a key without a URL", () => {
+    assert.equal(
+      resolveTelebirrReceiptSource({ CHEKI_API_KEY: "k" }).baseUrl,
+      "https://transactioninfo.ethiotelecom.et/receipt",
+    );
   });
 });
