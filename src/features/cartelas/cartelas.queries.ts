@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
+import { scheduleInvalidation } from "@/features/games/invalidation-batcher";
+import { useSocketConnected } from "@/lib/socket/socket-provider";
+import { liveStaleTime } from "@/lib/tanstack-query/live-stale-time";
 import { cartelasApi, type RegistrationPaymentSource } from "./cartelas.api";
 import type { BulkRegistrationResult, Cartela } from "./cartelas.types";
 
@@ -24,6 +27,7 @@ export function useCartelaBoardQuery(cartelaId: string | null | undefined, sessi
 
 export function useMyCartelas(sessionId?: string) {
   const { data: session, status } = useSession();
+  const isSocketConnected = useSocketConnected();
   const isEnabled =
     status === "authenticated" &&
     Boolean(session?.authenticated) &&
@@ -34,7 +38,7 @@ export function useMyCartelas(sessionId?: string) {
     queryKey: cartelaKeys.myCartelas(sessionId || ""),
     queryFn: () => cartelasApi.getMyCartelas(sessionId!),
     enabled: isEnabled,
-    staleTime: 2000,
+    staleTime: liveStaleTime(isSocketConnected, 2000),
   });
 }
 
@@ -68,10 +72,14 @@ export async function commitRegisteredCartelas(
   queryClient.setQueryData<Cartela[]>(key, (current) =>
     update.replaceWith ? mergeCartelas([], update.replaceWith) : mergeCartelas(current, update.add ?? []),
   );
-  void queryClient.invalidateQueries({ queryKey: key });
-  void queryClient.invalidateQueries({ queryKey: ["wallet"] });
-  void queryClient.invalidateQueries({ queryKey: ["games", "registration-state", sessionId] });
-  void queryClient.invalidateQueries({ queryKey: ["games", "big-game", "current"] });
+  // Batched with the `my_cartela_registered` socket burst that follows, so the
+  // same keys are not fetched again by the arena and big-game listeners.
+  scheduleInvalidation(queryClient, [
+    key,
+    ["wallet"],
+    ["games", "registration-state", sessionId],
+    ["games", "big-game", "current"],
+  ]);
 }
 
 export function useRegisterCartelaMutation() {

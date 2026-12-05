@@ -43,10 +43,6 @@ import {
 } from "./arena/arena-cartela-list";
 import { ArenaIdleView } from "./arena/arena-idle-view";
 import { ArenaRegistrationPanel } from "./arena/arena-registration-panel";
-import { MissedLiveGamePreview } from "./arena/missed-live-game-preview";
-import { RoundFinishedBanner } from "./arena/round-finished-banner";
-import { BigGameAnnouncementBanner } from "./big-game-announcement-banner";
-import { BigGameLivePromptBanner } from "./big-game-live-prompt-banner";
 import { CalledBallStrip, type StripClaimSummary } from "./called-ball-strip";
 import { CollapsibleLiveTopSection } from "./top-bar/collapsible-live-top-section";
 import { RegistrationOpenCluster } from "./top-bar/registration-open-cluster";
@@ -57,6 +53,25 @@ import { WinnerWindowBanner } from "./winner-window-banner";
 const CHAIN_FINAL_ROUND_WAIT_MS = 30_000;
 
 const WinnerDialog = dynamic(() => import("./winner-dialog").then((m) => m.WinnerDialog), { ssr: false });
+// Panels for rarer phases (missed game, round end, big-game prompts): loaded on demand so
+// they stay out of the arena's first bundle. The idle and registration views stay static
+// because they are the first screen most players see.
+const MissedLiveGamePreview = dynamic(
+  () => import("./arena/missed-live-game-preview").then((m) => m.MissedLiveGamePreview),
+  { ssr: false },
+);
+const RoundFinishedBanner = dynamic(
+  () => import("./arena/round-finished-banner").then((m) => m.RoundFinishedBanner),
+  { ssr: false },
+);
+const BigGameAnnouncementBanner = dynamic(
+  () => import("./big-game-announcement-banner").then((m) => m.BigGameAnnouncementBanner),
+  { ssr: false },
+);
+const BigGameLivePromptBanner = dynamic(
+  () => import("./big-game-live-prompt-banner").then((m) => m.BigGameLivePromptBanner),
+  { ssr: false },
+);
 
 const BALL_PHASES = new Set([
   "liveWaitingFirstBall",

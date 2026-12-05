@@ -16,7 +16,7 @@ export const supportApi = {
       PaginatedResponse<SupportMessage> | SupportMessage[]
     >("/support/messages/me", {
       params: { page, pageSize },
-      headers: { "x-paginated": "true" },
+      paginated: true,
     });
 
     if (Array.isArray(data)) {

@@ -22,6 +22,15 @@ const RESYNC_KEYS: readonly QueryKey[] = [
 
 /** Telegram resumes often reconnect in bursts: one resync per burst. */
 const RESYNC_DEBOUNCE_MS = 300;
+/**
+ * After a backend deploy every player reconnects within seconds. A random
+ * extra delay spreads their resync requests instead of hitting the backend at once.
+ */
+const RESYNC_JITTER_MS = 1_500;
+
+export function resyncDelayMs(random: () => number = Math.random): number {
+  return RESYNC_DEBOUNCE_MS + Math.floor(random() * RESYNC_JITTER_MS);
+}
 
 /**
  * The single reconnect resync for the app (mount once in the shell). Replaces one
@@ -42,7 +51,7 @@ export function ReconnectResync(): null {
             void queryClient.invalidateQueries({ queryKey, refetchType: "active" });
           });
         });
-      }, RESYNC_DEBOUNCE_MS);
+      }, resyncDelayMs());
     });
     return () => {
       if (timer) clearTimeout(timer);

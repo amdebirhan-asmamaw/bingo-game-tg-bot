@@ -174,8 +174,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           setBlockedReason(null);
           expiryCoordinator.reset();
-          await updateSession();
-          await refetchUser();
+          // No awaits here: they held the splash for two extra round trips.
+          // `signIn(redirect: false)` already refreshed the session provider, and the
+          // mutation's onSuccess already cached the user. The update is a safety net.
+          void updateSession();
           notifyWelcomeBonus(
             result.user.id,
             result.welcomeBonusCartelasAwarded,

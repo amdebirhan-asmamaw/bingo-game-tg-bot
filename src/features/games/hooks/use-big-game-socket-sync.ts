@@ -1,11 +1,47 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
 import { socketService } from "@/lib/socket/socket-service";
-import { parseOperationUpdated } from "@/lib/socket/socket-payloads";
+import { parseOperationUpdated, parseSessionCartelasUpdated } from "@/lib/socket/socket-payloads";
 import { CHEAP_OPERATION_REASONS, gameKeys } from "../games.queries";
+import type { BigGameCurrentState, GameSession } from "../games.types";
+import { scheduleInvalidation } from "../invalidation-batcher";
+import { patchSessionEverywhere } from "./use-arena-socket-sync";
+
+/**
+ * Another player registering a cartela only moves the count and the prize.
+ * Patch them in place: refetching on every registration made every client
+ * fetch the big game and operations, so load grew with players squared.
+ */
+export function applyCartelaCountToBigGame(
+  queryClient: QueryClient,
+  event: { sessionId: string; prizeAmount: number | null; registeredCartelasCount: number | null },
+): void {
+  if (event.prizeAmount == null && event.registeredCartelasCount == null) return;
+  const apply = (prev: GameSession): GameSession => ({
+    ...prev,
+    prizeAmount: event.prizeAmount ?? prev.prizeAmount,
+    prizePool: event.prizeAmount ?? prev.prizePool,
+    registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
+    registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
+  });
+  notifyManager.batch(() => {
+    queryClient.setQueryData<BigGameCurrentState>(gameKeys.bigGame(), (prev) => {
+      if (!prev) return prev;
+      const session = prev.session?.id === event.sessionId ? apply(prev.session) : prev.session;
+      const nextRound =
+        prev.nextRoundRegistration?.id === event.sessionId
+          ? apply(prev.nextRoundRegistration)
+          : prev.nextRoundRegistration;
+      return session === prev.session && nextRound === prev.nextRoundRegistration
+        ? prev
+        : { ...prev, session, nextRoundRegistration: nextRound };
+    });
+    patchSessionEverywhere(queryClient, event.sessionId, apply);
+  });
+}
 
 interface SocketPayload {
   category?: string;
@@ -71,10 +107,11 @@ export function useBigGameSocketSync(trackedIds?: {
         debounceTimerRef.current = null;
       }
 
-      const execute = () => {
-        void queryClient.invalidateQueries({ queryKey: gameKeys.bigGame() });
-        void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
-      };
+      // Shared batcher: the arena and GamesRealtimeSync react to the same burst.
+      const execute = () =>
+        scheduleInvalidation(queryClient, [gameKeys.bigGame(), gameKeys.operations()], {
+          immediate,
+        });
 
       if (immediate) {
         execute();
@@ -107,7 +144,6 @@ export function useBigGameSocketSync(trackedIds?: {
       SOCKET_EVENTS.GAME_STATUS_CHANGED,
       SOCKET_EVENTS.GAME_FINISHED,
       SOCKET_EVENTS.SESSION_UPDATED,
-      SOCKET_EVENTS.SESSION_CARTELAS_UPDATED,
       SOCKET_EVENTS.SESSION_PRIZE_UPDATED,
       SOCKET_EVENTS.SLOT_CREATED,
       SOCKET_EVENTS.SLOT_UPDATED,
@@ -120,6 +156,13 @@ export function useBigGameSocketSync(trackedIds?: {
 
     const unsubs = events.map((event) => socketService.on(event, handleStructural));
     unsubs.push(socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, handleOperationUpdated));
+    // Counts only: patched in place, no refetch (see applyCartelaCountToBigGame).
+    unsubs.push(
+      socketService.on(SOCKET_EVENTS.SESSION_CARTELAS_UPDATED, (data) => {
+        const event = parseSessionCartelasUpdated(data);
+        if (event && touchesBigGame(data, trackedRef.current)) applyCartelaCountToBigGame(queryClient, event);
+      }),
+    );
     unsubs.push(socketService.on(SOCKET_EVENTS.GAME_CANCELLED, handleCancelled));
     // Reconnect resync (incl. big game + operations) is handled once by `ReconnectResync`.
 

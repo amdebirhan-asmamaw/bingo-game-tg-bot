@@ -192,8 +192,9 @@ export default function BigGameHubPage() {
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        void queryClient.invalidateQueries({ queryKey: gameKeys.bigGame() });
-        void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
+        // Only what is actually stale: invalidating forced a refetch on every return.
+        void queryClient.refetchQueries({ queryKey: gameKeys.bigGame(), stale: true, type: "active" });
+        void queryClient.refetchQueries({ queryKey: gameKeys.operations(), stale: true, type: "active" });
       }
     };
     document.addEventListener("visibilitychange", onVisible);
