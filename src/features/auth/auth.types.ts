@@ -116,6 +116,10 @@ export interface AuthSuccessResponse {
   welcomeBonusDeniedReason?: WelcomeBonusDeniedReason | null;
 }
 
+export type CompleteTelegramContactResult =
+  | ({ status: "authenticated" } & AuthSuccessResponse)
+  | { status: "needs_password"; ticket: string; expiresAt: string };
+
 export interface AuthContextValue {
   user: User | null;
   isLoading: boolean;

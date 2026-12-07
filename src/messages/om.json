@@ -260,7 +260,10 @@
     "withdrawScreenTitle": "Baasi",
     "withdrawSelectProvider": "Mala baasii",
     "withdrawSelectedMethod": "Mala baasii filatame",
-    "withdrawSetPasswordFirst": "Maallaqa baasuu keetiin dura Qindaa'ina keessatti jecha iccitii qopheessi.",
+    "withdrawSetPasswordAction": "Jecha iccitii qopheessi",
+    "withdrawSetPasswordBannerBody": "Maallaqa baasuuf mirkaneessuuf jecha iccitii herregaa qabaachuu qabda.",
+    "withdrawSetPasswordBannerTitle": "Baasiif jecha iccitii barbaachisa",
+    "withdrawSetPasswordFirst": "Maallaqa baasuu keetiin dura jecha iccitii herregaa qopheessi.",
     "withdrawShowPassword": "Jecha iccitii mul'isi",
     "withdrawStatusApproved": "Mirkanaa'eera",
     "withdrawStatusFailed": "Kufeera",
@@ -583,7 +586,11 @@
     "serverUnavailable": "Sarvarri hin argamu. Quunnamtii kee mirkaneessii irra deebi’ii yaali.",
     "routeUnavailable": "Mirkaneessaan qooddii bilbila Telegram yeroof sarvararratti hin argamu. Bilbilaafi jecha icciitiitiin seeni.",
     "usePhoneInstead": "Bilbilaafi jecha icciitiin seeni",
-    "openInTelegram": "Herrega Telegram kee walqabsiisuuf Friends Bingo Telegram keessatti bani."
+    "openInTelegram": "Herrega Telegram kee walqabsiisuuf Friends Bingo Telegram keessatti bani.",
+    "createPasswordTitle": "Jecha iccitii herrega kee qopheessi",
+    "createPasswordBody": "Lakkoofsi bilbila kee mirkanaa'eera. Maallaqa baasuuf fi bilbilaan seenuuf jecha iccitii uumi.",
+    "createPasswordButton": "Jecha iccitii olkaa'ii itti fufi",
+    "savingPassword": "Olkaa'aa jira…"
   },
   "auth": {
     "serverUnavailable": "Sarvarri hin argamu. Quunnamtii kee mirkaneessii irra deebi’ii yaali.",

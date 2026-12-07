@@ -37,6 +37,7 @@ import {
   phonesMatch,
   validateCbeReceiver,
   validateDepositAmount,
+  validatePassword,
   validateWithdrawAmount,
 } from "../features/wallet/domain/wallet-limits";
 
@@ -117,10 +118,15 @@ test("amount validators enforce the mobile limits", () => {
   assert.equal(filterAmountInput("12.345", "12.34", 10_000), "12.34");
 });
 
-test("receiver validators", () => {
+test("receiver and withdrawal password validators", () => {
   assert.ok(phonesMatch("+251912345678", "0912345678"));
   assert.equal(validateCbeReceiver("2000123")?.key, "withdrawCbeStartsWith1000");
   assert.equal(validateCbeReceiver("1000123456789"), null);
+  assert.equal(validatePassword("")?.key, "validatorPasswordLength");
+  assert.equal(validatePassword("12345")?.key, "validatorPasswordLength");
+  assert.equal(validatePassword("123456"), null);
+  assert.equal(validatePassword("a".repeat(72)), null);
+  assert.equal(validatePassword("a".repeat(73))?.key, "validatorPasswordLength");
 });
 
 test("server route timeouts: session route and Telebirr receipt lookup", () => {

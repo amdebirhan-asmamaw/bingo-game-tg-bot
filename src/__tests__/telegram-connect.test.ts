@@ -12,12 +12,21 @@ import {
 import { authPreferences } from "../lib/auth/auth-preferences";
 import { extractBackendErrorCode } from "../lib/auth/backend-fetch";
 
-test("needs-phone outcome carries the ticket and expiry through NextAuth's error string", () => {
+test("needs-phone and needs-password outcomes carry the ticket and expiry through NextAuth's error string", () => {
   const encoded = encodeAuthError(AUTH_ERROR.NEEDS_PHONE, "tk|x", "2026-01-01T00:15:00.000Z");
   const decoded = decodeAuthError(encoded);
   assert.equal(decoded.code, AUTH_ERROR.NEEDS_PHONE);
   // A separator inside an argument can't shift the fields.
   assert.deepEqual(decoded.args, ["tk x", "2026-01-01T00:15:00.000Z"]);
+
+  const encodedPassword = encodeAuthError(
+    AUTH_ERROR.NEEDS_PASSWORD,
+    "tk-pw",
+    "2026-01-01T00:20:00.000Z",
+  );
+  const decodedPassword = decodeAuthError(encodedPassword);
+  assert.equal(decodedPassword.code, AUTH_ERROR.NEEDS_PASSWORD);
+  assert.deepEqual(decodedPassword.args, ["tk-pw", "2026-01-01T00:20:00.000Z"]);
 });
 
 test("unknown errors decode to a plain message; coded ones keep their message", () => {

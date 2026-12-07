@@ -3,6 +3,7 @@ import { apiClient } from "@/lib/http/api-client";
 import {
   AuthSession,
   AuthSuccessResponse,
+  CompleteTelegramContactResult,
   LoginCredentials,
   RegisterCredentials,
   ResetPasswordCredentials,
@@ -63,20 +64,34 @@ export const authApi = {
 
   /**
    * Finish connecting a Telegram account with the contact the user shared
-   * (`WebApp.requestContact`). No OTP: Telegram verified the number. Without a signed
-   * response the server uses the contact the bot received; `CONTACT_PENDING` means
-   * it hasn't arrived yet.
+   * (`WebApp.requestContact`), plus a chosen password when creating a new
+   * or password-less account. Returns `needs_password` after phone verification
+   * if a password must be set before finishing sign-in.
    */
-  async completeTelegramWithContact(ticket: string, contactResponse?: string): Promise<AuthSuccessResponse> {
+  async completeTelegramWithContact(
+    ticket: string,
+    contactResponse?: string,
+    password?: string,
+  ): Promise<CompleteTelegramContactResult> {
     const result = await signIn("telegram-contact", {
       ticket,
       contactResponse: contactResponse ?? "",
+      password: password ?? "",
       deviceId: getDeviceId(),
       redirect: false,
     });
 
     if (result?.error) {
-      throw new AuthFlowError(decodeAuthError(result.error), "Could not connect your Telegram account");
+      const decoded = decodeAuthError(result.error);
+      if (decoded.code === AUTH_ERROR.NEEDS_PASSWORD) {
+        const [nextTicket = ticket, expiresAt = ""] = decoded.args;
+        return {
+          status: "needs_password",
+          ticket: nextTicket || ticket,
+          expiresAt,
+        };
+      }
+      throw new AuthFlowError(decoded, "Could not connect your Telegram account");
     }
     if (!result?.ok) {
       throw new Error("Could not connect your Telegram account");
@@ -86,6 +101,7 @@ export const authApi = {
     authPreferences.setSignedOut(false);
 
     return {
+      status: "authenticated",
       user,
       welcomeBonusCartelasAwarded: session.welcomeBonusCartelasAwarded,
       welcomeBonusDeniedReason: session.welcomeBonusDeniedReason ?? null,

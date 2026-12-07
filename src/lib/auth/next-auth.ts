@@ -272,6 +272,7 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
       credentials: {
         ticket: { label: "Ticket", type: "text" },
         contactResponse: { label: "Signed contact", type: "text" },
+        password: { label: "Password", type: "password" },
         deviceId: { label: "Device ID", type: "text" },
       },
       async authorize(credentials) {
@@ -280,6 +281,7 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
           throw new Error(encodeAuthError(AUTH_ERROR.TICKET_EXPIRED));
         }
         const contactResponse = credentials?.contactResponse?.trim() || undefined;
+        const password = credentials?.password || undefined;
         const deviceId = credentials?.deviceId?.trim() || undefined;
 
         const raw = await postAuth(
@@ -287,15 +289,27 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
           {
             ticket,
             ...(contactResponse ? { contactResponse } : {}),
+            ...(password ? { password } : {}),
             ...(deviceId ? { deviceId } : {}),
           },
           "Could not connect your Telegram account",
         );
 
-        const data = unwrapBackendData<BackendAuthPayload & { status?: string }>(raw);
+        const data = unwrapBackendData<
+          BackendAuthPayload & { status?: string; ticket?: string; expiresAt?: string }
+        >(raw);
         if (data?.status === "pending") {
           // The contact shared in the bot chat hasn't reached the server yet.
           throw new Error(encodeAuthError(AUTH_ERROR.CONTACT_PENDING));
+        }
+        if (data?.status === "needs_password") {
+          throw new Error(
+            encodeAuthError(
+              AUTH_ERROR.NEEDS_PASSWORD,
+              data.ticket || ticket,
+              data.expiresAt || "",
+            ),
+          );
         }
         if (!data?.accessToken || !data?.refreshToken || !data?.user) {
           throw new Error("Invalid link response from server");
@@ -340,9 +354,29 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
         };
       }
 
-      // `update()` only re-reads the session: never accept profile data from the
-      // client (it could rewrite role/status in the signed token).
+      // `update()` re-reads the signed-in user from the backend (never trust client data).
       if (trigger === "update") {
+        if (token.accessToken) {
+          try {
+            const res = await fetchWithTimeout(
+              `${getBackendApiUrl()}/users/me`,
+              {
+                headers: { Authorization: `Bearer ${token.accessToken}` },
+                cache: "no-store",
+              },
+              5_000,
+            );
+            if (res.ok) {
+              const raw = await res.json().catch(() => null);
+              const freshUser = unwrapBackendData<User | null>(raw);
+              if (freshUser?.id) {
+                return { ...token, user: toSafeUser(freshUser) };
+              }
+            }
+          } catch {
+            // Keep existing token user on transient network failure
+          }
+        }
         return token;
       }
 

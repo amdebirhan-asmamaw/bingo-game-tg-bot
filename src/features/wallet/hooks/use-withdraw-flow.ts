@@ -276,10 +276,14 @@ export function useWithdrawFlow(
     setPassword: (value: string) => {
       setPassword(value);
       setPasswordError(null);
+      setSubmitError(null);
     },
     closeConfirm: () => {
       confirmIdempotencyKeyRef.current = null;
       setConfirmOpen(false);
+      setPassword("");
+      setPasswordError(null);
+      setSubmitError(null);
     },
     dismissCard: () => setCard({ kind: "none" }),
     review,

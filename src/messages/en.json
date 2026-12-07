@@ -260,7 +260,10 @@
     "withdrawScreenTitle": "Withdraw",
     "withdrawSelectProvider": "Payout method",
     "withdrawSelectedMethod": "Selected payout method",
-    "withdrawSetPasswordFirst": "Set a password in Settings before you can withdraw.",
+    "withdrawSetPasswordAction": "Set password",
+    "withdrawSetPasswordBannerBody": "You need an account password to authorize cash withdrawals.",
+    "withdrawSetPasswordBannerTitle": "Password required for withdrawals",
+    "withdrawSetPasswordFirst": "Set an account password before you can withdraw.",
     "withdrawShowPassword": "Show password",
     "withdrawStatusApproved": "Approved",
     "withdrawStatusFailed": "Failed",
@@ -583,7 +586,11 @@
     "serverUnavailable": "The server is not reachable. Check your connection and try again.",
     "routeUnavailable": "Telegram phone-share verification is temporarily unavailable on the server. Sign in with your phone and password instead.",
     "usePhoneInstead": "Use phone & password instead",
-    "openInTelegram": "Open Friends Bingo inside Telegram to connect your Telegram account."
+    "openInTelegram": "Open Friends Bingo inside Telegram to connect your Telegram account.",
+    "createPasswordTitle": "Set your account password",
+    "createPasswordBody": "Your phone number is verified. Create a password for cash withdrawals and phone sign-in.",
+    "createPasswordButton": "Save Password & Continue",
+    "savingPassword": "Saving password…"
   },
   "auth": {
     "serverUnavailable": "The server is not reachable. Check your connection and try again.",
