@@ -16,7 +16,12 @@ import {
 } from "../features/games/winner-results-display";
 import { RoundFinishedBanner } from "../features/games/components/arena/round-finished-banner";
 import type { GameSession, SessionWinnerResult } from "../features/games/games.types";
-import { isOwnDuplicateDeposit } from "../features/wallet/domain/deposit-duplicate";
+import {
+  isOwnCreditedDeposit,
+  isOwnDuplicateDeposit,
+  isReplayedDeposit,
+  REPLAY_MIN_AGE_MS,
+} from "../features/wallet/domain/deposit-duplicate";
 
 const IntlProvider = NextIntlClientProvider as unknown as React.ComponentType<{
   locale: string;
@@ -133,7 +138,7 @@ describe("Chain game — mobile parity", () => {
 });
 
 describe("Deposit — mobile parity", () => {
-  it("D2: the user's own pending/approved reference is not treated as someone else's duplicate", () => {
+  it("D2: the user's own pending reference is not treated as someone else's duplicate", () => {
     const recent = [
       { provider: "TELEBIRR" as const, transactionRef: "DGS1BJ2WJ3", status: "PENDING" },
       { provider: "CBE" as const, transactionRef: "FT1234567890", status: "REJECTED" },
@@ -150,5 +155,27 @@ describe("Deposit — mobile parity", () => {
     );
     // Same reference but different provider is not mine.
     assert.equal(isOwnDuplicateDeposit("AWASH", "DGS1BJ2WJ3", null, recent), false);
+  });
+
+  it("an own APPROVED reference is already credited, not resumable", () => {
+    const recent = [{ provider: "TELEBIRR" as const, transactionRef: "DGS1BJ2WJ3", status: "APPROVED" }];
+    assert.equal(isOwnDuplicateDeposit("TELEBIRR", "dgs1bj2wj3", null, recent), false);
+    assert.equal(isOwnCreditedDeposit("TELEBIRR", "dgs1bj2wj3", recent), true);
+    assert.equal(isOwnCreditedDeposit("CBE", "dgs1bj2wj3", recent), false);
+  });
+
+  it("an APPROVED answer for an earlier deposit is a replay, not a new credit", () => {
+    const now = Date.parse("2026-12-07T12:00:00Z");
+    const fresh = { id: "new", status: "APPROVED", createdAt: new Date(now + 2_000).toISOString() };
+    const known = { id: "d1", status: "APPROVED", createdAt: new Date(now - 60_000).toISOString() };
+    const old = { id: "d2", status: "APPROVED", createdAt: new Date(now - REPLAY_MIN_AGE_MS - 1).toISOString() };
+    const ctx = { submittedAtMs: now, knownDepositIds: new Set(["d1"]) };
+    assert.equal(isReplayedDeposit(fresh, ctx), false);
+    assert.equal(isReplayedDeposit(known, ctx), true);
+    assert.equal(isReplayedDeposit(old, ctx), true);
+    // A pending replay keeps its own "submitted" handling.
+    assert.equal(isReplayedDeposit({ ...known, status: "PENDING" }, ctx), false);
+    // Small clock skew on a fresh approval never counts as a replay.
+    assert.equal(isReplayedDeposit({ ...fresh, createdAt: new Date(now - 90_000).toISOString() }, ctx), false);
   });
 });

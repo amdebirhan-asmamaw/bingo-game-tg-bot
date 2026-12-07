@@ -232,7 +232,9 @@ export function DepositScreen() {
               >
                 {state.duplicate.code === "UNDER_REVIEW"
                   ? t("depositRefUnderReview")
-                  : t("depositReceiptDuplicate")}
+                  : state.duplicate.credited
+                    ? t("depositAlreadyCreditedHint")
+                    : t("depositReceiptDuplicate")}
               </p>
             ) : null}
 
