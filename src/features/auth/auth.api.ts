@@ -177,7 +177,7 @@ export const authApi = {
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<StatusMessageResponse> {
-    // BFF injects server-side refreshToken so NestJS keeps current session active
+    // The session route adds the cookie's refreshToken so NestJS keeps this session active
     const { data } = await apiClient.post<StatusMessageResponse>("/auth/change-password", {
       currentPassword,
       newPassword,
@@ -191,7 +191,7 @@ export const authApi = {
   },
 
   async setPassword(otp: string, newPassword: string): Promise<StatusMessageResponse> {
-    // BFF injects server-side refreshToken
+    // The session route adds the cookie's refreshToken
     const { data } = await apiClient.post<StatusMessageResponse>("/auth/set-password", {
       otp: otp.trim(),
       newPassword,

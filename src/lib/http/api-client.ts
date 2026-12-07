@@ -1,12 +1,12 @@
 import { accessToken } from "@/lib/auth/access-token";
-import { isPublicOptionalAuthGetPath } from "@/lib/auth/bff-public-paths";
+import { isPublicOptionalAuthGetPath } from "@/lib/auth/public-api-paths";
 import { getTelegramInitData } from "@/lib/telegram/telegram-sdk";
 import {
-  BFF_BASE_URL,
   isBusiness401,
-  mustUseBff,
+  isSessionAuthPath,
   normalizeApiPath,
-  resolveDirectApiBase,
+  resolveApiBase,
+  SESSION_ROUTE_BASE,
   unwrapSuccess,
 } from "./api-routing";
 
@@ -188,16 +188,11 @@ function failWith(status: number, parsed: unknown, sessionStillValid: boolean): 
   throw new ApiError(status, errorMessage, parsed);
 }
 
-function directApiBase(): string | null {
-  return resolveDirectApiBase({
-    apiUrl: process.env.NEXT_PUBLIC_API_URL,
-    apiMode: process.env.NEXT_PUBLIC_API_MODE,
-    isBrowser: typeof window !== "undefined",
-  });
-}
-
-/** Through the Vercel BFF: the session cookie authenticates, the BFF unwraps. */
-async function requestViaBff<T>(
+/**
+ * Through one of this app's own routes (relative URL, session cookie). Used for
+ * the refresh-token session endpoints and explicit Next routes like the token route.
+ */
+async function requestViaAppRoute<T>(
   method: HttpMethod,
   path: string,
   body: unknown,
@@ -209,12 +204,11 @@ async function requestViaBff<T>(
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
-    ...(options?.paginated ? { "x-paginated": "true" } : {}),
     ...(options?.headers ?? {}),
   };
 
-  // Provide fresh Telegram initData (within backend's 24h window) so the BFF can perform bounded fallback
-  // if the backend refresh token has been rotated/expired mid-session.
+  // Fresh Telegram initData (within the backend's 24h window) lets the session route
+  // re-authenticate if the backend refresh token was rotated/expired mid-session.
   if (typeof window !== "undefined") {
     const initData = getTelegramInitData();
     if (initData && isInitDataWithinFreshnessWindow(initData, 86400)) {
@@ -243,9 +237,9 @@ async function requestViaBff<T>(
 }
 
 /**
- * Straight to the backend with the access token (no Vercel hop). Mirrors the
- * BFF: unwraps the success envelope, refreshes once on 401, keeps business
- * 401s from logging the user out, and lets public GETs fall back to anonymous.
+ * Straight to the backend with the access token. Unwraps the success envelope,
+ * refreshes the token once on 401, keeps business 401s from logging the user
+ * out, and lets public GETs fall back to anonymous.
  */
 async function requestDirect<T>(
   method: HttpMethod,
@@ -304,15 +298,14 @@ async function request<T = unknown>(
   body?: unknown,
   options?: RequestOptions,
 ): Promise<ApiResponse<T>> {
-  // An explicit baseUrl (e.g. "" for Next routes) is always honoured.
+  // An explicit baseUrl (e.g. "" for this app's own routes) is always honoured.
   if (options?.baseUrl !== undefined) {
-    return requestViaBff<T>(method, path, body, options, options.baseUrl);
+    return requestViaAppRoute<T>(method, path, body, options, options.baseUrl);
   }
-  const apiBase = directApiBase();
-  if (apiBase && !mustUseBff(path)) {
-    return requestDirect<T>(method, path, body, options, apiBase);
+  if (isSessionAuthPath(path)) {
+    return requestViaAppRoute<T>(method, path, body, options, SESSION_ROUTE_BASE);
   }
-  return requestViaBff<T>(method, path, body, options, BFF_BASE_URL);
+  return requestDirect<T>(method, path, body, options, resolveApiBase(process.env.NEXT_PUBLIC_API_URL));
 }
 
 export const apiClient = {

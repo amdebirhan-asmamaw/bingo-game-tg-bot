@@ -1,5 +1,5 @@
 /**
- * Wire contracts for the FriendsBingo NestJS backend (after the BFF unwraps the
+ * Wire contracts for the FriendsBingo NestJS backend (after the API client unwraps the
  * `{ success, data }` envelope). These mirror the backend serializers exactly and
  * are consumed ONLY by `games.mappers.ts`; UI code works with the domain types.
  *

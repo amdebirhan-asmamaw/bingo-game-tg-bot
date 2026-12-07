@@ -20,7 +20,7 @@ import {
   type WithdrawalRecord,
 } from "./wallet.types";
 
-/** Slightly above BFF upstream timeouts (65s/50s) so the browser receives structured 504s. */
+/** Automatic verification (Verify.ET submit + poll) can take 20-45s: allow for it. */
 const DEPOSIT_CREATE_TIMEOUT_MS = 70_000;
 const DEPOSIT_CHECK_TIMEOUT_MS = 55_000;
 

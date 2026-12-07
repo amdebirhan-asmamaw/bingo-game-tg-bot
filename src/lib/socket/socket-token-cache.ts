@@ -1,6 +1,6 @@
 /**
  * Caches the scoped socket token so a (re)connect handshake doesn't wait on a
- * cross-host BFF round trip every time.
+ * round trip to the token route every time.
  */
 
 /** A cached token is reused only while it has more than this left. */

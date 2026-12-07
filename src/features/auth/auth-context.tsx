@@ -273,7 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [expiryCoordinator, queryClient, t],
   );
 
-  // Register BFF 401 session expiration & 403 USER_BLOCKED handlers
+  // Register 401 session expiration & 403 USER_BLOCKED handlers
   useEffect(() => {
     registerSessionExpiredHandler(() => {
       void handleSessionInvalidation(true);

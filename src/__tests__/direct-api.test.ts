@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   isBusiness401,
-  mustUseBff,
-  resolveDirectApiBase,
+  isSessionAuthPath,
+  resolveApiBase,
   unwrapSuccess,
 } from "../lib/http/api-routing";
 import { accessToken } from "../lib/auth/access-token";
@@ -13,20 +13,18 @@ const API = "https://api.example.com";
 const ORIGIN = "https://app.example.com";
 
 describe("API routing rules", () => {
-  it("goes direct only in the browser, to an https backend, unless rolled back", () => {
-    assert.equal(resolveDirectApiBase({ apiUrl: `${API}/`, isBrowser: true }), API);
-    assert.equal(resolveDirectApiBase({ apiUrl: API, isBrowser: false }), null);
-    assert.equal(resolveDirectApiBase({ apiUrl: "http://localhost:4000", isBrowser: true }), null);
-    assert.equal(resolveDirectApiBase({ apiUrl: API, apiMode: "bff", isBrowser: true }), null);
-    assert.equal(resolveDirectApiBase({ apiUrl: undefined, isBrowser: true }), null);
+  it("always calls the backend directly at NEXT_PUBLIC_API_URL", () => {
+    assert.equal(resolveApiBase(`${API}/`), API);
+    assert.equal(resolveApiBase("http://localhost:4000"), "http://localhost:4000");
+    assert.equal(resolveApiBase(undefined), "http://localhost:4000");
   });
 
-  it("keeps refresh-token and blocked auth endpoints on the BFF", () => {
-    for (const path of ["/auth/sessions", "auth/change-password", "/auth/set-password", "/auth/sessions/logout-others", "/auth/login?x=1"]) {
-      assert.equal(mustUseBff(path), true, path);
+  it("sends only the refresh-token session endpoints through the session route", () => {
+    for (const path of ["/auth/sessions", "auth/change-password", "/auth/set-password", "/auth/sessions/logout-others"]) {
+      assert.equal(isSessionAuthPath(path), true, path);
     }
-    for (const path of ["/wallet/me", "/auth/me", "/games/operations/current", "/withdrawals"]) {
-      assert.equal(mustUseBff(path), false, path);
+    for (const path of ["/wallet/me", "/auth/me", "/games/operations/current", "/withdrawals", "/deposits"]) {
+      assert.equal(isSessionAuthPath(path), false, path);
     }
   });
 
@@ -66,7 +64,6 @@ describe("direct API requests", () => {
     calls.length = 0;
     expired = 0;
     process.env.NEXT_PUBLIC_API_URL = API;
-    delete process.env.NEXT_PUBLIC_API_MODE;
     g.window = { location: { origin: ORIGIN } };
     accessToken.clear();
     registerSessionExpiredHandler(() => {
@@ -159,18 +156,24 @@ describe("direct API requests", () => {
     assert.equal(backendCalls().every((c) => authOf(c) === null), true);
   });
 
-  it("sends refresh-token endpoints through the BFF with the cookie", async () => {
+  it("sends refresh-token endpoints through the session route with the cookie", async () => {
     handler = () => json(200, { ok: true });
     await apiClient.post("/auth/change-password", { currentPassword: "a", newPassword: "b" });
     assert.equal(calls[0].url, `${ORIGIN}/api/bff/auth/change-password`);
     assert.equal(calls[0].init.credentials, "include");
   });
+});
 
-  it("rolls back to the BFF for everything with NEXT_PUBLIC_API_MODE=bff", async () => {
-    process.env.NEXT_PUBLIC_API_MODE = "bff";
-    handler = () => json(200, { items: [], pagination: {} });
-    await apiClient.get("/deposits/me", { paginated: true });
-    assert.equal(calls[0].url, `${ORIGIN}/api/bff/deposits/me`);
-    assert.equal(new Headers(calls[0].init.headers).get("x-paginated"), "true");
+describe("session route is not a general proxy", () => {
+  it("answers 404 for any non-session path or wrong method, without calling the backend", async () => {
+    const { GET, POST } = await import("../app/api/bff/[...path]/route");
+    const { NextRequest } = await import("next/server");
+    const call = (handler: typeof GET, method: string, path: string[]) =>
+      handler(new NextRequest(`https://app.example.com/api/bff/${path.join("/")}`, { method }), {
+        params: Promise.resolve({ path }),
+      });
+    assert.equal((await call(GET, "GET", ["wallet", "me"])).status, 404);
+    assert.equal((await call(POST, "POST", ["deposits"])).status, 404);
+    assert.equal((await call(POST, "POST", ["auth", "sessions"])).status, 404);
   });
 });

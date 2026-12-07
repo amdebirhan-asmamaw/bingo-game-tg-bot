@@ -116,7 +116,7 @@ export function GamesRealtimeSync(): null {
     };
     // The backend emits `game:operation_updated` (reason `auto_call_changed`) after
     // EVERY ball. Refetching the operations snapshot for it cost one or two HTTP
-    // round trips per ball through the BFF; patch the timing in place instead.
+    // round trips per ball; patch the timing in place instead.
     const onOperationUpdated = (raw: unknown) => {
       const event = parseOperationUpdated(raw);
       if (event && CHEAP_OPERATION_REASONS.has(event.reason ?? "")) {

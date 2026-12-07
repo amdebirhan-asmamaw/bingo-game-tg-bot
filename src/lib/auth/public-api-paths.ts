@@ -16,8 +16,8 @@ const PUBLIC_OPTIONAL_AUTH_PREFIX_REGEXES = [
 ];
 
 /**
- * Public or OptionalJwtAuthGuard GET endpoints must still work anonymously
- * (without triggering client 401 expiry loops) if an expired session cookie fails refresh.
+ * Public or OptionalJwtAuthGuard GET endpoints. They must still work anonymously
+ * (without triggering client 401 expiry loops) when the session can't be refreshed.
  */
 export function isPublicOptionalAuthGetPath(joinedPath: string): boolean {
   if (PUBLIC_OPTIONAL_AUTH_EXACT_PATHS.has(joinedPath)) return true;
