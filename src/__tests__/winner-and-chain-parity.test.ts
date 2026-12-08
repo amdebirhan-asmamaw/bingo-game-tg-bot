@@ -22,6 +22,7 @@ import {
 } from "../features/games/chain-round-results";
 import {
   buildAllRoundsWinnerGroups,
+  collectExpectedWinnerNumbers,
   filterCompleteModalWinnerResults,
   isWinnerAutoShowReady,
   mergeSessionWinnerResultsForDisplay,
@@ -33,6 +34,7 @@ import { WinnerDialog } from "../features/games/components/winner-dialog";
 import { WinnerWindowBanner } from "../features/games/components/winner-window-banner";
 import { RoundFinishedBanner } from "../features/games/components/arena/round-finished-banner";
 import { GameCompactInfoBar } from "../features/games/components/top-bar/game-compact-info-bar";
+import { RulePatternPopover } from "../features/games/components/top-bar/rule-pattern-popover";
 import { CollapsibleLiveTopSection } from "../features/games/components/top-bar/collapsible-live-top-section";
 import { ChainRoundsSheet } from "../features/games/components/top-bar/chain-rounds-sheet";
 import { BigGameRoundHistory } from "../features/games/components/big-game/big-game-round-history";
@@ -668,5 +670,77 @@ describe("Winner completeness, cross-round isolation, and Mobile AllRoundsWinner
       true,
       "auto-shows after settle grace even if a background retry fetch is still running",
     );
+  });
+
+  it("collectExpectedWinnerNumbers & mergeFallbackWinnerRows preserve co-winners (#4847, #5453, #6658) together", () => {
+    const partialHttp = [makeWinner(5453, { amount: 666.66 }), makeWinner(6658, { amount: 666.66 })];
+    const fullSocket = [
+      makeWinner(4847, { amount: 666.66 }),
+      makeWinner(5453, { amount: 666.66 }),
+      makeWinner(6658, { amount: 666.66 }),
+    ];
+
+    const expected = collectExpectedWinnerNumbers({
+      roundWinners: null,
+      winnerPayouts: [
+        { cartelaNumber: 4847 },
+        { cartelaNumber: 5453 },
+        { cartelaNumber: 6658 },
+      ],
+      sessionWinnerResults: partialHttp,
+      roundResults: [
+        {
+          roundIndex: 3,
+          isDecided: true,
+          winners: [{ cartelaNumber: 4847 }, { cartelaNumber: 5453 }, { cartelaNumber: 6658 }],
+        },
+      ],
+      roundIndex: 3,
+    });
+    assert.deepEqual(expected, [4847, 5453, 6658]);
+    assert.deepEqual(resolveMissingWinnerNumbers(partialHttp, expected), [4847]);
+
+    const combined = mergeFallbackWinnerRows(partialHttp, fullSocket);
+    assert.deepEqual(
+      combined.map((w) => w.cartelaNumber),
+      [5453, 6658, 4847],
+    );
+    assert.deepEqual(resolveMissingWinnerNumbers(combined, expected), []);
+  });
+
+  it("renders Amharic max cartelas as ካርቴላ and hides redundant sample labels above winning pattern grids", () => {
+    const amCompact = renderWithProviders(
+      React.createElement(GameCompactInfoBar, {
+        session: {
+          id: "sess-am-limit",
+          slotId: "slot-am-limit",
+          status: "READY",
+          entryFee: 10,
+          prizePool: 10000,
+          isChainGame: true,
+          category: "CHAIN_GAME",
+          roundCount: 3,
+          maxCartelasPerPlayer: 30,
+        },
+        ruleKey: "FOUR_LINES",
+        ruleName: "4 መስመር",
+        myRegisteredCount: 0,
+        variant: "registrationOpen",
+      }),
+      "am",
+    );
+    assert.match(amCompact, /ከፍተኛ 30\/ካርቴላ/);
+    assert.doesNotMatch(amCompact, /ከፍተኛ 30\/ተጫዋች/);
+
+    const amPatternSheet = renderWithProviders(
+      React.createElement(RulePatternPopover, {
+        ruleKey: "FOUR_LINES",
+        ruleName: "4 መስመር",
+        defaultOpen: true,
+      }),
+      "am",
+    );
+    assert.match(amPatternSheet, /4 መስመሮችን/);
+    assert.doesNotMatch(amPatternSheet, /2 የተኛ \+ 2 የቆመ/);
   });
 });

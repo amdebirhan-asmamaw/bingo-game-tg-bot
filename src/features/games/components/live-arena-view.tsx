@@ -898,10 +898,8 @@ function LiveArenaActiveSession({
               onToggleGameInfo={handleToggleGameInfo}
               claimSummary={claimSummary}
               onWinnerCartelaTapped={
-                winnerResults.length > 0 ||
-                interRoundResults.length > 0 ||
-                isChainGame ||
-                claimSummary.winnerNumbers.length > 0
+                (isInterRoundPause && (interRoundResults.length > 0 || isChainGame)) ||
+                (isReviewPhase && (winnerResults.length > 0 || isChainGame || Boolean(session.isBigGame)))
                   ? (cartelaNumber) =>
                       isInterRoundPause && interRoundResults.length > 0
                         ? setBoards({ round: null, cartelaNumber, interRound: true, autoCloseAt: null })

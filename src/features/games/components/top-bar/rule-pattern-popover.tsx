@@ -22,6 +22,7 @@ interface RulePatternPopoverProps {
   variant?: "chip" | "icon";
   /** Optional eyebrow label shown inside the `"chip"` variant (e.g. "GAME" or "NOW PLAYING · #CODE"). */
   eyebrow?: string;
+  defaultOpen?: boolean;
   className?: string;
 }
 
@@ -35,11 +36,12 @@ export function RulePatternPopover({
   ruleName,
   variant = "icon",
   eyebrow,
+  defaultOpen = false,
   className,
 }: RulePatternPopoverProps) {
   const t = useTranslations("arena");
   const locale = useLocale();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [sampleIdx, setSampleIdx] = useState(0);
 
   const samples = useMemo(() => getLocalizedRuleSamples(ruleKey, locale), [ruleKey, locale]);
@@ -162,10 +164,6 @@ export function RulePatternPopover({
                   </div>
                 )}
               </div>
-
-              {sample?.label && (
-                <p className="text-center text-xs font-extrabold text-foreground">{sample.label}</p>
-              )}
 
               <RulePatternPreviewGrid
                 cells={sample?.cells ?? []}

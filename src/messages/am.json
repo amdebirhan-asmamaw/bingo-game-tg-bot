@@ -437,7 +437,7 @@
     "allRoundsCount": "ሁሉም ዙሮች ({count})",
     "roundNumber": "ዙር {round}",
     "view": "እይ",
-    "maxPerPlayer": "ከፍተኛ {count}/ተጫዋች",
+    "maxPerPlayer": "ከፍተኛ {count}/ካርቴላ",
     "nextGameIn": "ቀጣይ ጨዋታ በ{seconds} ሰከንድ",
     "waitingNextGame": "ቀጣዩን ጨዋታ በመጠበቅ ላይ…",
     "signIn": "ግባ",

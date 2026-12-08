@@ -160,6 +160,44 @@ export function resolveMissingWinnerNumbers(
   return missing;
 }
 
+/** Collect unique expected winner cartela numbers across all authoritative round/session sources. */
+export function collectExpectedWinnerNumbers({
+  roundWinners,
+  winnerPayouts,
+  sessionWinnerResults,
+  roundResults,
+  roundIndex,
+}: {
+  roundWinners?: ReadonlyArray<{ cartelaNumber: number }> | null;
+  winnerPayouts?: ReadonlyArray<{ cartelaNumber: number }> | null;
+  sessionWinnerResults?: ReadonlyArray<{ cartelaNumber: number }> | null;
+  roundResults?: ReadonlyArray<{
+    roundIndex: number;
+    isDecided?: boolean;
+    winners?: ReadonlyArray<{ cartelaNumber: number }>;
+  }> | null;
+  roundIndex?: number | null;
+}): number[] {
+  const numbers: number[] = [];
+  const seen = new Set<number>();
+  const add = (num: number | undefined | null) => {
+    if (typeof num === "number" && Number.isFinite(num) && num > 0 && !seen.has(num)) {
+      seen.add(num);
+      numbers.push(num);
+    }
+  };
+  for (const w of roundWinners ?? []) add(w.cartelaNumber);
+  for (const p of winnerPayouts ?? []) add(p.cartelaNumber);
+  for (const r of sessionWinnerResults ?? []) add(r.cartelaNumber);
+  if (roundIndex != null && roundResults?.length) {
+    const matchingRound = roundResults.find(
+      (r) => r.roundIndex === roundIndex && r.isDecided !== false,
+    );
+    for (const w of matchingRound?.winners ?? []) add(w.cartelaNumber);
+  }
+  return numbers;
+}
+
 /** Auto-show gate mirroring Mobile's winnerResultsReadyForDialog + settle grace. */
 export function isWinnerAutoShowReady({
   completeCount,

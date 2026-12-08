@@ -22,6 +22,7 @@ import {
 import type { ChainRoundResult, GameSession, SessionWinnerResult } from "../games.types";
 import type { LivePresentationPhase } from "../live-presentation-phase";
 import {
+  collectExpectedWinnerNumbers,
   filterCompleteModalWinnerResults,
   isWinnerAutoShowReady,
   mergeSessionWinnerResultsForDisplay,
@@ -51,6 +52,39 @@ function planWinners(round: ChainRoundResult) {
       amount: w.amount,
     })),
   };
+}
+
+type RoundWinnerRefEntry = {
+  cartelaId?: string;
+  cartelaNumber: number;
+  amount?: string | number | null;
+};
+
+/** Combine winner lists for the same round across multiple sources without dropping co-winners. */
+function unionRoundWinnerRefs(
+  ...sources: Array<ReadonlyArray<RoundWinnerRefEntry> | null | undefined>
+): { winners: RoundWinnerRefEntry[] } | null {
+  const byKey = new Map<string, RoundWinnerRefEntry>();
+  const keyOrder: string[] = [];
+  for (const list of sources) {
+    if (!list?.length) continue;
+    for (const item of list) {
+      if (!(item.cartelaNumber > 0) && !item.cartelaId) continue;
+      const key = item.cartelaNumber > 0 ? `n:${item.cartelaNumber}` : `id:${item.cartelaId}`;
+      const prev = byKey.get(key);
+      if (!prev) {
+        byKey.set(key, { ...item });
+        keyOrder.push(key);
+      } else {
+        byKey.set(key, {
+          cartelaId: prev.cartelaId ?? item.cartelaId,
+          cartelaNumber: prev.cartelaNumber > 0 ? prev.cartelaNumber : item.cartelaNumber,
+          amount: prev.amount ?? item.amount,
+        });
+      }
+    }
+  }
+  return keyOrder.length > 0 ? { winners: keyOrder.map((k) => byKey.get(k)!) } : null;
 }
 
 /** Tracks whether an active wait key has hit its settle grace deadline (pure state-reset safe). */
@@ -179,9 +213,10 @@ export function useRoundWinners({
   );
 
   const sessionWinnerResults = session.winnerResults;
-  // Prefer authenticated HTTP results over public `game:finished` payload (which omits `owner`).
+  // Combine authenticated HTTP results and public `game:finished` rows so a partial
+  // or stale snapshot from one source never hides a co-winner present in the other.
   const rawWinnerResults = useMemo(
-    () => enrichRows(fetchedResults?.length ? fetchedResults : (sessionWinnerResults ?? [])),
+    () => enrichRows(mergeFallbackWinnerRows(fetchedResults ?? [], sessionWinnerResults ?? [])),
     [enrichRows, fetchedResults, sessionWinnerResults],
   );
 
@@ -208,19 +243,23 @@ export function useRoundWinners({
       : null;
   const finishedRoundPlan = chainPlan?.find((r) => r.roundIndex === finishedRound && r.isDecided);
   const finishedChainWinnersRound = enrichedChainWinners?.rounds.find((r) => r.roundIndex === finishedRound);
-  const finishedRoundWinners = useMemo(() => {
-    if (finishedRoundPlan?.winners?.length) return planWinners(finishedRoundPlan);
-    if (finishedChainWinnersRound?.winnerResults.length) {
-      return {
-        winners: finishedChainWinnersRound.winnerResults.map((w) => ({
+  const finishedRoundSessionEntry = session.roundResults?.find(
+    (r) => r.roundIndex === finishedRound && r.isDecided !== false,
+  );
+  const finishedRoundWinners = useMemo(
+    () =>
+      unionRoundWinnerRefs(
+        finishedRoundPlan?.winners?.length ? planWinners(finishedRoundPlan).winners : null,
+        finishedChainWinnersRound?.winnerResults.map((w) => ({
           cartelaId: w.gameCartelaId,
           cartelaNumber: w.cartelaNumber,
           amount: w.amount,
         })),
-      };
-    }
-    return finishedRoundEvent;
-  }, [finishedRoundPlan, finishedChainWinnersRound, finishedRoundEvent]);
+        finishedRoundEvent?.winners,
+        finishedRoundSessionEntry ? planWinners(finishedRoundSessionEntry).winners : null,
+      ),
+    [finishedRoundPlan, finishedChainWinnersRound, finishedRoundEvent, finishedRoundSessionEntry],
+  );
 
   const interRoundCombinedRows = useMemo(
     () =>
@@ -249,7 +288,11 @@ export function useRoundWinners({
       allowMismatchedFallback: true,
     });
     const modalResults = filterCompleteModalWinnerResults(merged.results);
-    const expectedNums = (finishedRoundWinners?.winners ?? []).map((w) => w.cartelaNumber);
+    const expectedNums = collectExpectedWinnerNumbers({
+      roundWinners: finishedRoundWinners?.winners,
+      roundResults: session.roundResults,
+      roundIndex: finishedRound,
+    });
     const missingNumbers = Array.from(
       new Set([
         ...merged.missingNumbers,
@@ -261,7 +304,7 @@ export function useRoundWinners({
       modalResults,
       missingNumbers,
     };
-  }, [isInterRoundPause, interRoundCombinedRows, finishedRoundWinners, interRoundPrize]);
+  }, [isInterRoundPause, interRoundCombinedRows, finishedRoundWinners, interRoundPrize, session.roundResults, finishedRound]);
 
   // Final chain round: match ONLY the terminal round itself — never fall back to Round 1/2,
   // which would overwrite Round 3 winners or suppress retries while Round 3 is still finalizing.
@@ -283,19 +326,35 @@ export function useRoundWinners({
     );
   }, [isChainGame, enrichedChainWinners, finalRoundIndex]);
 
+  const finalSessionRoundEntry = useMemo(() => {
+    if (!isChainGame || !session.roundResults?.length) return null;
+    return (
+      session.roundResults.find(
+        (r) => r.roundIndex === finalRoundIndex && r.isDecided !== false && (r.winners?.length ?? 0) > 0,
+      ) ?? null
+    );
+  }, [isChainGame, session.roundResults, finalRoundIndex]);
+
   const terminalRoundRef = useMemo(() => {
-    if (finalRoundPlan?.winners?.length) return planWinners(finalRoundPlan);
-    if (finalChainWinnersRound?.winnerResults.length) {
-      return {
-        winners: finalChainWinnersRound.winnerResults.map((w) => ({
-          cartelaId: w.gameCartelaId,
-          cartelaNumber: w.cartelaNumber,
-          amount: w.amount,
-        })),
-      };
-    }
-    return null;
-  }, [finalRoundPlan, finalChainWinnersRound]);
+    const payoutRefs =
+      phase === "review" && session.status === "FINISHED" && session.winnerPayouts?.length
+        ? session.winnerPayouts.map((p) => ({
+            cartelaId: p.cartelaId,
+            cartelaNumber: p.cartelaNumber,
+            amount: p.amount,
+          }))
+        : null;
+    return unionRoundWinnerRefs(
+      finalRoundPlan?.winners?.length ? planWinners(finalRoundPlan).winners : null,
+      finalChainWinnersRound?.winnerResults.map((w) => ({
+        cartelaId: w.gameCartelaId,
+        cartelaNumber: w.cartelaNumber,
+        amount: w.amount,
+      })),
+      finalSessionRoundEntry?.winners?.length ? planWinners(finalSessionRoundEntry).winners : null,
+      payoutRefs,
+    );
+  }, [finalRoundPlan, finalChainWinnersRound, finalSessionRoundEntry, phase, session.status, session.winnerPayouts]);
 
   const terminalCombinedRows = useMemo(
     () =>
@@ -318,9 +377,13 @@ export function useRoundWinners({
         ? mergeRoundWinnerRows(terminalCombinedRows, terminalRoundRef, terminalRoundPrize)
         : { results: rawWinnerResults, missingNumbers: [] as number[] };
     const modalResults = filterCompleteModalWinnerResults(merged.results);
-    const expectedFromRef = isChainGame
-      ? (terminalRoundRef?.winners ?? []).map((w) => w.cartelaNumber)
-      : (session.winnerPayouts ?? []).map((p) => p.cartelaNumber);
+    const expectedFromRef = collectExpectedWinnerNumbers({
+      roundWinners: isChainGame ? terminalRoundRef?.winners : undefined,
+      winnerPayouts: session.winnerPayouts,
+      sessionWinnerResults: phase === "review" ? sessionWinnerResults : undefined,
+      roundResults: isChainGame ? session.roundResults : undefined,
+      roundIndex: isChainGame ? finalRoundIndex : undefined,
+    });
     const missingNumbers = Array.from(
       new Set([
         ...merged.missingNumbers,
@@ -332,7 +395,18 @@ export function useRoundWinners({
       modalResults,
       missingNumbers,
     };
-  }, [phase, isChainGame, terminalCombinedRows, terminalRoundRef, terminalRoundPrize, rawWinnerResults, session.winnerPayouts]);
+  }, [
+    phase,
+    isChainGame,
+    terminalCombinedRows,
+    terminalRoundRef,
+    terminalRoundPrize,
+    rawWinnerResults,
+    session.winnerPayouts,
+    sessionWinnerResults,
+    session.roundResults,
+    finalRoundIndex,
+  ]);
   const winnerResults = terminalMerged.results;
   const terminalModalResults = terminalMerged.modalResults;
 
@@ -444,17 +518,28 @@ export function useRoundWinners({
   const autoShownTerminalRef = useRef<string | null>(null);
   // FINISHED is terminal: a cached `roundPausedUntil` from a missed `chain:round_started`
   // must not suppress the final popup (mobile gates on the final round's results only).
-  const chainFinalReady =
-    !isChainGame || (session.status === "FINISHED" && terminalModalResults.length > 0);
   const terminalWaitKey =
     phase === "review" && session.status === "FINISHED" && terminalModalResults.length > 0 ? sessionId : null;
   const terminalSettled = useSettleGrace(terminalWaitKey);
+  const hasAuthoritativeFinalConfirmation =
+    !isChainGame ||
+    Boolean(finalRoundPlan || finalChainWinnersRound || sessionWinnerResults?.length || session.winnerPayouts?.length) ||
+    Boolean(finalSessionRoundEntry);
+  const chainFinalReady =
+    !isChainGame ||
+    (session.status === "FINISHED" &&
+      terminalModalResults.length > 0 &&
+      (hasAuthoritativeFinalConfirmation || terminalSettled));
   const terminalAutoShowReady =
     chainFinalReady &&
     isWinnerAutoShowReady({
       completeCount: terminalModalResults.length,
       missingCount: terminalMerged.missingNumbers.length,
-      isFetching: winnerResultsFetching || chainPlanFetching || chainWinnersFetching,
+      isFetching:
+        winnerResultsFetching ||
+        chainPlanFetching ||
+        chainWinnersFetching ||
+        (isChainGame && terminalHistoryIncomplete && !terminalRoundRef),
       hasSettled: terminalSettled,
     });
   useEffect(() => {
