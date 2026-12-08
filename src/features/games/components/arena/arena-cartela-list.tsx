@@ -12,6 +12,11 @@ import { haptics } from "@/lib/telegram/haptics";
 import { sortArenaEntries, type SortableArenaEntry } from "../../arena-sort";
 import type { CartelaPatternEvaluation } from "../../cartela-pattern-evaluator";
 import type { CalledProgress } from "../../hooks/use-arena-marks";
+import {
+  EMPTY_PATTERN_OVERLAY,
+  isPatternOverlayEmpty,
+} from "../../patterns/cartela-pattern-overlay";
+import { CartelaPatternOverlaySvg } from "../../patterns/components/cartela-pattern-overlay-svg";
 
 export const LIVE_CARTELA_GRID_CLASS = "grid grid-cols-2 gap-1.5 items-start";
 
@@ -62,10 +67,19 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
     () => new Set(calledOnCardKey ? calledOnCardKey.split(",").map(Number) : []),
     [calledOnCardKey],
   );
+  const showProgressOverlay = evalResult.isClaimReady || !reviewMode;
   const patternCells = useMemo(
-    () => new Set(evalResult.isClaimReady ? evalResult.completedPatternCells : []),
-    [evalResult],
+    () =>
+      new Set(
+        evalResult.isClaimReady
+          ? evalResult.completedPatternCells
+          : !reviewMode
+            ? evalResult.partialPatternCells
+            : [],
+      ),
+    [evalResult, reviewMode],
   );
+  const progressOverlay = showProgressOverlay ? evalResult.progressOverlay : EMPTY_PATTERN_OVERLAY;
   const oneAwayCells = useMemo(
     () => new Set(evalResult.isOneAway ? evalResult.oneAwayCellIndices : []),
     [evalResult],
@@ -116,6 +130,11 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
       showDabberPicker={cardClaimable}
       isInteractive={!reviewMode}
       blockInfo={blockInfo}
+      overlay={
+        !isPatternOverlayEmpty(progressOverlay) ? (
+          <CartelaPatternOverlaySvg overlay={progressOverlay} />
+        ) : undefined
+      }
       headerAction={
         cardClaimable ? (
           <BingoClaimPill

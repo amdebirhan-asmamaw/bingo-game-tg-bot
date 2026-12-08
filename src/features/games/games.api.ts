@@ -56,7 +56,7 @@ export const gamesApi = {
   },
 
   async getCalledNumbers(sessionId: string): Promise<CalledBall[]> {
-    // Public endpoint: hit the backend directly (one hop instead of BFF -> backend).
+    // Public endpoint: a plain anonymous GET.
     // A "simple" CORS GET (no custom headers / credentials) skips the preflight.
     try {
       const res = await fetch(`${appConfig.apiUrl}/games/sessions/${enc(sessionId)}/called-numbers`, {
@@ -69,7 +69,7 @@ export const gamesApi = {
         return mapCalledNumbers(envelope && envelope.success === true && "data" in envelope ? envelope.data : raw);
       }
     } catch {
-      // CORS / network / timeout: fall through to the BFF.
+      // CORS / network / timeout: retry through the authenticated API client.
     }
     const { data } = await apiClient.get<unknown>(`/games/sessions/${enc(sessionId)}/called-numbers`);
     return mapCalledNumbers(data);

@@ -1,3 +1,8 @@
+import {
+  buildCartelaPatternOverlay,
+  EMPTY_PATTERN_OVERLAY,
+  type CartelaPatternOverlay,
+} from "./patterns/cartela-pattern-overlay";
 import { normalizeRuleKey } from "./patterns/game-rule-catalog";
 
 const FREE_CELL_INDEX = 12;
@@ -13,6 +18,8 @@ export interface CartelaPatternEvaluation {
   missingCellCount: number;
   completedClassicLineCount: number;
   completedPatternCells: number[];
+  partialPatternCells: number[];
+  progressOverlay: CartelaPatternOverlay;
   sortScore: number;
 }
 
@@ -502,7 +509,44 @@ function containsPattern(outer: PatternInstance, inner: PatternInstance): boolea
   return inner.cells.every((idx) => outer.cellSet.has(idx));
 }
 
-function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[] | null {
+interface SolutionResult {
+  cells: number[];
+  patterns: PatternInstance[];
+}
+
+function canAddCandidate(
+  spec: ComboRuleSpec,
+  cand: PatternInstance,
+  req: ComboRequirement,
+  group: PatternInstance[],
+  selected: Array<{ inst: PatternInstance; req: ComboRequirement }>,
+): boolean {
+  if (req.constraints?.parallelOnly) {
+    const dir = cand.directionGroup;
+    if (!dir || dir === "DIAGONAL") return false;
+    if (group.length > 0 && group[0].directionGroup !== dir) return false;
+  }
+
+  if (spec.overlap === "DISALLOW") {
+    for (const g of group) if (cellsOverlap(g, cand)) return false;
+    for (const ex of selected) if (cellsOverlap(cand, ex.inst)) return false;
+  } else if (spec.overlap === "MIXED") {
+    const blockedOverlap = req.mustNotOverlapGroups;
+    const blockedContain = req.mustNotBeContainedInGroups;
+    if (req.group && blockedOverlap?.includes(req.group)) {
+      for (const g of group) if (cellsOverlap(g, cand)) return false;
+    }
+    for (const ex of selected) {
+      const exGroup = ex.req.group;
+      if (!exGroup) continue;
+      if (blockedOverlap?.includes(exGroup) && cellsOverlap(cand, ex.inst)) return false;
+      if (blockedContain?.includes(exGroup) && containsPattern(ex.inst, cand)) return false;
+    }
+  }
+  return true;
+}
+
+function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): SolutionResult | null {
   const pools = spec.requires.map((req) => ({
     req,
     candidates: getCompletedInstances(markedSet, req.kind, req.constraints),
@@ -516,7 +560,10 @@ function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[
 
   if (spec.overlap === "ALLOW" && !hasParallel) {
     const picked = pools.flatMap((p) => p.candidates.slice(0, p.req.count));
-    return Array.from(new Set(picked.flatMap((i) => i.cells)));
+    return {
+      cells: Array.from(new Set(picked.flatMap((i) => i.cells))),
+      patterns: picked,
+    };
   }
 
   /** Picks from earlier requirements, with the requirement each came from. */
@@ -524,39 +571,13 @@ function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[
   /** Picks for the requirement currently being filled. */
   const group: PatternInstance[] = [];
 
-  /**
-   * Can `cand` join the current group? Same rules as checking a whole combination,
-   * applied one pick at a time so dead branches are cut before they're enumerated.
-   */
-  function canAdd(cand: PatternInstance, req: ComboRequirement): boolean {
-    if (req.constraints?.parallelOnly) {
-      const dir = cand.directionGroup;
-      if (!dir || dir === "DIAGONAL") return false;
-      if (group.length > 0 && group[0].directionGroup !== dir) return false;
-    }
-
-    if (spec.overlap === "DISALLOW") {
-      for (const g of group) if (cellsOverlap(g, cand)) return false;
-      for (const ex of selected) if (cellsOverlap(cand, ex.inst)) return false;
-    } else if (spec.overlap === "MIXED") {
-      const blockedOverlap = req.mustNotOverlapGroups;
-      const blockedContain = req.mustNotBeContainedInGroups;
-      if (req.group && blockedOverlap?.includes(req.group)) {
-        for (const g of group) if (cellsOverlap(g, cand)) return false;
-      }
-      for (const ex of selected) {
-        const exGroup = ex.req.group;
-        if (!exGroup) continue;
-        if (blockedOverlap?.includes(exGroup) && cellsOverlap(cand, ex.inst)) return false;
-        if (blockedContain?.includes(exGroup) && containsPattern(ex.inst, cand)) return false;
-      }
-    }
-    return true;
-  }
-
-  function fill(poolIdx: number, start: number): number[] | null {
+  function fill(poolIdx: number, start: number): SolutionResult | null {
     if (poolIdx >= pools.length) {
-      return Array.from(new Set(selected.flatMap((s) => s.inst.cells)));
+      const patterns = selected.map((s) => s.inst);
+      return {
+        cells: Array.from(new Set(patterns.flatMap((p) => p.cells))),
+        patterns,
+      };
     }
     const { req, candidates } = pools[poolIdx];
     if (group.length === req.count) {
@@ -572,7 +593,7 @@ function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[
     const need = req.count - group.length;
     for (let i = start; i <= candidates.length - need; i += 1) {
       const cand = candidates[i];
-      if (!canAdd(cand, req)) continue;
+      if (!canAddCandidate(spec, cand, req, group, selected)) continue;
       group.push(cand);
       const found = fill(poolIdx, i + 1);
       group.pop();
@@ -584,10 +605,83 @@ function findComboSolution(spec: ComboRuleSpec, markedSet: Set<number>): number[
   return fill(0, 0);
 }
 
-function solveRuleSpec(spec: RuleSpec, markedSet: Set<number>): number[] | null {
+/**
+ * Best partial selection of completed sub-patterns when the full combo rule is not
+ * yet complete (e.g., 1 line in TWO_LINES or 1 square in MIX_08).
+ */
+function findComboPartialPatterns(spec: ComboRuleSpec, markedSet: Set<number>): PatternInstance[] {
+  const pools = spec.requires.map((req) => ({
+    req,
+    candidates: getCompletedInstances(markedSet, req.kind, req.constraints),
+  }));
+
+  if (pools.every((p) => p.candidates.length === 0)) {
+    return [];
+  }
+
+  const hasParallel = spec.requires.some((r) => r.constraints?.parallelOnly);
+  if (spec.overlap === "ALLOW" && !hasParallel) {
+    return pools.flatMap((p) => p.candidates.slice(0, p.req.count));
+  }
+
+  let bestPatterns: PatternInstance[] = [];
+  let bestCoveredCount = 0;
+  let visits = 0;
+  const MAX_VISITS = 512;
+
+  const selected: Array<{ inst: PatternInstance; req: ComboRequirement }> = [];
+  const group: PatternInstance[] = [];
+
+  function recordCurrentBest(): void {
+    const totalCount = selected.length + group.length;
+    if (totalCount === 0) return;
+    const all = [...selected.map((s) => s.inst), ...group];
+    const coveredCount = new Set(all.flatMap((p) => p.cells)).size;
+    if (
+      all.length > bestPatterns.length ||
+      (all.length === bestPatterns.length && coveredCount > bestCoveredCount)
+    ) {
+      bestPatterns = all;
+      bestCoveredCount = coveredCount;
+    }
+  }
+
+  function search(poolIdx: number, start: number): void {
+    if (visits >= MAX_VISITS) return;
+    visits += 1;
+
+    if (poolIdx >= pools.length) {
+      recordCurrentBest();
+      return;
+    }
+
+    const { req, candidates } = pools[poolIdx];
+    if (group.length < req.count) {
+      for (let i = start; i < candidates.length; i += 1) {
+        const cand = candidates[i];
+        if (!canAddCandidate(spec, cand, req, group, selected)) continue;
+        group.push(cand);
+        search(poolIdx, i + 1);
+        group.pop();
+      }
+    }
+
+    // Also allow advancing to the next requirement with what we already completed in this pool.
+    const picks = group.splice(0, group.length);
+    picks.forEach((inst) => selected.push({ inst, req }));
+    search(poolIdx + 1, 0);
+    selected.splice(selected.length - picks.length, picks.length);
+    group.push(...picks);
+  }
+
+  search(0, 0);
+  return bestPatterns;
+}
+
+function solveRuleSpec(spec: RuleSpec, markedSet: Set<number>): SolutionResult | null {
   if (spec.type === "FULL_HOUSE") {
     if (markedSet.size >= 25) {
-      return Array.from({ length: 25 }, (_, i) => i);
+      return { cells: Array.from({ length: 25 }, (_, i) => i), patterns: [] };
     }
     return null;
   }
@@ -595,13 +689,32 @@ function solveRuleSpec(spec: RuleSpec, markedSet: Set<number>): number[] | null 
   if (spec.type === "GROUP") {
     for (const variant of spec.variants) {
       if (variant.every((idx) => markedSet.has(idx))) {
-        return variant;
+        return { cells: variant, patterns: [] };
       }
     }
     return null;
   }
 
   return findComboSolution(spec, markedSet);
+}
+
+function buildProgressOverlay(
+  patterns: readonly PatternInstance[],
+  fallbackCells: readonly number[],
+): CartelaPatternOverlay {
+  if (patterns.length > 0) {
+    return buildCartelaPatternOverlay(
+      patterns.map((p) => ({
+        type: p.kind,
+        key: p.id.toLowerCase(),
+        cellIndices: p.cells,
+      })),
+    );
+  }
+  if (fallbackCells.length > 0) {
+    return buildCartelaPatternOverlay(undefined, fallbackCells);
+  }
+  return EMPTY_PATTERN_OVERLAY;
 }
 
 function estimateMissingCells(spec: RuleSpec, markedSet: Set<number>): number {
@@ -693,8 +806,22 @@ export function evaluateCartelaRule(
     }
   }
 
-  const completedCells = solveRuleSpec(spec, normalizedMarked);
+  const solution = solveRuleSpec(spec, normalizedMarked);
+  const completedCells = solution?.cells ?? null;
   const hasLocalPatternComplete = completedCells !== null;
+
+  const partialPatterns =
+    !hasLocalPatternComplete && spec.type === "COMBO"
+      ? findComboPartialPatterns(spec, normalizedMarked)
+      : [];
+  const partialPatternCells = hasLocalPatternComplete
+    ? completedCells
+    : partialPatterns.length > 0
+      ? Array.from(new Set(partialPatterns.flatMap((p) => p.cells)))
+      : [];
+  const progressOverlay = hasLocalPatternComplete
+    ? buildProgressOverlay(solution?.patterns ?? [], completedCells)
+    : buildProgressOverlay(partialPatterns, []);
 
   // Exact single-cell lookahead for 1-away across ANY combo/group/house rule
   const oneAwayCellIndices: number[] = [];
@@ -731,6 +858,8 @@ export function evaluateCartelaRule(
     missingCellCount,
     completedClassicLineCount,
     completedPatternCells: completedCells ?? [],
+    partialPatternCells,
+    progressOverlay,
     sortScore,
   };
 }

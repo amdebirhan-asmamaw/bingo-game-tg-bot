@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { getLocalNotificationPreferences } from "@/features/notifications/notification-preferences";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
+import { useSocketConnected } from "@/lib/socket/socket-provider";
+import { liveStaleTime } from "@/lib/tanstack-query/live-stale-time";
 import { normalizeWallet, walletApi } from "./wallet.api";
 import { walletStorage } from "./wallet-storage";
 import type { CreateDepositDto, CreateWithdrawalDto, WalletInfo } from "./wallet.types";
@@ -131,11 +133,12 @@ export function WalletRealtimeSync(): null {
 
 export function useWalletQuery() {
   const isEnabled = useIsWalletEnabled();
+  const isSocketConnected = useSocketConnected();
   return useQuery({
     queryKey: walletKeys.balance(),
     queryFn: () => walletApi.getWallet(),
     enabled: isEnabled,
-    staleTime: 5000,
+    staleTime: liveStaleTime(isSocketConnected, 5000),
   });
 }
 

@@ -133,5 +133,8 @@ export function validateCbeReceiver(value: string): ValidationError | null {
 }
 
 export function validatePassword(value: string): ValidationError | null {
-  return value.length < 6 ? { key: "validatorPasswordLength" } : null;
+  if (value.length < 6 || value.length > 72) {
+    return { key: "validatorPasswordLength" };
+  }
+  return null;
 }

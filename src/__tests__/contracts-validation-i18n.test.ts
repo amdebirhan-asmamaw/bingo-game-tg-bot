@@ -173,3 +173,13 @@ describe("Contracts, Validation, ClaimStore & i18n Parity", () => {
     assert.equal(new URL(savedRes.headers.get("location")!).pathname, "/om/play");
   });
 });
+
+describe("default locale from NEXT_PUBLIC_DEFAULT_LOCALE", () => {
+  it("uses a supported value and falls back to Amharic otherwise", async () => {
+    const { resolveDefaultLocale } = await import("../i18n/routing");
+    assert.equal(resolveDefaultLocale("en"), "en");
+    assert.equal(resolveDefaultLocale(" TI "), "ti");
+    assert.equal(resolveDefaultLocale("fr"), "am");
+    assert.equal(resolveDefaultLocale(undefined), "am");
+  });
+});

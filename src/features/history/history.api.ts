@@ -173,7 +173,7 @@ export const historyApi = {
       PaginatedResponse<RawBackendHistoryItem> | RawBackendHistoryItem[]
     >("/games/my-history", {
       params: { page, pageSize },
-      headers: { "x-paginated": "true" },
+      paginated: true,
     });
 
     if (Array.isArray(data)) {

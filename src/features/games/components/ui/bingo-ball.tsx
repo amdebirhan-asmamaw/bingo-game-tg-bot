@@ -12,25 +12,35 @@ interface BingoBallProps {
   number: number;
   letter?: string;
   size?: keyof typeof SIZES;
-  /** Latest ball: gold halo. */
+  /** Latest / active called ball: metallic gold styling matching mobile `BingoBallBadge`. */
   highlight?: boolean;
   className?: string;
 }
 
-/** A called ball: column-coloured sphere, letter over number (mobile `BingoBallBadge`). */
-export const BingoBall = memo(function BingoBall({ number, letter, size = "sm", highlight = false, className }: BingoBallProps) {
+/** A called ball: metallic gold for the latest active call, column-coloured sphere for history. */
+export const BingoBall = memo(function BingoBall({
+  number,
+  letter,
+  size = "sm",
+  highlight = false,
+  className,
+}: BingoBallProps) {
   const color = columnColor(letter || number);
   const s = SIZES[size];
   return (
     <div
       className={cn(
-        "relative flex shrink-0 flex-col items-center justify-center rounded-full font-black text-white shadow-md",
+        "relative flex shrink-0 flex-col items-center justify-center rounded-full font-black shadow-md",
         s.box,
-        highlight && "ring-4 ring-amber-300/80 shadow-amber-400/50",
+        highlight
+          ? "border border-white/85 text-[#2E1065] ring-4 ring-amber-300/80 shadow-amber-400/50"
+          : "text-white",
         className,
       )}
       style={{
-        background: `radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), ${color} 45%, ${color} 70%, rgba(0,0,0,0.35))`,
+        background: highlight
+          ? "radial-gradient(circle at 32% 28%, #FFF7CC, #F5C542 48%, #C9A227 80%, #8F6B0A)"
+          : `radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), ${color} 45%, ${color} 70%, rgba(0,0,0,0.35))`,
       }}
       aria-label={`${letter || letterForBall(number)} ${number}`}
     >

@@ -20,7 +20,7 @@ import {
   type WithdrawalRecord,
 } from "./wallet.types";
 
-/** Slightly above BFF upstream timeouts (65s/50s) so the browser receives structured 504s. */
+/** Automatic verification (Verify.ET submit + poll) can take 20-45s: allow for it. */
 const DEPOSIT_CREATE_TIMEOUT_MS = 70_000;
 const DEPOSIT_CHECK_TIMEOUT_MS = 55_000;
 
@@ -214,7 +214,7 @@ export const walletApi = {
       PaginatedResponse<RawWalletTransaction> | RawWalletTransaction[]
     >("/wallet/transactions/me", {
       params: { page, pageSize },
-      headers: { "x-paginated": "true" },
+      paginated: true,
     });
     const paginated = toPaginated(data, page, pageSize);
     return { ...paginated, items: paginated.items.map(normalizeTransaction) };
@@ -311,7 +311,7 @@ export const walletApi = {
   async getMyDeposits(page = 1, pageSize = 20): Promise<PaginatedResponse<DepositRecord>> {
     const { data } = await apiClient.get<PaginatedResponse<DepositRecord> | DepositRecord[]>(
       "/deposits/me",
-      { params: { page, pageSize }, headers: { "x-paginated": "true" } },
+      { params: { page, pageSize }, paginated: true },
     );
     return toPaginated(data, page, pageSize);
   },
@@ -340,7 +340,7 @@ export const walletApi = {
   async getMyWithdrawals(page = 1, pageSize = 20): Promise<PaginatedResponse<WithdrawalRecord>> {
     const { data } = await apiClient.get<
       PaginatedResponse<WithdrawalRecord> | WithdrawalRecord[]
-    >("/withdrawals/me", { params: { page, pageSize }, headers: { "x-paginated": "true" } });
+    >("/withdrawals/me", { params: { page, pageSize }, paginated: true });
     return toPaginated(data, page, pageSize);
   },
 

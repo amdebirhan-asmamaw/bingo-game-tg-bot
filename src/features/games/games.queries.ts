@@ -1,5 +1,7 @@
 "use client";
 
+import { scheduleInvalidation } from "./invalidation-batcher";
+import { liveStaleTime } from "@/lib/tanstack-query/live-stale-time";
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -46,9 +48,6 @@ export const gameKeys = {
     [...gameKeys.all, "big-game", "slot-winners", slotId] as const,
 };
 
-/** One operations refetch per burst of lobby events. */
-const REFRESH_COALESCE_MS = 250;
-
 /** Operation updates that only move ball timing: no snapshot refetch needed. */
 export const CHEAP_OPERATION_REASONS: ReadonlySet<string> = new Set(["auto_call_changed", "number_called"]);
 
@@ -82,21 +81,13 @@ export function GamesRealtimeSync(): null {
   const notifiedRoundRef = useRef<string | null>(null);
 
   useEffect(() => {
-    // Transitions arrive as bursts (status_changed + finished + operation_updated): one
-    // refetch per burst. `invalidateQueries` cancels and restarts an in-flight fetch, so
-    // calling it per event wastes requests on slow mobile links.
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-    let refreshBigGame = false;
-    const scheduleRefresh = (includeBigGame: boolean) => {
-      refreshBigGame ||= includeBigGame;
-      if (refreshTimer) return;
-      refreshTimer = setTimeout(() => {
-        refreshTimer = null;
-        void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
-        if (refreshBigGame) void queryClient.invalidateQueries({ queryKey: gameKeys.bigGame() });
-        refreshBigGame = false;
-      }, REFRESH_COALESCE_MS);
-    };
+    // Transitions arrive as bursts (status_changed + finished + operation_updated). The
+    // shared batcher turns the whole burst, across every game hook, into one refetch per key.
+    const scheduleRefresh = (includeBigGame: boolean) =>
+      scheduleInvalidation(
+        queryClient,
+        includeBigGame ? [gameKeys.operations(), gameKeys.bigGame()] : [gameKeys.operations()],
+      );
     // Listeners get the event payload as their argument: never forward it as a flag.
     const refreshOps = () => scheduleRefresh(true);
     const refreshOpsOnly = () => scheduleRefresh(false);
@@ -125,7 +116,7 @@ export function GamesRealtimeSync(): null {
     };
     // The backend emits `game:operation_updated` (reason `auto_call_changed`) after
     // EVERY ball. Refetching the operations snapshot for it cost one or two HTTP
-    // round trips per ball through the BFF; patch the timing in place instead.
+    // round trips per ball; patch the timing in place instead.
     const onOperationUpdated = (raw: unknown) => {
       const event = parseOperationUpdated(raw);
       if (event && CHEAP_OPERATION_REASONS.has(event.reason ?? "")) {
@@ -151,7 +142,6 @@ export function GamesRealtimeSync(): null {
       // Reconnect resync: handled once for the whole app by `ReconnectResync`.
     ];
     return () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
       unsubs.forEach((unsub) => unsub());
     };
   }, [queryClient, t]);
@@ -190,7 +180,7 @@ export function useCurrentOperations() {
       return ops;
     },
     refetchInterval,
-    staleTime: 2500,
+    staleTime: liveStaleTime(isSocketConnected, 2500),
   });
 }
 
@@ -201,7 +191,7 @@ export function useGameSession(sessionId?: string, enabled = true) {
     queryFn: () => gamesApi.getSession(sessionId!),
     enabled: Boolean(sessionId) && enabled,
     refetchInterval: isSocketConnected ? POLL.session.connected : POLL.session.disconnected,
-    staleTime: 2000,
+    staleTime: liveStaleTime(isSocketConnected, 2000),
   });
 }
 
@@ -229,7 +219,7 @@ export function useRegistrationStateQuery(sessionId?: string, enabled = true) {
     refetchInterval: isSocketConnected
       ? POLL.registrationState.connected
       : POLL.registrationState.disconnected,
-    staleTime: 2000,
+    staleTime: liveStaleTime(isSocketConnected, 2000),
   });
 }
 

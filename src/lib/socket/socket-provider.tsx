@@ -18,6 +18,42 @@ export function useSocketConnected(): boolean {
   return useSyncExternalStore(subscribeStatus, getStatus, getServerStatus);
 }
 
+export type ConnectionStatus = "online" | "reconnecting" | "offline";
+
+export function resolveConnectionStatus(opts: {
+  browserOnline: boolean;
+  socketConnected: boolean;
+}): ConnectionStatus {
+  if (!opts.browserOnline) return "offline";
+  return opts.socketConnected ? "online" : "reconnecting";
+}
+
+function subscribeNetworkOnline(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+function getNetworkOnline(): boolean {
+  return typeof navigator === "undefined" ? true : navigator.onLine !== false;
+}
+
+/** Browser online status without forcing unnecessary parent re-renders. */
+export function useNetworkOnline(): boolean {
+  return useSyncExternalStore(subscribeNetworkOnline, getNetworkOnline, () => true);
+}
+
+/** Combined network + realtime socket status for header/status indicators. */
+export function useConnectionStatus(): ConnectionStatus {
+  const browserOnline = useNetworkOnline();
+  const socketConnected = useSocketConnected();
+  return resolveConnectionStatus({ browserOnline, socketConnected });
+}
+
 /** True while the socket is authenticated and actively joined to a `session:<id>` room (left `games:public`). */
 export function useInSessionRoom(): boolean {
   return useSyncExternalStore(subscribeRoomMembership, getRoomMembership, getServerRoomMembership);

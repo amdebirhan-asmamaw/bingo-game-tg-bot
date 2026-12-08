@@ -101,11 +101,20 @@ export function useTelegramContactMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ ticket, contactResponse }: { ticket: string; contactResponse?: string }) =>
-      authApi.completeTelegramWithContact(ticket, contactResponse),
+    mutationFn: ({
+      ticket,
+      contactResponse,
+      password,
+    }: {
+      ticket: string;
+      contactResponse?: string;
+      password?: string;
+    }) => authApi.completeTelegramWithContact(ticket, contactResponse, password),
     onSuccess: (data) => {
-      queryClient.setQueryData(authKeys.currentUser(), data.user);
-      invalidateUserScopedData(queryClient);
+      if (data.status === "authenticated") {
+        queryClient.setQueryData(authKeys.currentUser(), data.user);
+        invalidateUserScopedData(queryClient);
+      }
     },
   });
 }

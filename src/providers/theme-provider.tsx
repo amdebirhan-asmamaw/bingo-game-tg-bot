@@ -6,6 +6,9 @@ import { getTelegramWebApp } from "@/lib/telegram/telegram-sdk";
 export type ThemeMode = "dark" | "light" | "system";
 export type ResolvedTheme = "dark" | "light";
 
+export const DEFAULT_THEME_MODE: ThemeMode = "light";
+export const DEFAULT_RESOLVED_THEME: ResolvedTheme = "light";
+
 interface ThemeContextValue {
   theme: ThemeMode;
   resolvedTheme: ResolvedTheme;
@@ -14,8 +17,8 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "system",
-  resolvedTheme: "dark",
+  theme: DEFAULT_THEME_MODE,
+  resolvedTheme: DEFAULT_RESOLVED_THEME,
   setTheme: () => {},
   toggleTheme: () => {},
 });
@@ -25,21 +28,20 @@ const THEME_STORAGE_KEY = "fb_theme_mode";
 /** Telegram chrome colors matching `--background` in globals.css. */
 const TELEGRAM_CHROME: Record<ResolvedTheme, string> = { dark: "#0D0A14", light: "#E8E2D8" };
 
-
 function readSystemTheme(): ResolvedTheme {
   const webApp = getTelegramWebApp();
   if (webApp?.colorScheme === "light" || webApp?.colorScheme === "dark") {
     return webApp.colorScheme;
   }
-  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches) {
-    return "light";
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    return "dark";
   }
-  return "dark";
+  return "light";
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>("system");
-  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>("dark");
+  const [theme, setThemeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
+  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(DEFAULT_RESOLVED_THEME);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     const media =
       typeof window !== "undefined"
-        ? window.matchMedia("(prefers-color-scheme: light)")
+        ? window.matchMedia("(prefers-color-scheme: dark)")
         : null;
     media?.addEventListener?.("change", syncSystemTheme);
 
@@ -71,7 +73,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resolvedTheme: ResolvedTheme = useMemo(() => {
-    if (!mounted) return "dark";
+    if (!mounted) return DEFAULT_RESOLVED_THEME;
     if (theme === "system") return systemTheme;
     return theme;
   }, [theme, systemTheme, mounted]);

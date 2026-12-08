@@ -40,10 +40,12 @@ interface CartelaCardProps {
   showDabberPicker?: boolean;
   /** Compact `(i)` popover reason for blocked/failed cards (avoids stretching 2-col row height). */
   blockInfo?: CartelaBlockInfo | null;
+  /** Optional vector overlay (e.g. `CartelaPatternOverlaySvg`) layered between cell fills and numbers. */
+  overlay?: ReactNode;
   footer?: ReactNode;
 }
 
-type CellVisual = "free" | "pattern" | "oneAway" | "last" | "marked" | "called" | "plain";
+export type CellVisual = "free" | "pattern" | "oneAway" | "last" | "marked" | "called" | "plain";
 
 export function resolveCellVisual(
   index: number,
@@ -70,12 +72,16 @@ const CELL_CLASS: Record<Exclude<CellVisual, "marked">, string> = {
   // ~2,500 cells on screen with 100 cards: borders only (no ring/box-shadow, no
   // per-cell pulse or transition) keep repaints cheap on every ball.
   free: "bg-[#16A34A] text-white border border-transparent",
-  pattern: "bg-[#F5C542] text-[#2B0A57] border border-white/85 font-black",
+  pattern: "bg-[#F5C542] text-[#2B0A57] border border-[#C99718] font-black",
   oneAway: "bg-rose-500/20 text-rose-600 border border-rose-500 dark:text-rose-300",
-  last: "bg-[#F5C542] text-[#2B0A57] border border-amber-600 font-black",
+  last: "bg-sky-500 text-white border border-sky-700 font-black",
   called: "bg-live-cell text-live-cell-text border border-[#F5C542]/80",
   plain: "bg-live-cell text-live-cell-text border border-live-cell-border",
 };
+
+export function resolveCellClass(visual: Exclude<CellVisual, "marked">): string {
+  return CELL_CLASS[visual];
+}
 
 function BlockReasonPopover({ info }: { info: CartelaBlockInfo }) {
   const [open, setOpen] = useState(false);
@@ -141,6 +147,7 @@ export const CartelaCard = memo(function CartelaCard({
   headerAction,
   showDabberPicker = false,
   blockInfo = null,
+  overlay,
   footer,
 }: CartelaCardProps) {
   const t = useTranslations("arena");
@@ -203,39 +210,38 @@ export const CartelaCard = memo(function CartelaCard({
       <BingoHeaderRow size={isLive ? "md" : "lg"} className="mb-[3px]" letterClassName="rounded-[5px]" />
 
       {/* 5×5 square number grid */}
-      <div className="grid grid-cols-5 gap-[3px]">
-        {cells.map((num, index) => {
-          const visual = resolveCellVisual(index, num, {
-            marked: markedIndices,
-            called: calledNumbersSet,
-            pattern: patternCells,
-            oneAway: oneAwayCells,
-            last: lastCalledNumber,
-          });
-          return (
-            <button
-              key={index}
-              type="button"
-              disabled={!interactive || visual === "free"}
-              onClick={() => onToggleMark?.(index)}
-              aria-pressed={visual !== "plain" && visual !== "called"}
-              className={cn(
-                "flex aspect-square items-center justify-center rounded-[6px] font-extrabold tabular-nums leading-none",
-                isLive ? "text-[12px]" : "text-[14px]",
-                interactive && visual !== "free" && "active:scale-95",
-                visual === "marked" ? cn(dabber.twBg, "border border-transparent text-white") : CELL_CLASS[visual],
-              )}
-            >
-              {visual === "free" ? (
-                <span className={cn("font-black leading-none", isLive ? "text-[8px]" : "text-[9px]")}>
-                  {isLive ? "★" : t("free")}
+      <div className="relative">
+        <div className="grid grid-cols-5 gap-[3px]">
+          {cells.map((num, index) => {
+            const visual = resolveCellVisual(index, num, {
+              marked: markedIndices,
+              called: calledNumbersSet,
+              pattern: patternCells,
+              oneAway: oneAwayCells,
+              last: lastCalledNumber,
+            });
+            return (
+              <button
+                key={index}
+                type="button"
+                disabled={!interactive || visual === "free"}
+                onClick={() => onToggleMark?.(index)}
+                aria-pressed={visual !== "plain" && visual !== "called"}
+                className={cn(
+                  "flex aspect-square items-center justify-center rounded-[6px] font-extrabold tabular-nums leading-none",
+                  isLive ? "text-[12px]" : "text-[14px]",
+                  interactive && visual !== "free" && "active:scale-95",
+                  visual === "marked" ? cn(dabber.twBg, "border border-transparent text-white") : CELL_CLASS[visual],
+                )}
+              >
+                <span className={cn("relative z-20", visual === "free" && (isLive ? "text-[8px]" : "text-[9px]"), visual === "free" && "font-black leading-none")}>
+                  {visual === "free" ? (isLive ? "★" : t("free")) : num}
                 </span>
-              ) : (
-                num
-              )}
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
+        {overlay}
       </div>
 
       {footer}

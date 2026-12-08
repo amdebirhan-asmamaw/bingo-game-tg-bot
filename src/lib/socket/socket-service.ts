@@ -1,8 +1,7 @@
 import { io, Socket } from "socket.io-client";
 import { resolveSocketUrl } from "@/config/app-config";
 import { getDeviceId } from "@/lib/auth/device-id";
-import { apiClient } from "@/lib/http/api-client";
-import { SocketTokenCache } from "./socket-token-cache";
+import { accessToken } from "@/lib/auth/access-token";
 
 export type SocketEventListener = (data: unknown) => void;
 type StatusListener = (connected: boolean) => void;
@@ -11,7 +10,7 @@ type ReconnectListener = () => void;
 const JOIN_ACK_TIMEOUT_MS = 3_000;
 const JOIN_RETRY_DELAY_MS = 1_500;
 const MAX_JOIN_RETRIES = 4;
-/** Handshakes must not wait long on the cross-host BFF token route. */
+/** Handshakes must not wait long on the token route. */
 const TOKEN_FETCH_TIMEOUT_MS = 3_000;
 /** Rejected authenticated handshakes before falling back to a guest connection. */
 const MAX_AUTH_FAILURES = 2;
@@ -19,19 +18,6 @@ const MAX_AUTH_FAILURES = 2;
 const AUTH_RETRY_AFTER_GUEST_MS = 30_000;
 const LIVENESS_ACK_TIMEOUT_MS = 2_000;
 const LIVENESS_MIN_INTERVAL_MS = 3_000;
-
-async function fetchScopedSocketToken(): Promise<string> {
-  try {
-    const { data } = await apiClient.get<{ token?: string }>("/api/auth/socket-token", {
-      baseUrl: "",
-      cache: "no-store",
-      timeoutMs: TOKEN_FETCH_TIMEOUT_MS,
-    });
-    return data?.token || "";
-  } catch {
-    return "";
-  }
-}
 
 /**
  * Single socket.io connection for the whole Mini App.
@@ -55,7 +41,8 @@ class SocketService {
   private joinRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private joinAttemptSeq = 0;
   private hasConnectedOnce = false;
-  private tokenCache = new SocketTokenCache(fetchScopedSocketToken);
+  /** Shared with direct API calls: one token fetch serves both. */
+  private tokenCache = accessToken;
   private authFailures = 0;
   private guestFallback = false;
   private guestFallbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -69,7 +56,9 @@ class SocketService {
     if (deviceId) this.deviceIdOverride = deviceId;
 
     if (authenticated) {
-      // Warm the token so the next handshake doesn't wait on the BFF.
+      // Just signed in: drop any remembered "no session" from the guest phase.
+      if (!wasAuthenticated) this.tokenCache.clear();
+      // Warm the token so the next handshake (and the first API call) doesn't wait.
       void this.tokenCache.get();
     } else {
       this.tokenCache.clear();
@@ -141,7 +130,10 @@ class SocketService {
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 500,
-      reconnectionDelayMax: 3000,
+      // Up to 10s, heavily randomised: after a backend deploy every client reconnects,
+      // and a tight 3s cap made them all hit the server together.
+      reconnectionDelayMax: 10_000,
+      randomizationFactor: 0.8,
     });
 
     socket.on("connect", () => {

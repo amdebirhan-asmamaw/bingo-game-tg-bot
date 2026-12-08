@@ -6,6 +6,8 @@
 export const AUTH_ERROR = {
   /** Telegram account not linked yet: args = [ticket, expiresAt]. */
   NEEDS_PHONE: "NEEDS_PHONE",
+  /** Telegram phone verified, now user must choose a password: args = [ticket, expiresAt]. */
+  NEEDS_PASSWORD: "NEEDS_PASSWORD",
   /** Contact shared in the bot chat hasn't reached the server yet. */
   CONTACT_PENDING: "CONTACT_PENDING",
   /** The Telegram number isn't an Ethio Telecom mobile: args = [message]. */

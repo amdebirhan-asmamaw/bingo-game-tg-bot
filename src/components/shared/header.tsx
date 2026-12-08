@@ -2,29 +2,75 @@
 
 import React from "react";
 import Image from "next/image";
-import { Bell, Headphones, KeyRound, Wallet } from "lucide-react";
+import { Bell, Headphones, KeyRound, Wifi, WifiOff } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/features/auth/use-auth";
 import { useBroadcastsQuery } from "@/features/notifications";
 import { useSupportUnreadCountQuery } from "@/features/support";
-import { useWalletQuery } from "@/features/wallet";
-import { useSocketConnected } from "@/lib/socket/socket-provider";
+import {
+  useConnectionStatus,
+  type ConnectionStatus,
+} from "@/lib/socket/socket-provider";
 import { SoundToggle } from "./sound-toggle";
 import { LanguageSwitcher } from "./language-switcher";
 import { Link } from "@/i18n/navigation";
 import { haptics } from "@/lib/telegram/haptics";
 import { CURRENCY } from "@/lib/utils/money.util";
+import { cn } from "@/lib/utils";
+
+const CONNECTION_BADGE_STYLE: Record<
+  ConnectionStatus,
+  { pill: string; dot: string; labelKey: "connectionOnline" | "connectionReconnecting" | "connectionOffline" }
+> = {
+  online: {
+    pill: "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+    dot: "bg-emerald-500",
+    labelKey: "connectionOnline",
+  },
+  reconnecting: {
+    pill: "border-amber-500/45 bg-amber-500/15 text-amber-800 dark:text-amber-300",
+    dot: "bg-amber-500 animate-pulse",
+    labelKey: "connectionReconnecting",
+  },
+  offline: {
+    pill: "border-rose-500/45 bg-rose-500/15 text-rose-700 dark:text-rose-300",
+    dot: "bg-rose-500",
+    labelKey: "connectionOffline",
+  },
+};
+
+export function ConnectionStatusBadge({ status }: { status: ConnectionStatus }) {
+  const t = useTranslations();
+  const cfg = CONNECTION_BADGE_STYLE[status];
+  const Icon = status === "offline" ? WifiOff : Wifi;
+  const label = t(cfg.labelKey);
+
+  return (
+    <span
+      data-testid="header-connection-status"
+      role="status"
+      aria-live="polite"
+      title={label}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-black leading-none transition-colors",
+        cfg.pill,
+      )}
+    >
+      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", cfg.dot)} aria-hidden />
+      <Icon className="h-3 w-3 shrink-0" aria-hidden />
+      <span className="sr-only min-[28rem]:not-sr-only">{label}</span>
+    </span>
+  );
+}
 
 export function Header() {
   const t = useTranslations();
   const { user, isAuthenticated, isLoading, openAuthModal } = useAuth();
-  const { data: wallet } = useWalletQuery();
   const { data: broadcasts } = useBroadcastsQuery();
   const { data: supportUnread = 0 } = useSupportUnreadCountQuery();
-  const isConnected = useSocketConnected();
+  const connectionStatus = useConnectionStatus();
 
   const unreadNotifications = broadcasts?.unreadCount ?? 0;
-  const liveBalance = wallet?.balance ?? user?.wallet?.balance ?? 0;
 
   // Only the signed-in account's own name; guests see no Telegram identity.
   const displayName = isAuthenticated ? user?.fullName?.split(" ")[0] || "Player" : null;
@@ -42,10 +88,11 @@ export function Header() {
             priority
           />
           <span
-            className={`absolute bottom-0.5 right-0.5 h-2 w-2 rounded-full ring-2 ring-card ${
-              isConnected ? "bg-emerald-500" : "bg-amber-500 animate-pulse"
-            }`}
-            title={isConnected ? "Realtime Connected" : "Reconnecting..."}
+            className={cn(
+              "absolute bottom-0.5 right-0.5 h-2 w-2 rounded-full ring-2 ring-card",
+              CONNECTION_BADGE_STYLE[connectionStatus].dot,
+            )}
+            aria-hidden
           />
         </div>
         <div className="flex min-w-0 flex-col">
@@ -61,18 +108,9 @@ export function Header() {
       </Link>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        {!isLoading && isAuthenticated ? (
-          <Link
-            href="/wallet"
-            onClick={() => haptics.selection()}
-            className="flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-black text-emerald-700 dark:text-emerald-300 tabular-nums transition hover:border-emerald-500/50 active:scale-95"
-            aria-label={t("wallet")}
-          >
-            <Wallet className="h-3 w-3 shrink-0" />
-            <span>{liveBalance.toLocaleString()}</span>
-            <span className="text-[9px] font-bold opacity-80">{CURRENCY}</span>
-          </Link>
-        ) : !isLoading && !isAuthenticated ? (
+        <ConnectionStatusBadge status={connectionStatus} />
+
+        {!isLoading && !isAuthenticated ? (
           <button
             type="button"
             onClick={() => {

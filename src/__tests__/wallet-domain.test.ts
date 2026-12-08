@@ -14,11 +14,9 @@ import {
 } from "../config/deposit-config";
 import { appConfig } from "../config/app-config";
 import {
-  DEFAULT_BFF_DEPOSIT_CHECK_TIMEOUT_MS,
-  DEFAULT_BFF_DEPOSIT_CREATE_TIMEOUT_MS,
-  DEFAULT_BFF_TIMEOUT_MS,
+  DEFAULT_SESSION_ROUTE_TIMEOUT_MS,
   DEFAULT_TELEBIRR_RECEIPT_FETCH_TIMEOUT_MS,
-  resolveBffUpstreamTimeoutMs,
+  resolveSessionRouteTimeoutMs,
   resolveTelebirrReceiptFetchTimeoutMs,
 } from "../lib/auth/bff-timeouts";
 import { DepositGuide } from "../features/wallet/components/deposit/deposit-sections";
@@ -39,6 +37,7 @@ import {
   phonesMatch,
   validateCbeReceiver,
   validateDepositAmount,
+  validatePassword,
   validateWithdrawAmount,
 } from "../features/wallet/domain/wallet-limits";
 
@@ -119,29 +118,21 @@ test("amount validators enforce the mobile limits", () => {
   assert.equal(filterAmountInput("12.345", "12.34", 10_000), "12.34");
 });
 
-test("receiver validators", () => {
+test("receiver and withdrawal password validators", () => {
   assert.ok(phonesMatch("+251912345678", "0912345678"));
   assert.equal(validateCbeReceiver("2000123")?.key, "withdrawCbeStartsWith1000");
   assert.equal(validateCbeReceiver("1000123456789"), null);
+  assert.equal(validatePassword("")?.key, "validatorPasswordLength");
+  assert.equal(validatePassword("12345")?.key, "validatorPasswordLength");
+  assert.equal(validatePassword("123456"), null);
+  assert.equal(validatePassword("a".repeat(72)), null);
+  assert.equal(validatePassword("a".repeat(73))?.key, "validatorPasswordLength");
 });
 
-test("BFF upstream timeouts allow Verify.ET deposit create/check routes without timing out at 15s", () => {
-  assert.equal(resolveBffUpstreamTimeoutMs("POST", "deposits", {}), DEFAULT_BFF_DEPOSIT_CREATE_TIMEOUT_MS);
-  assert.equal(
-    resolveBffUpstreamTimeoutMs(
-      "POST",
-      "deposits/verification-attempts/123e4567-e89b-12d3-a456-426614174000/check",
-      {},
-    ),
-    DEFAULT_BFF_DEPOSIT_CHECK_TIMEOUT_MS,
-  );
-  assert.equal(resolveBffUpstreamTimeoutMs("GET", "deposits/me", {}), DEFAULT_BFF_TIMEOUT_MS);
-  assert.equal(resolveBffUpstreamTimeoutMs("POST", "withdrawals", {}), DEFAULT_BFF_TIMEOUT_MS);
-
-  assert.equal(
-    resolveBffUpstreamTimeoutMs("POST", "deposits", { BFF_DEPOSIT_CREATE_TIMEOUT_MS: "75000" }),
-    75_000,
-  );
+test("server route timeouts: session route and Telebirr receipt lookup", () => {
+  assert.equal(resolveSessionRouteTimeoutMs({}), DEFAULT_SESSION_ROUTE_TIMEOUT_MS);
+  assert.equal(resolveSessionRouteTimeoutMs({ BFF_DEFAULT_TIMEOUT_MS: "20000" }), 20_000);
+  assert.equal(resolveSessionRouteTimeoutMs({ BFF_DEFAULT_TIMEOUT_MS: "nope" }), DEFAULT_SESSION_ROUTE_TIMEOUT_MS);
   assert.equal(
     resolveTelebirrReceiptFetchTimeoutMs({ TELEBIRR_RECEIPT_FETCH_TIMEOUT_MS: "10000" }),
     10_000,

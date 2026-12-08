@@ -4,9 +4,16 @@ import {
   resolveServerAccessToken,
 } from "@/lib/auth/bff-session";
 
+/**
+ * The backend access token for the browser (socket handshake and direct API
+ * calls). `?refresh=1` forces a refresh from the cookie: the backend rejected
+ * a token the cookie still considers fresh (e.g. a revoked session).
+ */
 export async function GET(req: NextRequest) {
+  const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
   const { accessToken, updatedJwt, clearCookie, isHttps } = await resolveServerAccessToken(req, {
     allowTelegramFallback: true,
+    forceRefresh,
   });
 
   const res = NextResponse.json(

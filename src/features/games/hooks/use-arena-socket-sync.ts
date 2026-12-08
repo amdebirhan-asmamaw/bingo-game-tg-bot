@@ -22,6 +22,7 @@ import {
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { winnerWindowSoundKey } from "./use-arena-effects";
 import { cartelaKeys } from "@/features/cartelas/cartelas.queries";
+import { scheduleInvalidation } from "../invalidation-batcher";
 import { getClaimStore } from "@/features/claims/claim-store";
 import { gamesApi } from "../games.api";
 import { gameKeys, TERMINAL_WINNER_SCOPE } from "../games.queries";
@@ -32,7 +33,12 @@ import { LiveResumeSyncCoordinator, serverClock, type LiveGameAction } from "../
 import { isCompleteWinnerResultForModal } from "../winner-results-display";
 
 /** Poll called numbers this often while the socket is down. */
-const DISCONNECTED_POLL_MS = 2_000;
+const DISCONNECTED_POLL_MS = 4_000;
+
+/** False while the Telegram webview is backgrounded (no point polling then). */
+export function isPageVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState === "visible";
+}
 /** A ball is "missed" when none arrived over the socket this long after `nextAutoCallAt`. */
 const MISSED_BALL_GRACE_MS = 1_500;
 /** While balls are missing, re-check this often. */
@@ -85,7 +91,8 @@ function patchOperationsSession(
 }
 
 /** Patch the session detail and its operations entry in one notification (one re-render). */
-function patchSessionEverywhere(
+/** Patch one session in its detail cache and the operations snapshot. */
+export function patchSessionEverywhere(
   queryClient: QueryClient,
   sessionId: string,
   patch: (prev: GameSession) => GameSession,
@@ -192,7 +199,10 @@ export function useArenaSocketSync({
   // Safety net while the socket is down.
   useEffect(() => {
     if (!sessionId || isConnected) return;
-    const id = setInterval(() => void syncSnapshot(), DISCONNECTED_POLL_MS);
+    // Hidden webview: no polling (the resume sync catches up when it is shown again).
+    const id = setInterval(() => {
+      if (isPageVisible()) void syncSnapshot();
+    }, DISCONNECTED_POLL_MS);
     return () => clearInterval(id);
   }, [sessionId, isConnected, syncSnapshot]);
 
@@ -210,6 +220,11 @@ export function useArenaSocketSync({
     const check = () => {
       timer = null;
       if (socketBallOrderRef.current > orderAtArm) return;
+      if (!isPageVisible()) {
+        // Hidden: a missing ball is expected (Telegram drops the socket). Wait, don't fetch.
+        timer = setTimeout(check, MISSED_BALL_RECHECK_MS);
+        return;
+      }
       checks += 1;
       missesRef.current += 1;
       void syncSnapshot(true);
@@ -237,8 +252,8 @@ export function useArenaSocketSync({
     const isOurs = (payload: unknown) => payloadSessionId(payload) === sessionId;
     const isMine = (gameCartelaId: string | null) =>
       gameCartelaId != null && latestRef.current.myCartelaIds.has(gameCartelaId);
-    const invalidate = (...keys: ReadonlyArray<readonly unknown[]>) =>
-      keys.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+    // Shared with GamesRealtimeSync and the big-game sync: one refetch per key per burst.
+    const invalidate = (...keys: ReadonlyArray<readonly unknown[]>) => scheduleInvalidation(queryClient, keys);
 
     let leaveFallbackTimer: ReturnType<typeof setTimeout> | null = null;
     const clearLeaveFallback = () => {

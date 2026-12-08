@@ -166,6 +166,7 @@ function ConfirmWithdrawDialog({ flow }: { flow: ReturnType<typeof useWithdrawFl
               id="withdraw-password"
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
+              maxLength={72}
               autoFocus
               value={flow.password}
               onChange={(e) => flow.setPassword(e.target.value)}
@@ -220,6 +221,12 @@ export function WithdrawScreen() {
     withdrawalsQuery.data?.items,
   );
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
+  const [reviewAfterPasswordSet, setReviewAfterPasswordSet] = useState(false);
+
+  const openSetPasswordModal = (shouldReviewAfter: boolean) => {
+    setReviewAfterPasswordSet(shouldReviewAfter);
+    setIsSetPasswordOpen(true);
+  };
 
   const header = <SubpageHeader title={t("withdrawScreenTitle")} fallbackHref="/wallet" />;
 
@@ -246,8 +253,8 @@ export function WithdrawScreen() {
     e.preventDefault();
     haptics.selection();
     if (!user.hasPassword) {
-      toast.error(t("withdrawSetPasswordFirst"));
-      setIsSetPasswordOpen(true);
+      toast.info(t("withdrawSetPasswordFirst"));
+      openSetPasswordModal(true);
       return;
     }
     flow.review();
@@ -262,6 +269,35 @@ export function WithdrawScreen() {
         locked={wallet?.lockedBalance ?? 0}
         total={wallet?.totalBalance ?? 0}
       />
+
+      {!user.hasPassword ? (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 rounded-3xl border border-amber-500/40 bg-amber-500/10 p-4"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p className="text-xs font-black text-amber-900 dark:text-amber-200">
+                {t("withdrawSetPasswordBannerTitle")}
+              </p>
+              <p className="text-[11px] leading-relaxed text-amber-800/90 dark:text-amber-200/80">
+                {t("withdrawSetPasswordBannerBody")}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              haptics.selection();
+              openSetPasswordModal(false);
+            }}
+            className="shrink-0 rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-black text-slate-950 transition hover:bg-amber-400 active:scale-95"
+          >
+            {t("withdrawSetPasswordAction")}
+          </button>
+        </div>
+      ) : null}
 
       <WithdrawStatusCard card={flow.card} onDismiss={flow.dismissCard} />
 
@@ -351,16 +387,23 @@ export function WithdrawScreen() {
         )}
       </div>
 
-      <ConfirmWithdrawDialog flow={flow} />
+      {flow.confirmOpen ? <ConfirmWithdrawDialog flow={flow} /> : null}
 
       {isSetPasswordOpen ? (
         <SecurityPasswordModal
           isOpen={isSetPasswordOpen}
-          onClose={() => setIsSetPasswordOpen(false)}
+          onClose={() => {
+            setIsSetPasswordOpen(false);
+            setReviewAfterPasswordSet(false);
+          }}
           hasPassword={false}
           onPasswordSet={async () => {
+            const shouldReview = reviewAfterPasswordSet;
+            setReviewAfterPasswordSet(false);
             await refetchUser();
-            flow.review();
+            if (shouldReview) {
+              flow.review();
+            }
           }}
         />
       ) : null}

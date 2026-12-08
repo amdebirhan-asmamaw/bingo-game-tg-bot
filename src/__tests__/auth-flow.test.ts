@@ -36,7 +36,7 @@ import {
   extractBackendErrorMessage,
   refreshBackendSession,
 } from "../lib/auth/backend-fetch";
-import { isPublicOptionalAuthGetPath } from "../lib/auth/bff-public-paths";
+import { isPublicOptionalAuthGetPath } from "../lib/auth/public-api-paths";
 import {
   IS_HTTPS_SESSION,
   PLAIN_SESSION_COOKIE_NAME,

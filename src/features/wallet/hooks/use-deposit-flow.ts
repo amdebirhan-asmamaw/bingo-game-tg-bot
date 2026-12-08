@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError, getApiErrorCode } from "@/lib/http/api-client";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
@@ -19,7 +19,7 @@ import {
   parseTelebirrSmartDepositInput,
   type SmartDepositParseResult,
 } from "../domain/smart-deposit-parsers";
-import { isOwnDuplicateDeposit } from "../domain/deposit-duplicate";
+import { isOwnCreditedDeposit, isOwnDuplicateDeposit, isReplayedDeposit } from "../domain/deposit-duplicate";
 import { validateDepositAmount, type ValidationError } from "../domain/wallet-limits";
 import { previewTelebirrReceipt } from "../telebirr-receipt-preview";
 import { createIdempotencyKey, walletApi } from "../wallet.api";
@@ -79,7 +79,16 @@ interface State {
   isChecking: boolean;
   isCancelling: boolean;
   /** `own`: the reference is this user's own deposit/attempt — informational, never blocks. */
-  duplicate: { code: "UNDER_REVIEW" | "ALREADY_USED"; message: string; own: boolean } | null;
+  /**
+   * `own`: the user's own unresolved deposit (resubmitting resumes it).
+   * `credited`: the user's own deposit that was already approved and credited.
+   */
+  duplicate: {
+    code: "UNDER_REVIEW" | "ALREADY_USED";
+    message: string;
+    own: boolean;
+    credited?: boolean;
+  } | null;
 }
 
 type Action =
@@ -259,6 +268,17 @@ interface DepositUpdatedPayload {
   rejectionReason?: string | null;
 }
 
+/** Ids of deposits already known before a submit: the duplicate check's list plus cached history pages. */
+function collectKnownDepositIds(queryClient: QueryClient, seen: ReadonlySet<string>): Set<string> {
+  const ids = new Set(seen);
+  for (const [, data] of queryClient.getQueriesData<{ items?: DepositRecord[] }>({
+    queryKey: walletKeys.depositsAll(),
+  })) {
+    data?.items?.forEach((d) => d.id && ids.add(d.id));
+  }
+  return ids;
+}
+
 export function useDepositFlow(userId: string | null) {
   const queryClient = useQueryClient();
   const configQuery = useDepositConfigQuery();
@@ -266,6 +286,8 @@ export function useDepositFlow(userId: string | null) {
   const [state, dispatch] = useReducer(reducer, initialState);
 
   const submittingRef = useRef(false);
+  /** Deposit ids the user already had: an APPROVED answer for one of these is a replay. */
+  const knownDepositIdsRef = useRef<Set<string>>(new Set());
   const checkingRef = useRef(false);
   const cancellingRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
@@ -413,13 +435,18 @@ export function useDepositFlow(userId: string | null) {
             .then((page) => page.items)
             .catch(() => [] as DepositRecord[]);
           if (cancelled) return;
+          recent.forEach((d) => d.id && knownDepositIdsRef.current.add(d.id));
           const own = isOwnDuplicateDeposit(
             provider,
             canonicalReference,
             walletStorage.getPendingAttempt(userId),
             recent,
           );
-          dispatch({ type: "setDuplicate", duplicate: { code: res.code, message: res.message, own } });
+          const credited = !own && isOwnCreditedDeposit(provider, canonicalReference, recent);
+          dispatch({
+            type: "setDuplicate",
+            duplicate: { code: res.code, message: res.message, own, credited },
+          });
         })
         .catch(() => {
           if (!cancelled) dispatch({ type: "setDuplicate", duplicate: null });
@@ -1061,6 +1088,8 @@ export function useDepositFlow(userId: string | null) {
       if (!idempotencyKeyRef.current) {
         idempotencyKeyRef.current = createIdempotencyKey("dep");
       }
+      const submittedAtMs = Date.now();
+      const knownDepositIds = collectKnownDepositIds(queryClient, knownDepositIdsRef.current);
       const result = await createDeposit.mutateAsync({
         payload,
         idempotencyKey: idempotencyKeyRef.current,
@@ -1070,6 +1099,26 @@ export function useDepositFlow(userId: string | null) {
         idempotencyKeyRef.current = null;
         haptics.impact("light");
         showPendingAttempt(result);
+        return;
+      }
+      if (isReplayedDeposit(result, { submittedAtMs, knownDepositIds })) {
+        // The backend returned this user's earlier, already-credited deposit for the same
+        // receipt: nothing new was credited, so don't claim "Deposit successful".
+        idempotencyKeyRef.current = null;
+        haptics.notification("warning");
+        dispatch({
+          type: "setCard",
+          card: {
+            kind: "rejected",
+            message: "",
+            hint: { key: "depositAlreadyCreditedHint" },
+            retryLabel: null,
+            provider: result.provider,
+            amount: result.amount,
+            transactionRef: result.transactionRef,
+          },
+        });
+        void queryClient.invalidateQueries({ queryKey: walletKeys.all });
         return;
       }
       if (result.status === "APPROVED") {
@@ -1150,6 +1199,7 @@ export function useDepositFlow(userId: string | null) {
     markApproved,
     reconcileWithRecentDeposits,
     handleSubmitError,
+    queryClient,
   ]);
 
   const switchToManualFromSmart = useCallback(() => {

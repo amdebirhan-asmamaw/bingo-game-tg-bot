@@ -174,8 +174,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
           setBlockedReason(null);
           expiryCoordinator.reset();
-          await updateSession();
-          await refetchUser();
+          // No awaits here: they held the splash for two extra round trips.
+          // `signIn(redirect: false)` already refreshed the session provider, and the
+          // mutation's onSuccess already cached the user. The update is a safety net.
+          void updateSession();
           notifyWelcomeBonus(
             result.user.id,
             result.welcomeBonusCartelasAwarded,
@@ -271,7 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [expiryCoordinator, queryClient, t],
   );
 
-  // Register BFF 401 session expiration & 403 USER_BLOCKED handlers
+  // Register 401 session expiration & 403 USER_BLOCKED handlers
   useEffect(() => {
     registerSessionExpiredHandler(() => {
       void handleSessionInvalidation(true);
@@ -341,8 +343,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pendingActionRef.current = null;
       try {
         action();
-      } catch (err) {
-        console.error("[AuthProvider] Error running queued action:", err);
+      } catch {
+        console.error("[AuthProvider] Error running queued action");
       }
     }
   }, [isAuthenticated]);
