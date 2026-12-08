@@ -1,5 +1,6 @@
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
+import { requireProductionAuthSecret } from "@/config/production-env.mjs";
 import type { User } from "@/features/auth/auth.types";
 import {
   extractBackendErrorCode,
@@ -22,11 +23,12 @@ import {
 export { IS_HTTPS_SESSION, SESSION_COOKIE_NAME };
 
 export function getNextAuthSecret(): string {
+  if (process.env.NODE_ENV === "production") return requireProductionAuthSecret();
   const configured = process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET;
   if (configured && configured.trim().length > 0) {
     return configured.trim();
   }
-  // Safe development fallback; production deployments must set NEXTAUTH_SECRET
+  // Development-only fallback.
   return "friends-bingo-dev-nextauth-secret-set-NEXTAUTH_SECRET-in-prod";
 }
 
@@ -104,6 +106,14 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
   return {
     secret: getNextAuthSecret(),
     useSecureCookies: isHttps,
+    logger: {
+      error(code) {
+        console.error("[next-auth]", code);
+      },
+      warn(code) {
+        console.warn("[next-auth]", code);
+      },
+    },
     session: {
       strategy: "jwt",
       maxAge: 30 * 24 * 60 * 60, // 30 days (backed by NestJS refresh token)
@@ -457,5 +467,3 @@ export function buildAuthOptions(isHttps = IS_HTTPS_SESSION): NextAuthOptions {
   },
   };
 }
-
-export const authOptions: NextAuthOptions = buildAuthOptions(IS_HTTPS_SESSION);

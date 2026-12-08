@@ -58,8 +58,8 @@ flowchart TD
 
 ## Prerequisites
 
-- **Node.js**: `20.x` or later
-- **Package Manager**: `pnpm` (version 10+)
+- **Node.js** — `24.x` LTS for local development and Docker builds.
+- **Package manager** — `pnpm` `11.25.0`, pinned in `package.json`.
 - **Backend Service**: Running instance of `Friends-bingo-backend` (port 4000 by default)
 
 ---
@@ -69,7 +69,7 @@ flowchart TD
 ### 1. Install Dependencies
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ### 2. Environment Configuration
@@ -88,7 +88,7 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 NEXT_PUBLIC_SOCKET_URL=http://localhost:4000
 
 # Public URL of the Mini App (Must be HTTPS for Telegram in-app testing)
-NEXT_PUBLIC_TMA_URL=http://localhost:3000
+NEXTAUTH_URL=http://localhost:3000
 ```
 
 ### 3. Running in Development
@@ -140,20 +140,48 @@ src/
 
 ## Production Deployment
 
-### 1. Building the Application
+### 1. Configure the environment
+
+Use Docker Engine with Compose v2 on the VPS. The `friends-bingo-miniapp` project runs one Next.js standalone container and publishes `127.0.0.1:3002` for the host Nginx. Check that port `3002` is available before starting.
+
+Use [`.env.production.example`](.env.production.example) as the reference for two files. Keep both files in the same directory as `compose.prod.yml`. Restrict access to the runtime file, for example with `chmod 600 .env.production.runtime`.
+
+| File | Settings |
+|---|---|
+| `.env.production.build` | Required `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SOCKET_URL`. The API base can include the backend's actual prefix. The socket origin uses HTTPS or WSS and omits the trailing slash, namespace, and transport path. Optional `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_DEFAULT_LOCALE`, and `NEXT_PUBLIC_APP_TIMEZONE` are set here too. |
+| `.env.production.runtime` | Required `NEXTAUTH_URL` (the Mini App HTTPS origin) and `NEXTAUTH_SECRET` (a stable secret generated with `openssl rand -base64 32`). Optional `BACKEND_API_URL`, `BFF_DEFAULT_TIMEOUT_MS`, and the Telebirr/Cheki variables are documented in the example. |
+
+Keep production and test builds, backend URLs, and session secrets separate. Public values are baked in at build time. The runtime file is loaded when the container starts. The builder requires access to the package registry and Google Fonts.
+
+### 2. Build and start
 
 ```bash
-pnpm build
+docker compose --env-file .env.production.build -f compose.prod.yml config --quiet
+docker compose --env-file .env.production.build -f compose.prod.yml build --pull
+docker compose --env-file .env.production.build -f compose.prod.yml up -d --wait
+curl --fail --silent --show-error http://127.0.0.1:3002/api/health
 ```
 
-### 2. Deploying to Vercel
+The health endpoint returns `{"status":"ok"}` without calling the backend. Check container state and recent logs with `docker compose --env-file .env.production.build -f compose.prod.yml ps` and `docker compose --env-file .env.production.build -f compose.prod.yml logs --tail 100 miniapp`.
 
-Deploy the Mini App to Vercel. Ensure the following environment variables are configured in your Vercel project:
-- `NEXT_PUBLIC_API_URL` — Backend HTTPS URL
-- `NEXT_PUBLIC_SOCKET_URL` — Backend HTTPS URL
-- `NEXT_PUBLIC_TMA_URL` — This Mini App's public HTTPS URL
+### 3. Connect Nginx and Telegram
 
-The Telegram Bot webhook is configured separately via `Friends-bingo-backend` using `npm run telegram:setup`.
+- Point the Mini App hostname at the VPS. Add a dedicated Nginx virtual host with a renewable HTTPS certificate and an HTTP-to-HTTPS redirect. Proxy the app to `http://127.0.0.1:3002` and forward `Host`, `X-Forwarded-Proto`, and `X-Forwarded-For`. Keep the auth, session, and receipt routes out of proxy caches.
+- Allow the Mini App origin in the production backend's REST CORS and Socket.IO origin settings. Verify that the backend's Nginx `/socket.io/` location forwards WebSocket upgrades and that its read timeout exceeds the Socket.IO heartbeat window. Point the production bot's Play button to the Mini App HTTPS origin plus `/play` after the endpoint is reachable. The backend continues to own the Telegram webhook.
+- The existing backend session-list request carries a refresh token in its query string. Before go-live, on that backend route log only the path or redact the query and exclude it from caching and request tracing that records full URLs. Exclude authentication headers, cookies, and request bodies from logs. A future backend change could accept the refresh token in a dedicated request header while keeping the access token in `Authorization`. Coordinate that contract change before updating the Mini App.
+
+Verify `/api/health` over HTTPS, then launch the app from Telegram to check sign-in, session refresh, real-time gameplay, and Telebirr receipt preview if enabled.
+
+### 4. Update an existing deployment
+
+```bash
+git pull --ff-only
+docker compose --env-file .env.production.build -f compose.prod.yml build --pull
+docker compose --env-file .env.production.build -f compose.prod.yml up -d --wait
+curl --fail --silent --show-error http://127.0.0.1:3002/api/health
+```
+
+Rebuild after changing public settings. For runtime-only changes, use `docker compose --env-file .env.production.build -f compose.prod.yml up -d --force-recreate --wait`.
 
 ---
 
@@ -164,5 +192,8 @@ The Telegram Bot webhook is configured separately via `Friends-bingo-backend` us
 pnpm lint
 
 # Run strict TypeScript check
-tsc --noEmit
+pnpm exec tsc --noEmit
+
+# Run the automated tests
+pnpm test
 ```

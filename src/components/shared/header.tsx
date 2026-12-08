@@ -58,7 +58,7 @@ export function ConnectionStatusBadge({ status }: { status: ConnectionStatus }) 
     >
       <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", cfg.dot)} aria-hidden />
       <Icon className="h-3 w-3 shrink-0" aria-hidden />
-      <span>{label}</span>
+      <span className="sr-only min-[28rem]:not-sr-only">{label}</span>
     </span>
   );
 }

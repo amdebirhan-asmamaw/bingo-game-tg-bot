@@ -343,8 +343,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pendingActionRef.current = null;
       try {
         action();
-      } catch (err) {
-        console.error("[AuthProvider] Error running queued action:", err);
+      } catch {
+        console.error("[AuthProvider] Error running queued action");
       }
     }
   }, [isAuthenticated]);

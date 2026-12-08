@@ -97,7 +97,7 @@ async function handleSessionRequest(
 
   const timeoutMs = resolveSessionRouteTimeoutMs();
   const send = (bearerToken: string | null) => {
-    const headers = new Headers();
+    const headers = new Headers({ "Cache-Control": "no-store, no-cache" });
     if (bodyText !== undefined) headers.set("Content-Type", "application/json");
     const acceptLang = req.headers.get("accept-language");
     if (acceptLang) headers.set("Accept-Language", acceptLang);
