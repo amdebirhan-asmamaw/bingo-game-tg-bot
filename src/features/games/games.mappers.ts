@@ -750,4 +750,39 @@ export function resolveRegDisplayCount(params: {
   return registrationStateCount ?? session.registeredCartelasCount ?? session.registeredCount ?? 0;
 }
 
+/**
+ * Prize shown in the info bar. Only Chain / Big Game have a real per-round prize.
+ * For every other category the backend's `roundPrizeAmount` is a copy of `prizeAmount`
+ * from fetch time that live purchase events don't update, so use the live pool.
+ */
+export function resolvePrizeDisplay(
+  session: Pick<
+    GameSession,
+    | "category"
+    | "isBigGame"
+    | "isChainGame"
+    | "roundIndex"
+    | "currentRound"
+    | "roundPrizes"
+    | "roundPrizeAmount"
+    | "fixedPrizeAmount"
+    | "prizePool"
+  >,
+): number {
+  const hasRoundPrizes =
+    session.isBigGame ||
+    session.isChainGame ||
+    session.category === "BIG_GAME" ||
+    session.category === "CHAIN_GAME";
+  if (!hasRoundPrizes) return Number(session.prizePool ?? 0);
+  const round = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
+  return Number(
+    session.roundPrizes?.[round - 1] ??
+      session.roundPrizeAmount ??
+      session.fixedPrizeAmount ??
+      session.prizePool ??
+      0,
+  );
+}
+
 export { TIME_CONFIG_DEFAULTS };

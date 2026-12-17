@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import enMessages from "../messages/en.json";
 import amMessages from "../messages/am.json";
-import { mapSession, mergeSessionViews, resolveRegDisplayCount } from "../features/games/games.mappers";
+import { mapSession, mergeSessionViews, resolvePrizeDisplay, resolveRegDisplayCount } from "../features/games/games.mappers";
 import { canAutoClaim, isQuietAutoBingoFailure } from "../features/claims/claim-eligibility";
 import { gameKeys } from "../features/games/games.queries";
 import { applyMetricsToSessionAndRegState } from "../features/games/hooks/use-arena-socket-sync";
@@ -178,6 +178,43 @@ describe("Normal Game & Missed-Round Mobile Parity", () => {
     assert.equal(opsAfter?.registrationOpenGame?.registeredCartelasCount, 73);
     assert.equal(sessAfter?.prizeAmount, 592);
     assert.equal(regAfter?.registeredCartelasCount, 73);
+  });
+
+  it("info bar prize and count both follow a live purchase event", () => {
+    const queryClient = new QueryClient();
+    const key = gameKeys.session("sess-normal-2");
+    // The backend always sends roundPrizeAmount; for NORMAL it copies prizeAmount.
+    queryClient.setQueryData<GameSession>(
+      key,
+      makeNormalSession({ prizeAmount: 38, prizePool: 38, roundPrizeAmount: 38, registeredCartelasCount: 38 }),
+    );
+    applyMetricsToSessionAndRegState(queryClient, {
+      sessionId: "sess-normal-2",
+      prizeAmount: 57,
+      registeredCartelasCount: 45,
+    });
+    const session = queryClient.getQueryData<GameSession>(key)!;
+    for (const variant of ["registrationOpen", "livePlay"] as const) {
+      const html = renderWithProviders(
+        React.createElement(GameCompactInfoBar, {
+          session,
+          ruleKey: "TWO_LINES",
+          ruleName: "2 Lines",
+          myRegisteredCount: 0,
+          variant,
+        }),
+        "en",
+      );
+      assert.match(html, />57(\.00)? ETB</, variant);
+      assert.match(html, />45</, variant);
+      assert.doesNotMatch(html, />38/, variant);
+    }
+  });
+
+  it("Big Game still shows its round prize", () => {
+    const base = { category: "BIG_GAME", isBigGame: true, prizePool: 900, roundPrizeAmount: 300 } as const;
+    assert.equal(resolvePrizeDisplay(makeNormalSession(base)), 300);
+    assert.equal(resolvePrizeDisplay(makeNormalSession({ ...base, roundPrizes: ["100", "200"], roundIndex: 2 })), 200);
   });
 
   it("commitRegisteredCartelas updates registration-state count, myCartelaIds, and operations count immediately", async () => {

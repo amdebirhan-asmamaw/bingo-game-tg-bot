@@ -8,7 +8,7 @@ import { haptics } from "@/lib/telegram/haptics";
 import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import type { GameSession } from "../../games.types";
-import { resolveRegDisplayCount } from "../../games.mappers";
+import { resolvePrizeDisplay, resolveRegDisplayCount } from "../../games.mappers";
 import { chainPrizeSummary } from "../../chain-prizes";
 import { RulePatternPopover } from "./rule-pattern-popover";
 
@@ -52,11 +52,7 @@ export function GameCompactInfoBar({
   const isChain = Boolean(session.isChainGame || session.category === "CHAIN_GAME");
   const isPersonalRegCount = isBonus || isBigGotd || isBigGame || isChain;
 
-  const roundIdx = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
-  const chainRoundPrize = isChain || isBigGame ? session.roundPrizes?.[roundIdx - 1] : undefined;
-  const prizeDisplay = Number(
-    chainRoundPrize ?? session.roundPrizeAmount ?? session.fixedPrizeAmount ?? session.prizePool ?? 0,
-  );
+  const prizeDisplay = resolvePrizeDisplay(session);
   // Chain games: registration advertises the whole-chain pool; live play shows the
   // active round's prize with the total underneath (mobile `ChainGameInfoStrip`).
   const chainPrizes = isChain ? chainPrizeSummary(session) : null;
