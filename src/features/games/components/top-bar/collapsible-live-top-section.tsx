@@ -25,6 +25,7 @@ interface CollapsibleLiveTopSectionProps {
   ruleKey: string;
   ruleName: string;
   myRegisteredCount: number;
+  totalRegisteredCount?: number | null;
   expanded: boolean;
   lastFinishedChainRound?: ChainRoundEvent | null;
   /** Open the winning card(s) of a decided chain round, optionally focused on one cartela. */
@@ -42,6 +43,7 @@ export function CollapsibleLiveTopSection({
   ruleKey,
   ruleName,
   myRegisteredCount,
+  totalRegisteredCount,
   expanded,
   lastFinishedChainRound,
   onViewRound,
@@ -113,6 +115,7 @@ export function CollapsibleLiveTopSection({
         ruleKey={ruleKey}
         ruleName={ruleName}
         myRegisteredCount={myRegisteredCount}
+        totalRegisteredCount={totalRegisteredCount}
         variant="livePlay"
         onViewRound={onViewRound}
       />

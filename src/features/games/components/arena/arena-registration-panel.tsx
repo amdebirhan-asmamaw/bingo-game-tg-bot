@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -36,7 +36,13 @@ import {
   useReserveCartelaMutation,
 } from "../../games.queries";
 import type { CartelaReservationResult, GameSession } from "../../games.types";
-import { buildPickerItems, useRegistrationSelection } from "../../hooks/use-registration-selection";
+import {
+  buildPickerItems,
+  clearRegistrationDraft,
+  readRegistrationDraft,
+  useRegistrationSelection,
+  writeRegistrationDraft,
+} from "../../hooks/use-registration-selection";
 
 const CartelaReservationSheet = dynamic(
   () => import("../cartela-reservation-sheet").then((m) => m.CartelaReservationSheet),
@@ -51,6 +57,8 @@ interface ArenaRegistrationPanelProps {
   session: GameSession;
   wallet: WalletInfo | null | undefined;
   inPlayMode?: boolean;
+  /** True during missed-round overlap: enables tighter registration-state reconciliation polling. */
+  inMissedOverlap?: boolean;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -67,13 +75,14 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   session,
   wallet,
   inPlayMode = false,
+  inMissedOverlap = false,
 }: ArenaRegistrationPanelProps) {
   const t = useTranslations("arena");
   const sessionId = session.id;
   const { requireAuth, isAuthenticated } = useAuth();
   const { data: myCartelas = [] } = useMyCartelas(sessionId);
   const { data: catalog = [], isLoading: catalogLoading } = useCartelaCatalog();
-  const { data: registration } = useRegistrationStateQuery(sessionId);
+  const { data: registration } = useRegistrationStateQuery(sessionId, true, inMissedOverlap);
 
   const bulkMutation = useBulkRegisterMutation();
   const singleMutation = useRegisterCartelaMutation();
@@ -81,7 +90,9 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   const confirmMutation = useConfirmReservationMutation();
   const cancelMutation = useCancelReservationMutation();
 
-  const [selectMode, setSelectMode] = useState(false);
+  const [initialDraft] = useState(() => readRegistrationDraft(sessionId));
+  const [selectMode, setSelectMode] = useState(() => initialDraft?.selectMode ?? false);
+  const [searchQuery, setSearchQuery] = useState(() => initialDraft?.searchQuery ?? "");
   const [shuffleDeck, setShuffleDeck] = useState<{
     catalogRef: typeof catalog;
     state: ShuffledDeckState;
@@ -140,7 +151,19 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
   });
   // Mobile `minCartelaSelectionCap`: per-player allowance and what the wallet covers.
   const selectionCap = Math.min(remaining, affordable);
-  const { selectedIds, toggle, remove, clear } = useRegistrationSelection(items, selectionCap);
+  const { selectedIds, toggle, remove, clear } = useRegistrationSelection(
+    items,
+    selectionCap,
+    initialDraft?.selectedIds,
+  );
+
+  useEffect(() => {
+    writeRegistrationDraft(sessionId, {
+      selectMode,
+      searchQuery,
+      selectedIds: [...selectedIds],
+    });
+  }, [sessionId, selectMode, searchQuery, selectedIds]);
 
   const costFor = (count: number, withTickets: boolean) =>
     registrationCost({
@@ -263,6 +286,7 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
       if (okIds.length > 0) haptics.notification("success");
       if (failed.length === 0) {
         toast.success(t("registeredCount", { count: okIds.length }));
+        clearRegistrationDraft(sessionId);
         setReviewOpen(false);
         setSelectMode(false);
       } else if (okIds.length > 0) {
@@ -360,6 +384,8 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
         onSelectBlocked={() =>
           toast.error(remaining <= 0 ? t("maxCartelasReached") : t("insufficientForMore"))
         }
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
         isShuffled={shuffleStep > 0}
         onShuffle={handleShuffle}
         ownedCards={myCartelas}
@@ -381,6 +407,7 @@ export const ArenaRegistrationPanel = memo(function ArenaRegistrationPanel({
         selectedIds={selectedIds}
         selectMode={selectMode}
         shuffledIds={shuffledIds}
+        searchQuery={searchQuery}
         visibleCount={PICKER_BATCH_SIZE}
         shuffleStep={shuffleStep}
         onToggleSelect={handleToggle}

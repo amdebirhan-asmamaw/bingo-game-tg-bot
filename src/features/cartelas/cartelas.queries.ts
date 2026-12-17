@@ -58,6 +58,8 @@ function mergeCartelas(current: Cartela[] | undefined, incoming: Cartela[]): Car
   return [...byId.values()].sort((a, b) => a.cartelaNumber - b.cartelaNumber);
 }
 
+import type { OperationsSnapshot, SessionRegistrationState } from "@/features/games/games.types";
+
 /**
  * Write a confirmed registration into the cache without letting an older in-flight
  * `/my-cartelas` response overwrite it: cancel first, write, then refetch fresh.
@@ -72,11 +74,66 @@ export async function commitRegisteredCartelas(
   queryClient.setQueryData<Cartela[]>(key, (current) =>
     update.replaceWith ? mergeCartelas([], update.replaceWith) : mergeCartelas(current, update.add ?? []),
   );
+
+  // Optimistically fold my new cartelas into registration-state and operations count
+  // so prize/reg stats and "Yours" cells reflect my registration immediately.
+  const addedCards = update.add ?? update.replaceWith ?? [];
+  if (addedCards.length > 0) {
+    let addedDelta = 0;
+    queryClient.setQueryData<SessionRegistrationState>(
+      ["games", "registration-state", sessionId],
+      (prev) => {
+        if (!prev) return prev;
+        const myIds = new Set(prev.myCartelaIds);
+        const cartelasMap = new Map(prev.cartelas.map((c) => [c.cartelaId, c]));
+        for (const card of addedCards) {
+          if (!myIds.has(card.cartelaId)) {
+            addedDelta += 1;
+            myIds.add(card.cartelaId);
+          }
+          cartelasMap.set(card.cartelaId, {
+            cartelaId: card.cartelaId,
+            cartelaNumber: card.cartelaNumber,
+            owner: "ME",
+            status: "REGISTERED",
+          });
+        }
+        return {
+          ...prev,
+          cartelas: [...cartelasMap.values()].sort((a, b) => a.cartelaNumber - b.cartelaNumber),
+          myCartelaIds: [...myIds],
+          registeredCartelasCount: prev.registeredCartelasCount + addedDelta,
+        };
+      },
+    );
+    if (addedDelta > 0) {
+      queryClient.setQueryData<OperationsSnapshot>(["games", "operations", "current"], (ops) => {
+        if (!ops) return ops;
+        const patchCount = (g: OperationsSnapshot["liveGame"]): OperationsSnapshot["liveGame"] =>
+          g && g.id === sessionId
+            ? {
+                ...g,
+                registeredCartelasCount: (g.registeredCartelasCount ?? g.registeredCount ?? 0) + addedDelta,
+                registeredCount: (g.registeredCartelasCount ?? g.registeredCount ?? 0) + addedDelta,
+              }
+            : g;
+        return {
+          ...ops,
+          liveGame: patchCount(ops.liveGame),
+          checkingGame: patchCount(ops.checkingGame),
+          registrationOpenGame: patchCount(ops.registrationOpenGame),
+        };
+      });
+    }
+  }
+
   // Batched with the `my_cartela_registered` socket burst that follows, so the
   // same keys are not fetched again by the arena and big-game listeners.
   scheduleInvalidation(queryClient, [
     key,
     ["wallet"],
+    ["games", "operations", "current"],
+    ["games", "session", sessionId],
     ["games", "registration-state", sessionId],
     ["games", "big-game", "current"],
   ]);

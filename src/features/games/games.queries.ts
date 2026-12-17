@@ -10,13 +10,13 @@ import { useAuth } from "@/features/auth/use-auth";
 import { getLocalNotificationPreferences } from "@/features/notifications/notification-preferences";
 import { socketService } from "@/lib/socket/socket-service";
 import { SOCKET_EVENTS } from "@/lib/socket/socket-events";
-import { parseOperationUpdated } from "@/lib/socket/socket-payloads";
+import { parseOperationUpdated, parsePrizeUpdated, parseSessionCartelasUpdated } from "@/lib/socket/socket-payloads";
 import { useInSessionRoom, useSocketConnected } from "@/lib/socket/socket-provider";
 import { commitRegisteredCartelas } from "@/features/cartelas/cartelas.queries";
 import { gamesApi } from "./games.api";
 import { serverClock } from "./live-state-engine";
 import { TIME_CONFIG_DEFAULTS } from "./games.mappers";
-import type { GameSession, OperationsSnapshot } from "./games.types";
+import type { GameSession, OperationsSnapshot, SessionRegistrationState } from "./games.types";
 
 export const gameKeys = {
   all: ["games"] as const,
@@ -71,6 +71,53 @@ function patchOperationsTiming(
   });
 }
 
+function patchOperationsMetrics(
+  queryClient: QueryClient,
+  sessionId: string,
+  prizeAmount: number | null,
+  registeredCartelasCount: number | null,
+): boolean {
+  let matched = false;
+  queryClient.setQueryData<OperationsSnapshot>(gameKeys.operations(), (ops) => {
+    if (!ops) return ops;
+    const patch = (game: GameSession | null): GameSession | null => {
+      if (!game || game.id !== sessionId) return game;
+      matched = true;
+      const nextPrize = prizeAmount ?? game.prizeAmount;
+      const nextCount = registeredCartelasCount ?? game.registeredCartelasCount;
+      if (nextPrize === game.prizeAmount && nextCount === game.registeredCartelasCount) return game;
+      return {
+        ...game,
+        prizeAmount: nextPrize,
+        prizePool: nextPrize ?? game.prizePool,
+        registeredCartelasCount: nextCount,
+        registeredCount: nextCount ?? game.registeredCount,
+      };
+    };
+    const liveGame = patch(ops.liveGame);
+    const checkingGame = patch(ops.checkingGame);
+    const registrationOpenGame = patch(ops.registrationOpenGame);
+    if (
+      liveGame === ops.liveGame &&
+      checkingGame === ops.checkingGame &&
+      registrationOpenGame === ops.registrationOpenGame
+    ) {
+      return ops;
+    }
+    return { ...ops, liveGame, checkingGame, registrationOpenGame };
+  });
+  if (registeredCartelasCount != null) {
+    queryClient.setQueryData<SessionRegistrationState>(
+      gameKeys.registrationState(sessionId),
+      (prev) =>
+        prev && prev.registeredCartelasCount !== registeredCartelasCount
+          ? { ...prev, registeredCartelasCount }
+          : prev,
+    );
+  }
+  return matched;
+}
+
 /**
  * Mount once in the app shell: keeps the operations snapshot fresh on lobby-level
  * events. Session-level events are handled by the arena (`useArenaSocketSync`).
@@ -91,6 +138,20 @@ export function GamesRealtimeSync(): null {
     // Listeners get the event payload as their argument: never forward it as a flag.
     const refreshOps = () => scheduleRefresh(true);
     const refreshOpsOnly = () => scheduleRefresh(false);
+    const onMetricsEvent = (raw: unknown, isCartelaEvent: boolean) => {
+      const parsed = isCartelaEvent ? parseSessionCartelasUpdated(raw) : parsePrizeUpdated(raw);
+      if (!parsed) {
+        refreshOpsOnly();
+        return;
+      }
+      const patched = patchOperationsMetrics(
+        queryClient,
+        parsed.sessionId,
+        parsed.prizeAmount,
+        parsed.registeredCartelasCount,
+      );
+      if (!patched) refreshOpsOnly();
+    };
     const onStatusChanged = (raw: unknown) => {
       refreshOps();
       const payload = (raw && typeof raw === "object" ? raw : null) as {
@@ -131,7 +192,8 @@ export function GamesRealtimeSync(): null {
       socketService.on(SOCKET_EVENTS.GAME_CANCELLED, refreshOps),
       socketService.on(SOCKET_EVENTS.GAME_FINISHED, refreshOps),
       socketService.on(SOCKET_EVENTS.SESSION_UPDATED, refreshOps),
-      socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, refreshOpsOnly),
+      socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, (raw) => onMetricsEvent(raw, false)),
+      socketService.on(SOCKET_EVENTS.SESSION_CARTELAS_UPDATED, (raw) => onMetricsEvent(raw, true)),
       socketService.on(SOCKET_EVENTS.SLOT_CREATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_UPDATED, refreshOps),
       socketService.on(SOCKET_EVENTS.SLOT_STATUS_CHANGED, refreshOps),
@@ -157,9 +219,14 @@ export function GamesRealtimeSync(): null {
  * next game. Every refetch re-renders the arena, so these stay as slow as is safe.
  */
 const POLL = {
-  operations: { connectedPublic: 60_000, connectedInSession: 20_000, disconnected: 5_000 },
+  operations: {
+    connectedPublic: 60_000,
+    connectedInSession: 20_000,
+    missedOverlap: 10_000,
+    disconnected: 5_000,
+  },
   session: { connected: 60_000, disconnected: 5_000 },
-  registrationState: { connected: 30_000, disconnected: 4_000 },
+  registrationState: { connected: 30_000, missedOverlap: 10_000, disconnected: 4_000 },
   bigGame: { connectedPublic: 60_000, connectedInSession: 20_000, disconnected: 8_000 },
 } as const;
 
@@ -179,7 +246,18 @@ export function useCurrentOperations() {
       serverClock.syncWithServer(ops.serverNow);
       return ops;
     },
-    refetchInterval,
+    refetchInterval: (query) => {
+      const ops = query.state.data;
+      if (
+        isSocketConnected &&
+        ops?.liveGame &&
+        ops?.registrationOpenGame &&
+        ops.liveGame.id !== ops.registrationOpenGame.id
+      ) {
+        return POLL.operations.missedOverlap;
+      }
+      return refetchInterval;
+    },
     staleTime: liveStaleTime(isSocketConnected, 2500),
   });
 }
@@ -210,15 +288,17 @@ export function useTimeConfig() {
   });
 }
 
-export function useRegistrationStateQuery(sessionId?: string, enabled = true) {
+export function useRegistrationStateQuery(sessionId?: string, enabled = true, fastOverlapPoll = false) {
   const isSocketConnected = useSocketConnected();
   return useQuery({
     queryKey: gameKeys.registrationState(sessionId || ""),
     queryFn: () => gamesApi.getRegistrationState(sessionId!),
     enabled: Boolean(sessionId) && enabled,
-    refetchInterval: isSocketConnected
-      ? POLL.registrationState.connected
-      : POLL.registrationState.disconnected,
+    refetchInterval: !isSocketConnected
+      ? POLL.registrationState.disconnected
+      : fastOverlapPoll
+        ? POLL.registrationState.missedOverlap
+        : POLL.registrationState.connected,
     staleTime: liveStaleTime(isSocketConnected, 2000),
   });
 }

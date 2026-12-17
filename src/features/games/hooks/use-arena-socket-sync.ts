@@ -50,6 +50,10 @@ const MAX_MISSED_BALL_CHECKS = 8;
 
 interface ArenaSocketSyncOptions {
   sessionId: string | undefined;
+  /** Optional upcoming `READY` session shown alongside an unowned live session (missed-round split). */
+  registrationSessionId?: string | null;
+  /** Whether to join `session:<id>` exclusively (leaving `games:public`). Set false during missed-round split. */
+  joinRoom?: boolean;
   /** GameCartela ids owned by the player in this session (read through a ref). */
   myCartelaIds: ReadonlySet<string>;
   dispatch: Dispatch<LiveGameAction>;
@@ -103,6 +107,36 @@ export function patchSessionEverywhere(
   });
 }
 
+export function applyMetricsToSessionAndRegState(
+  queryClient: QueryClient,
+  event: {
+    sessionId: string;
+    prizeAmount: number | null;
+    registeredCartelasCount: number | null;
+  },
+): void {
+  if (event.prizeAmount == null && event.registeredCartelasCount == null) return;
+  const applyMetrics = (prev: GameSession): GameSession => ({
+    ...prev,
+    prizeAmount: event.prizeAmount ?? prev.prizeAmount,
+    prizePool: event.prizeAmount ?? prev.prizePool,
+    registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
+    registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
+  });
+  notifyManager.batch(() => {
+    patchSessionEverywhere(queryClient, event.sessionId, applyMetrics);
+    if (event.registeredCartelasCount != null) {
+      queryClient.setQueryData<SessionRegistrationState>(
+        gameKeys.registrationState(event.sessionId),
+        (prev) =>
+          prev && prev.registeredCartelasCount !== event.registeredCartelasCount
+            ? { ...prev, registeredCartelasCount: event.registeredCartelasCount! }
+            : prev,
+      );
+    }
+  });
+}
+
 function upsertSession(queryClient: QueryClient, next: GameSession): void {
   queryClient.setQueryData<GameSession>(gameKeys.session(next.id), (prev) => mergeSessionViews(prev, next) ?? next);
 }
@@ -110,12 +144,16 @@ function upsertSession(queryClient: QueryClient, next: GameSession): void {
 /**
  * Owns the realtime lifecycle of one live session:
  * - joins `session:<id>` when authenticated (leaving guests in `games:public`)
- *   and restores `games:public` on any terminal transition (`FINISHED`, `NO_WINNER`, `CANCELLED`);
+ *   unless `joinRoom` is false (missed-round split stays in `games:public` so
+ *   both live preview balls and upcoming registration prize/count events arrive);
+ * - restores `games:public` on any terminal transition (`FINISHED`, `NO_WINNER`, `CANCELLED`);
  * - keeps called numbers in sync on mount / (re)connect / resume / order gaps;
  * - turns every game event into a reducer action, a cache patch, or a claim-store input.
  */
 export function useArenaSocketSync({
   sessionId,
+  registrationSessionId = null,
+  joinRoom = true,
   myCartelaIds,
   dispatch,
   nextAutoCallAt = null,
@@ -137,6 +175,8 @@ export function useArenaSocketSync({
     onChainRoundFinished,
     currentUserId: user?.id ?? null,
     isAuthenticated,
+    registrationSessionId,
+    joinRoom,
   });
   useEffect(() => {
     latestRef.current = {
@@ -144,6 +184,8 @@ export function useArenaSocketSync({
       onChainRoundFinished,
       currentUserId: user?.id ?? null,
       isAuthenticated,
+      registrationSessionId,
+      joinRoom,
     };
   });
 
@@ -242,13 +284,29 @@ export function useArenaSocketSync({
     };
   }, [sessionId, nextAutoCallAt, syncSnapshot, queryClient]);
 
-  // Room membership + event handlers: one subscription per session.
+  // Room membership: isolated from listener setup so missed-round splits can switch
+  // between `games:public` and `session:<id>` without dropping event subscriptions.
+  useEffect(() => {
+    if (!sessionId || !isAuthenticated) return;
+    if (joinRoom) {
+      socketService.joinSession(sessionId);
+      return () => {
+        socketService.leaveSession(sessionId);
+      };
+    }
+    socketService.leaveActiveSessionRoom();
+  }, [sessionId, joinRoom, isAuthenticated]);
+
+  // Event handlers: one subscription set per live session (also watches `registrationSessionId`).
   useEffect(() => {
     if (!sessionId) return;
-    if (isAuthenticated) {
-      socketService.joinSession(sessionId);
-    }
     const claims = getClaimStore(sessionId);
+    const activeRegSessionId = () => {
+      const regId = latestRef.current.registrationSessionId;
+      return regId && regId !== sessionId ? regId : null;
+    };
+    const isTrackedSession = (id: string | null | undefined): id is string =>
+      Boolean(id && (id === sessionId || id === activeRegSessionId()));
     const isOurs = (payload: unknown) => payloadSessionId(payload) === sessionId;
     const isMine = (gameCartelaId: string | null) =>
       gameCartelaId != null && latestRef.current.myCartelaIds.has(gameCartelaId);
@@ -265,6 +323,7 @@ export function useArenaSocketSync({
 
     const onRoundEnded = (deferLeave = false) => {
       invalidate(gameKeys.operations(), gameKeys.bigGame(), cartelaKeys.myCartelas(sessionId), ["wallet"]);
+      if (!latestRef.current.joinRoom) return;
       if (deferLeave) {
         // `game:status_changed (FINISHED)` arrives slightly before `game:finished`. Leaving
         // `session:<id>` immediately races with `game:finished` delivery, so wait briefly for
@@ -308,7 +367,15 @@ export function useArenaSocketSync({
       socketService.on(SOCKET_EVENTS.GAME_STATUS_CHANGED, (payload) => {
         serverClock.syncWithServer(parseServerTimestamp(payload));
         const next = parseSessionPayload(payload);
-        if (!next || next.id !== sessionId) return;
+        if (!next) return;
+        const regId = activeRegSessionId();
+        if (regId && next.id === regId) {
+          upsertSession(queryClient, next);
+          patchOperationsSession(queryClient, regId, (prev) => mergeSessionViews(prev, next) ?? prev);
+          invalidate(gameKeys.operations(), gameKeys.registrationState(regId));
+          return;
+        }
+        if (next.id !== sessionId) return;
         upsertSession(queryClient, next);
         if (next.status === "WINNER_WINDOW") {
           dispatch({ type: "WINNER_WINDOW", endsAt: next.winnerWindowEndsAt ?? null });
@@ -335,7 +402,15 @@ export function useArenaSocketSync({
       socketService.on(SOCKET_EVENTS.SESSION_UPDATED, (payload) => {
         serverClock.syncWithServer(parseServerTimestamp(payload));
         const next = parseSessionPayload(payload);
-        if (!next || next.id !== sessionId) return;
+        if (!next) return;
+        const regId = activeRegSessionId();
+        if (regId && next.id === regId) {
+          upsertSession(queryClient, next);
+          patchOperationsSession(queryClient, regId, (prev) => mergeSessionViews(prev, next) ?? prev);
+          invalidate(gameKeys.operations(), gameKeys.registrationState(regId));
+          return;
+        }
+        if (next.id !== sessionId) return;
         upsertSession(queryClient, next);
         patchOperationsSession(queryClient, sessionId, (prev) => mergeSessionViews(prev, next) ?? prev);
         if (isTerminalStatus(next.status)) {
@@ -543,21 +618,20 @@ export function useArenaSocketSync({
 
       socketService.on(SOCKET_EVENTS.SESSION_PRIZE_UPDATED, (payload) => {
         const event = parsePrizeUpdated(payload);
-        if (!event || event.sessionId !== sessionId) return;
-        const applyPrize = (prev: GameSession): GameSession => ({
-          ...prev,
-          prizeAmount: event.prizeAmount ?? prev.prizeAmount,
-          prizePool: event.prizeAmount ?? prev.prizePool,
-          registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
-          registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
-        });
-        patchSessionEverywhere(queryClient, sessionId, applyPrize);
+        if (!event || !isTrackedSession(event.sessionId)) return;
+        applyMetricsToSessionAndRegState(queryClient, event);
       }),
 
       socketService.on(SOCKET_EVENTS.GAME_OPERATION_UPDATED, (payload) => {
         const event = parseOperationUpdated(payload);
-        if (!event || event.sessionId !== sessionId) return;
+        if (!event || !isTrackedSession(event.sessionId)) return;
         serverClock.syncWithServer(event.serverNow);
+        if (event.sessionId !== sessionId) {
+          if (event.reason !== "auto_call_changed" && event.reason !== "number_called") {
+            invalidate(gameKeys.operations(), gameKeys.session(event.sessionId));
+          }
+          return;
+        }
         if (event.reason === "auto_call_changed") {
           // Usually already applied by game:number_called: keep identity when unchanged.
           patchSession(queryClient, sessionId, (prev) =>
@@ -570,24 +644,18 @@ export function useArenaSocketSync({
 
       socketService.on(SOCKET_EVENTS.SESSION_CARTELAS_UPDATED, (payload) => {
         const event = parseSessionCartelasUpdated(payload);
-        if (!event || event.sessionId !== sessionId) return;
+        if (!event || !isTrackedSession(event.sessionId)) return;
+        const targetId = event.sessionId;
         if (event.prizeAmount != null || event.registeredCartelasCount != null) {
-          const applyCount = (prev: GameSession): GameSession => ({
-            ...prev,
-            prizeAmount: event.prizeAmount ?? prev.prizeAmount,
-            prizePool: event.prizeAmount ?? prev.prizePool,
-            registeredCartelasCount: event.registeredCartelasCount ?? prev.registeredCartelasCount,
-            registeredCount: event.registeredCartelasCount ?? prev.registeredCount,
-          });
-          patchSessionEverywhere(queryClient, sessionId, applyCount);
+          applyMetricsToSessionAndRegState(queryClient, event);
         }
 
         const prevReg = queryClient.getQueryData<SessionRegistrationState>(
-          gameKeys.registrationState(sessionId),
+          gameKeys.registrationState(targetId),
         );
         if (prevReg && event.changes.length > 0) {
           queryClient.setQueryData<SessionRegistrationState>(
-            gameKeys.registrationState(sessionId),
+            gameKeys.registrationState(targetId),
             applySessionCartelaChanges(
               prevReg,
               event.changes,
@@ -601,25 +669,35 @@ export function useArenaSocketSync({
               c.actorUserId === latestRef.current.currentUserId &&
               c.owner === "OTHER",
           );
-          if (involvesMe) invalidate(cartelaKeys.myCartelas(sessionId), ["wallet"]);
+          if (involvesMe) invalidate(cartelaKeys.myCartelas(targetId), ["wallet"]);
           return;
         }
-        invalidate(gameKeys.registrationState(sessionId));
+        invalidate(gameKeys.registrationState(targetId));
       }),
 
       socketService.on(SOCKET_EVENTS.MY_CARTELA_REGISTERED, (payload) => {
-        if (!isOurs(payload)) return;
-        invalidate(cartelaKeys.myCartelas(sessionId), ["wallet"]);
+        const targetId = payloadSessionId(payload);
+        if (!isTrackedSession(targetId) && !isOurs(payload)) return;
+        const resolvedId = targetId ?? sessionId;
+        const metrics = parsePrizeUpdated(payload);
+        if (metrics && (metrics.prizeAmount != null || metrics.registeredCartelasCount != null)) {
+          applyMetricsToSessionAndRegState(queryClient, metrics);
+        }
+        invalidate(
+          cartelaKeys.myCartelas(resolvedId),
+          gameKeys.registrationState(resolvedId),
+          gameKeys.operations(),
+          ["wallet"],
+        );
       }),
       // wallet:updated is handled app-wide by WalletRealtimeSync.
     ];
 
     return () => {
       clearLeaveFallback();
-      socketService.leaveSession(sessionId);
       unsubs.forEach((unsub) => unsub());
     };
-  }, [sessionId, isAuthenticated, dispatch, queryClient, syncSnapshot]);
+  }, [sessionId, dispatch, queryClient, syncSnapshot]);
 
   return { resync: syncSnapshot };
 }

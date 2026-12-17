@@ -18,7 +18,8 @@ import {
   normalizeChainPlayableCartelas,
   resolveChainRoundForCartela,
 } from "../chain-round-results";
-import { useChainRoundsQuery } from "../games.queries";
+import { isTerminalStatus } from "../games.mappers";
+import { useChainRoundsQuery, useRegistrationStateQuery } from "../games.queries";
 import type { GameSession } from "../games.types";
 import { dismissFinishedSession, useActiveSession } from "../hooks/use-active-session";
 import { useArenaFeatureFlags, useArenaLifecycleEffects, useClaimFeedback } from "../hooks/use-arena-effects";
@@ -58,6 +59,10 @@ const WinnerDialog = dynamic(() => import("./winner-dialog").then((m) => m.Winne
 // because they are the first screen most players see.
 const MissedLiveGamePreview = dynamic(
   () => import("./arena/missed-live-game-preview").then((m) => m.MissedLiveGamePreview),
+  { ssr: false },
+);
+const MissedRoundFlowCard = dynamic(
+  () => import("./arena/missed-round-flow-card").then((m) => m.MissedRoundFlowCard),
   { ssr: false },
 );
 const RoundFinishedBanner = dynamic(
@@ -262,11 +267,90 @@ function LiveArenaActiveSession({
     autoCloseAt: string | null;
   } | null>(null);
 
+  const calledCount = Math.max(liveState.calledBalls.length, session.calledNumbersCount ?? 0);
+  const blockingLiveGameExists = Boolean(
+    operations &&
+      ((operations.liveGame &&
+        operations.liveGame.id !== sessionId &&
+        !isTerminalStatus(operations.liveGame.status)) ||
+        (operations.checkingGame && operations.checkingGame.id !== sessionId)),
+  );
+  const phase = resolveLivePresentationPhase({
+    game: session,
+    calledNumbersCount: calledCount,
+    nowMs,
+    blockingLiveGameExists,
+  });
+  const nextRegistration =
+    operations?.registrationOpenGame && operations.registrationOpenGame.id !== session.id
+      ? operations.registrationOpenGame
+      : null;
+  const missedRoundEligible = shouldShowMissedRoundSplit({
+    isDeepLinkedSession,
+    game: session,
+    phase,
+    myCartelasCount: myCartelas.length,
+    myCartelasLoading: isAuthenticated && cartelasLoading,
+    nextRegistration,
+  });
+  const showMissedRoundSplit = missedRoundEligible && !spectateOverride;
+  const isLiveSpectatorWindow =
+    phase === "liveWaitingFirstBall" ||
+    phase === "liveCalling" ||
+    phase === "checking" ||
+    phase === "winnerWindow";
+  const settlingMissedOwnership = Boolean(
+    !isDeepLinkedSession &&
+      isAuthenticated &&
+      cartelasLoading &&
+      nextRegistration &&
+      isLiveSpectatorWindow,
+  );
+
+  // Remember whether this player stayed in missed-round split for this unowned live game:
+  // when it finishes, hand off smoothly to `nextRegistration` without hijacking via Review banner.
+  const [missedOverlapActive, setMissedOverlapActive] = useState(false);
+  if (showMissedRoundSplit && !missedOverlapActive) {
+    setMissedOverlapActive(true);
+  } else if ((myCartelas.length > 0 || spectateOverride) && missedOverlapActive) {
+    setMissedOverlapActive(false);
+  }
+
+  const shouldAutoHandoffMissedRound = Boolean(
+    !isDeepLinkedSession &&
+      !isOverrideHost &&
+      !spectateOverride &&
+      myCartelas.length === 0 &&
+      nextRegistration &&
+      isTerminalStatus(session.status) &&
+      (missedOverlapActive || !cartelasLoading),
+  );
+  useEffect(() => {
+    if (shouldAutoHandoffMissedRound && onAdvance) {
+      onAdvance(sessionId);
+    }
+  }, [shouldAutoHandoffMissedRound, onAdvance, sessionId]);
+
+  const { data: activeRegState } = useRegistrationStateQuery(
+    sessionId,
+    phase === "registrationOpen" || phase === "liveCalling" || phase === "liveWaitingFirstBall" || phase === "preparingGame",
+    false,
+  );
+  const { data: nextRegState } = useRegistrationStateQuery(
+    nextRegistration?.id,
+    Boolean(nextRegistration && (showMissedRoundSplit || shouldAutoHandoffMissedRound)),
+    showMissedRoundSplit,
+  );
+
   const isAutoCalling =
     (session.status === "PLAYING" || session.status === "CHECKING") && liveState.checking == null;
 
   const { resync } = useArenaSocketSync({
     sessionId,
+    registrationSessionId: nextRegistration?.id ?? null,
+    // Keep socket in `games:public` while registering in missed-round split (and while
+    // ownership settles for an overlap) so live preview balls and next-round updates flow live.
+    joinRoom: !showMissedRoundSplit && !settlingMissedOwnership,
     myCartelaIds,
     dispatch,
     nextAutoCallAt: isAutoCalling ? (session.nextAutoCallAt ?? null) : null,
@@ -304,8 +388,6 @@ function LiveArenaActiveSession({
   useClaimFeedback(sessionId);
   useTelegramBackButton(() => router.replace("/play"), showBackButton);
 
-  const calledCount = Math.max(liveState.calledBalls.length, session.calledNumbersCount ?? 0);
-  const phase = resolveLivePresentationPhase({ game: session, calledNumbersCount: calledCount, nowMs });
   const isChainPause = isChainRoundPauseActive(session, nowMs);
   const winnerWindowEndsAt = liveState.winnerWindowEndsAt ?? session.winnerWindowEndsAt ?? null;
   // The socket may announce the window before the session query: re-evaluate at its end too.
@@ -405,6 +487,7 @@ function LiveArenaActiveSession({
         ? { letter: latestCalledBall.letter, number: latestCalledBall.number }
         : null,
     onAutoShow: ({ kind, roundIndex, autoCloseAt }) => {
+      if (showMissedRoundSplit || shouldAutoHandoffMissedRound) return;
       setBoards((prev) =>
         kind === "interRound"
           ? { round: null, cartelaNumber: null, interRound: true, autoCloseAt }
@@ -680,10 +763,6 @@ function LiveArenaActiveSession({
     winnerResults,
   ]);
 
-  const nextRegistration =
-    operations?.registrationOpenGame && operations.registrationOpenGame.id !== session.id
-      ? operations.registrationOpenGame
-      : null;
   const { data: myNextRegCartelas = [] } = useMyCartelas(nextRegistration?.id);
   const myNextRegCount = useMemo(
     () =>
@@ -708,45 +787,53 @@ function LiveArenaActiveSession({
   const isPlaying = session.status === "PLAYING" || session.status === "CHECKING";
   const noWinnerGraceSeconds = secondsUntilIso(session.noWinnerGraceEndsAt, nowMs);
 
-  const missedRoundEligible = shouldShowMissedRoundSplit({
-    isDeepLinkedSession,
-    game: session,
-    phase,
-    myCartelasCount: myCartelas.length,
-    myCartelasLoading: isAuthenticated && cartelasLoading,
-    nextRegistration,
-  });
-  const showMissedRoundSplit = missedRoundEligible && !spectateOverride;
+  const nextRuleKey = nextRegistration
+    ? (nextRegistration.gameRule?.key ?? nextRegistration.ruleType ?? "ONE_LINE")
+    : "ONE_LINE";
+  const nextRuleName = nextRegistration
+    ? getLocalizedRuleName(nextRuleKey, locale, nextRegistration.gameRule?.name)
+    : "";
   const canJoinInPlayManual =
     session.operationMode === "MANUAL" && session.status === "PLAYING" && !isChainPause;
 
   return (
     <div className="space-y-2 pb-2">
       {!isDeepLinkedSession && phase === "registrationOpen" && <BigGameAnnouncementBanner />}
-      {!isOverrideHost && phase !== "registrationOpen" && (
+      {!isOverrideHost && phase !== "registrationOpen" && !showMissedRoundSplit && !shouldAutoHandoffMissedRound && (
         <BigGameLivePromptBanner currentSession={session} operations={operations} />
       )}
 
-      {showMissedRoundSplit && nextRegistration ? (
+      {(showMissedRoundSplit || shouldAutoHandoffMissedRound) && nextRegistration ? (
         <>
-          <MissedLiveGamePreview
-            liveGame={session}
-            phase={phase}
-            calledBalls={liveState.calledBalls}
-            isSpectatingFull={false}
-            onToggleSpectate={() => setSpectateOverride(true)}
-          />
           <RegistrationOpenCluster
             session={nextRegistration}
-            ruleKey={nextRegistration.gameRule?.key ?? nextRegistration.ruleType ?? "ONE_LINE"}
-            ruleName={getLocalizedRuleName(
-              nextRegistration.gameRule?.key ?? nextRegistration.ruleType ?? "ONE_LINE",
-              locale,
-              nextRegistration.gameRule?.name,
-            )}
+            ruleKey={nextRuleKey}
+            ruleName={nextRuleName}
             myRegisteredCount={myNextRegCount}
+            totalRegisteredCount={Math.max(
+              nextRegState?.registeredCartelasCount ?? 0,
+              nextRegistration.registeredCartelasCount ?? 0,
+            )}
+            deferCountdown
           />
-          <ArenaRegistrationPanel session={nextRegistration} wallet={wallet} />
+          {shouldAutoHandoffMissedRound ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-live-cluster-border bg-live-cluster px-3 py-2 text-xs font-bold text-muted-foreground">
+              <Hourglass className="h-3.5 w-3.5 animate-spin" />
+              <span>{t("openingNextRound")}</span>
+            </div>
+          ) : (
+            <>
+              <MissedLiveGamePreview
+                liveGame={session}
+                phase={phase}
+                calledBalls={liveState.calledBalls}
+                isSpectatingFull={false}
+                onToggleSpectate={() => setSpectateOverride(true)}
+              />
+              <MissedRoundFlowCard liveGameName={ruleName} nextGameName={nextRuleName} />
+            </>
+          )}
+          <ArenaRegistrationPanel session={nextRegistration} wallet={wallet} inMissedOverlap />
         </>
       ) : phase === "registrationOpen" ? (
         <>
@@ -755,6 +842,11 @@ function LiveArenaActiveSession({
             ruleKey={rule}
             ruleName={ruleName}
             myRegisteredCount={myCartelas.length}
+            totalRegisteredCount={Math.max(
+              activeRegState?.registeredCartelasCount ?? 0,
+              session.registeredCartelasCount ?? 0,
+            )}
+            deferCountdown={blockingLiveGameExists}
           />
           <ArenaRegistrationPanel session={session} wallet={wallet} />
         </>
@@ -776,6 +868,7 @@ function LiveArenaActiveSession({
             ruleKey={rule}
             ruleName={ruleName}
             myRegisteredCount={myCartelas.length}
+            totalRegisteredCount={activeRegState?.registeredCartelasCount ?? session.registeredCartelasCount}
             expanded={gameInfoExpanded}
             lastFinishedChainRound={
               // Mobile winners bar: the finished round's chip belongs to its pause only.

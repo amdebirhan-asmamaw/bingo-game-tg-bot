@@ -225,6 +225,7 @@ interface CartelaPickerGridProps {
   selectedIds: ReadonlySet<string>;
   selectMode?: boolean;
   shuffledIds?: readonly string[] | null;
+  searchQuery?: string;
   visibleCount?: number;
   shuffleStep?: number;
   onToggleSelect: (id: string) => void;
@@ -249,6 +250,7 @@ export function CartelaPickerGrid({
   selectedIds,
   selectMode = false,
   shuffledIds = null,
+  searchQuery = "",
   visibleCount = PICKER_BATCH_SIZE,
   shuffleStep = 0,
   onToggleSelect,
@@ -272,16 +274,16 @@ export function CartelaPickerGrid({
   );
 
   const { visible } = useMemo(
-    () => buildPickerBatch(items, shuffledIds, "", visibleCount),
-    [items, shuffledIds, visibleCount],
+    () => buildPickerBatch(items, shuffledIds, searchQuery, visibleCount),
+    [items, shuffledIds, searchQuery, visibleCount],
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (shuffleStep > 0) {
+    if (shuffleStep > 0 || searchQuery.length > 0) {
       scrollRef.current?.scrollTo({ top: 0 });
     }
-  }, [shuffleStep]);
+  }, [shuffleStep, searchQuery]);
   // eslint-disable-next-line react-hooks/incompatible-library -- React Compiler is off; read directly each render
   const virtualizer = useVirtualizer({
     count: Math.ceil(visible.length / COLUMNS),

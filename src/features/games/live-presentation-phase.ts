@@ -17,6 +17,8 @@ export interface ResolvePhaseParams {
   game: GameSession | null | undefined;
   calledNumbersCount: number;
   nowMs?: number;
+  /** True when another live/checking round is actively blocking this READY round from starting. */
+  blockingLiveGameExists?: boolean;
 }
 
 export function isChainRoundPauseActive(
@@ -32,6 +34,7 @@ export function resolveLivePresentationPhase({
   game,
   calledNumbersCount,
   nowMs = Date.now(),
+  blockingLiveGameExists = false,
 }: ResolvePhaseParams): LivePresentationPhase {
   if (!game) {
     return "noActiveGame";
@@ -68,6 +71,9 @@ export function resolveLivePresentationPhase({
     }
     if (game.registrationOpen === false) {
       return "preparingGame";
+    }
+    if (blockingLiveGameExists) {
+      return "registrationOpen";
     }
     if (game.scheduledStartAt) {
       const startMs = new Date(game.scheduledStartAt).getTime();

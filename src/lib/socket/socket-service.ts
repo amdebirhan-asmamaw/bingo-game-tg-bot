@@ -278,6 +278,13 @@ class SocketService {
     this.socket.emit("game:leave", { sessionId });
   }
 
+  /** Restores `games:public` if the client currently holds a session room. */
+  public leaveActiveSessionRoom(): void {
+    const active = this.desiredSessionId ?? this.joinedSessionId;
+    if (!active) return;
+    this.leaveSession(active);
+  }
+
   public isInSessionRoom(): boolean {
     return Boolean(this.socket?.connected && this.authenticated && this.joinedSessionId);
   }

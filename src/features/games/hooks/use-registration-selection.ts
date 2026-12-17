@@ -19,20 +19,55 @@ export function buildPickerItems(
   registration: SessionRegistrationState | null | undefined,
   myCartelas: readonly Cartela[],
 ): PickerItem[] {
+  const myIdsForSession = new Set<string>();
+  registration?.myCartelaIds.forEach((id) => myIdsForSession.add(id));
+  myCartelas.forEach((c) => myIdsForSession.add(c.cartelaId));
+
   const owners = new Map<string, PickerCellState>();
   const expiresById = new Map<string, string>();
   registration?.cartelas.forEach((c) => {
-    owners.set(c.cartelaId, OWNER_STATE[c.owner] ?? "taken");
+    // Backend includes live-locked cartelas from an active concurrent round in
+    // `registeredCartelasSummary` with `owner: "ME"` while keeping `myCartelaIds`
+    // scoped to this session. Map non-session `ME` locks as unavailable ("taken").
+    const cellState =
+      c.owner === "ME" && !myIdsForSession.has(c.cartelaId)
+        ? "taken"
+        : (OWNER_STATE[c.owner] ?? "taken");
+    owners.set(c.cartelaId, cellState);
     if (c.expiresAt) expiresById.set(c.cartelaId, c.expiresAt);
   });
-  registration?.myCartelaIds.forEach((id) => owners.set(id, "mine"));
-  myCartelas.forEach((c) => owners.set(c.cartelaId, "mine"));
+  myIdsForSession.forEach((id) => owners.set(id, "mine"));
+
   return catalog.map((c) => ({
     id: c.id,
     cartelaNumber: c.cartelaNumber,
     state: owners.get(c.id) ?? "available",
     expiresAt: expiresById.get(c.id),
   }));
+}
+
+export interface RegistrationPanelDraft {
+  selectMode: boolean;
+  searchQuery: string;
+  selectedIds: string[];
+}
+
+const registrationDrafts = new Map<string, RegistrationPanelDraft>();
+
+export function readRegistrationDraft(sessionId: string): RegistrationPanelDraft | null {
+  return registrationDrafts.get(sessionId) ?? null;
+}
+
+export function writeRegistrationDraft(sessionId: string, draft: RegistrationPanelDraft): void {
+  if (!draft.selectMode && !draft.searchQuery && draft.selectedIds.length === 0) {
+    registrationDrafts.delete(sessionId);
+    return;
+  }
+  registrationDrafts.set(sessionId, draft);
+}
+
+export function clearRegistrationDraft(sessionId: string): void {
+  registrationDrafts.delete(sessionId);
 }
 
 export type ToggleOutcome = "added" | "removed" | "capped" | "unavailable";
@@ -42,8 +77,12 @@ export type ToggleOutcome = "added" | "removed" | "capped" | "unavailable";
  * capped at `cap` = min(per-player remaining, affordable). Cards that stop being
  * available drop out, and stale ids never count against the cap.
  */
-export function useRegistrationSelection(items: readonly PickerItem[], cap: number) {
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+export function useRegistrationSelection(
+  items: readonly PickerItem[],
+  cap: number,
+  initialPickedIds?: readonly string[] | null,
+) {
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(initialPickedIds ?? []));
 
   const availableIds = useMemo(
     () => new Set(items.filter((i) => i.state === "available").map((i) => i.id)),

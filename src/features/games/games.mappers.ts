@@ -721,4 +721,31 @@ export function applySessionCartelaChanges(
   };
 }
 
+/**
+ * Matches mobile `registrationRegDisplayCount`:
+ * - Normal games display total registrations in the round (`registrationState` count or `session` count).
+ * - Bonus, Big GOTD, Big Game, and Chain Game display the current player's own count.
+ */
+export function resolveRegDisplayCount(params: {
+  session: Pick<
+    GameSession,
+    "category" | "isBonus" | "isBigGame" | "isChainGame" | "registeredCartelasCount" | "registeredCount"
+  >;
+  myRegisteredCount: number;
+  registrationStateCount?: number | null;
+}): number {
+  const { session, myRegisteredCount, registrationStateCount } = params;
+  const usesPersonalCount = Boolean(
+    session.isBonus ||
+      session.isBigGame ||
+      session.isChainGame ||
+      session.category === "BONUS" ||
+      session.category === "BIG_GOTD" ||
+      session.category === "BIG_GAME" ||
+      session.category === "CHAIN_GAME",
+  );
+  if (usesPersonalCount) return myRegisteredCount;
+  return registrationStateCount ?? session.registeredCartelasCount ?? session.registeredCount ?? 0;
+}
+
 export { TIME_CONFIG_DEFAULTS };

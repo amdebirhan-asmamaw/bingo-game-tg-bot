@@ -8,6 +8,7 @@ import { haptics } from "@/lib/telegram/haptics";
 import { formatEtb } from "@/lib/utils/money.util";
 import { cn } from "@/lib/utils";
 import type { GameSession } from "../../games.types";
+import { resolveRegDisplayCount } from "../../games.mappers";
 import { chainPrizeSummary } from "../../chain-prizes";
 import { RulePatternPopover } from "./rule-pattern-popover";
 
@@ -22,6 +23,8 @@ interface GameCompactInfoBarProps {
   ruleKey: string;
   ruleName: string;
   myRegisteredCount: number;
+  /** Optional registration-state total registered cartelas for `NORMAL` games. */
+  totalRegisteredCount?: number | null;
   variant: "registrationOpen" | "livePlay";
   onViewRound?: (roundIndex: number, cartelaNumber?: number) => void;
   className?: string;
@@ -37,6 +40,7 @@ export function GameCompactInfoBar({
   ruleKey,
   ruleName,
   myRegisteredCount,
+  totalRegisteredCount,
   variant,
   onViewRound,
   className,
@@ -46,6 +50,7 @@ export function GameCompactInfoBar({
   const isBigGotd = session.category === "BIG_GOTD";
   const isBigGame = Boolean(session.isBigGame || session.category === "BIG_GAME");
   const isChain = Boolean(session.isChainGame || session.category === "CHAIN_GAME");
+  const isPersonalRegCount = isBonus || isBigGotd || isBigGame || isChain;
 
   const roundIdx = Math.max(1, session.roundIndex ?? session.currentRound ?? 1);
   const chainRoundPrize = isChain || isBigGame ? session.roundPrizes?.[roundIdx - 1] : undefined;
@@ -60,17 +65,20 @@ export function GameCompactInfoBar({
     haptics.selection();
     setRoundsOpen(true);
   };
-  // Mobile `registrationRegDisplayCount`: chain/big/bonus show the player's own cards.
-  const liveRegCount =
-    isChain || isBigGame || isBonus
-      ? myRegisteredCount
-      : (session.registeredCartelasCount ?? session.registeredCount ?? myRegisteredCount);
+  // Mobile `registrationRegDisplayCount`: normal games show total registrations;
+  // bonus/big/GOTD/chain show only the player's own cards.
+  const regDisplayCount = resolveRegDisplayCount({
+    session,
+    myRegisteredCount,
+    registrationStateCount: totalRegisteredCount,
+  });
+  const regLabel = isPersonalRegCount ? t("myRegShort") : t("regShort");
   const code = String(session.playCode ?? session.gameNumber ?? "");
 
   return (
     <div className={cn("space-y-1.5", className)}>
       {variant === "registrationOpen" ? (
-        <div className="grid grid-cols-[1.5fr_0.9fr_1fr_0.75fr] items-center divide-x divide-border/70 rounded-xl border border-border/80 bg-card/90 py-1">
+        <div className="grid grid-cols-[1.5fr_0.9fr_1.05fr_0.75fr] items-center divide-x divide-border/70 rounded-xl border border-border/80 bg-card/90 py-1">
           <div className="min-w-0 px-1.5 text-left">
             <RulePatternPopover
               ruleKey={ruleKey}
@@ -89,21 +97,26 @@ export function GameCompactInfoBar({
             </p>
           </div>
 
-          <div className="min-w-0 px-1.5 text-center">
-            <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-              {chainPrizes ? t("totalPrize") : t("prizePool")}
-            </p>
-            <p className="truncate text-[11px] font-black tabular-nums text-amber-600 dark:text-amber-400">
-              {formatEtb(chainPrizes?.total ?? prizeDisplay)}
-            </p>
+          <div className="min-w-0 px-1 text-center">
+            <div className="mx-auto rounded-lg border border-gold/40 bg-live-cluster/90 px-1.5 py-0.5">
+              <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
+                {chainPrizes ? t("totalPrize") : t("prizePool")}
+              </p>
+              <p className="truncate text-[11px] font-black tabular-nums text-amber-700 dark:text-[#F5C542]">
+                {formatEtb(chainPrizes?.total ?? prizeDisplay)}
+              </p>
+            </div>
           </div>
 
           <div className="min-w-0 px-1.5 text-center">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-              {t("myRegShort")}
+              {regLabel}
             </p>
-            <p className="truncate text-[11px] font-black tabular-nums text-emerald-600 dark:text-emerald-400">
-              {myRegisteredCount}
+            <p
+              data-testid="compact-info-reg-count"
+              className="truncate text-[11px] font-black tabular-nums text-foreground"
+            >
+              {regDisplayCount}
             </p>
           </div>
         </div>
@@ -134,10 +147,10 @@ export function GameCompactInfoBar({
 
           <div className="px-3 text-center">
             <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-              {t("myRegShort")}
+              {regLabel}
             </p>
-            <p className="text-xs font-black tabular-nums text-foreground">
-              {liveRegCount}
+            <p data-testid="compact-info-reg-count" className="text-xs font-black tabular-nums text-foreground">
+              {regDisplayCount}
             </p>
           </div>
         </div>
