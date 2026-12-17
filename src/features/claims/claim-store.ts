@@ -6,7 +6,8 @@
  *   backend idempotency key and is persisted BEFORE the request, so a reload resumes it.
  * - A timeout / network error is never treated as a rejection: the outcome is
  *   re-checked by attempt id with backoff; a 404 means the server never got it,
- *   so the SAME attempt id is re-sent.
+ *   so the SAME attempt id is re-sent. While the outcome stays unknown the card stays
+ *   "checking" and is re-checked at the last backoff interval.
  * - Only `VALID` is a win. `PENDING` / `CHECKING` stay "checking".
  * - Socket results (`bingo_invalid`, `bingo_claim_failed`, `winner_window_*`) resolve
  *   the matching card by attempt id or card id.
@@ -274,15 +275,11 @@ export class ClaimStore {
 
   private scheduleRecheck(gameCartelaId: string, claimAttemptId: string, attempt: number, resends: number): void {
     if (this.disposed) return;
-    if (attempt >= RECHECK_BACKOFF_MS.length) {
-      this.settle(gameCartelaId, { phase: "failed", reasonCode: "CLAIM_STATUS_UNKNOWN", retryAllowed: true });
-      return;
-    }
     this.clearTimer(gameCartelaId);
     const timer = setTimeout(() => {
       this.timers.delete(gameCartelaId);
       void this.recheck(gameCartelaId, claimAttemptId, attempt, resends);
-    }, RECHECK_BACKOFF_MS[attempt]);
+    }, RECHECK_BACKOFF_MS[Math.min(attempt, RECHECK_BACKOFF_MS.length - 1)]);
     this.timers.set(gameCartelaId, timer);
   }
 

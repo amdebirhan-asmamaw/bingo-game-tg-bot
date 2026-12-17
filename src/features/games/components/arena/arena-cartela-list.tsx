@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { CartelaCard, type CartelaBlockInfo } from "@/features/cartelas/components/cartela-card";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
 import { BingoClaimPill } from "@/features/claims/components/bingo-claim-pill";
+import { isQuietAutoBingoFailure } from "@/features/claims/claim-eligibility";
 import { IDLE_CLAIM, type ClaimSnapshot } from "@/features/claims/claim-store";
 import type { CardClaimState } from "@/features/claims/claims.types";
 import { soundEffects } from "@/lib/audio/sound-effects";
@@ -107,7 +108,7 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
         ballLabel: ball ? `${ball.letter}-${ball.number}` : null,
       };
     }
-    if (claim.phase === "failed") {
+    if (claim.phase === "failed" && !isQuietAutoBingoFailure(claim.reasonCode)) {
       return { reasonText: t("claimFailedRetry") };
     }
     return null;
@@ -138,7 +139,7 @@ const ArenaCartelaItem = memo(function ArenaCartelaItem({
       headerAction={
         cardClaimable ? (
           <BingoClaimPill
-            phase={claim.phase}
+            phase={isQuietAutoBingoFailure(claim.reasonCode) ? "idle" : claim.phase}
             isReady={claimReady}
             canClaim={claimsOpen}
             onClaim={handleClaim}

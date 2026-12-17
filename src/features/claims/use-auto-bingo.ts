@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { Cartela } from "@/features/cartelas/cartelas.types";
+import { canAutoClaim } from "./claim-eligibility";
 import { getClaimStore } from "./claim-store";
 
 interface AutoBingoOptions {
@@ -42,8 +43,7 @@ export function useAutoBingo({
       if (cartela.status !== "REGISTERED") continue;
       const key = `${cartela.id}:${highestOrder}`;
       if (attemptedRef.current.has(key)) continue;
-      const phase = store.get(cartela.id).phase;
-      if (phase !== "idle" && phase !== "failed") continue;
+      if (!canAutoClaim(store.get(cartela.id))) continue;
 
       if (!readyCartelaIds.has(cartela.id)) continue;
 

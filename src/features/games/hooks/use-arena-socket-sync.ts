@@ -271,6 +271,8 @@ export function useArenaSocketSync({
       missesRef.current += 1;
       void syncSnapshot(true);
       void queryClient.invalidateQueries({ queryKey: gameKeys.session(sessionId) });
+      // The next call time is only in the operations snapshot, not in the session detail.
+      void queryClient.invalidateQueries({ queryKey: gameKeys.operations() });
       if (missesRef.current >= MISSES_BEFORE_RECONNECT && socketService.isConnected()) {
         missesRef.current = 0;
         socketService.forceReconnect();
@@ -428,18 +430,24 @@ export function useArenaSocketSync({
         }
       }),
 
-      socketService.on(SOCKET_EVENTS.GAME_BINGO_CHECKING, (payload) => {
-        const event = parseClaimEvent(payload);
-        if (!event || event.sessionId !== sessionId) return;
-        dispatch({
-          type: "CLAIM_CHECKING",
-          claim: {
-            gameCartelaId: event.gameCartelaId,
-            cartelaNumber: event.cartelaNumber,
-            isMine: isMine(event.gameCartelaId),
-          },
-        });
-      }),
+      // `bingo_claimed` = received and awaiting review: still undecided, never a win.
+      ...[SOCKET_EVENTS.GAME_BINGO_CHECKING, SOCKET_EVENTS.GAME_BINGO_CLAIMED].map((eventName) =>
+        socketService.on(eventName, (payload) => {
+          const event = parseClaimEvent(payload);
+          if (!event || event.sessionId !== sessionId) return;
+          dispatch({
+            type: "CLAIM_CHECKING",
+            claim: {
+              gameCartelaId: event.gameCartelaId,
+              cartelaNumber: event.cartelaNumber,
+              isMine: isMine(event.gameCartelaId),
+            },
+          });
+          if (eventName === SOCKET_EVENTS.GAME_BINGO_CLAIMED) {
+            invalidate(gameKeys.session(sessionId), gameKeys.operations());
+          }
+        }),
+      ),
 
       socketService.on(SOCKET_EVENTS.GAME_BINGO_INVALID, (payload) => {
         const event = parseClaimEvent(payload);
@@ -464,7 +472,6 @@ export function useArenaSocketSync({
         SOCKET_EVENTS.GAME_WINNER_WINDOW_STARTED,
         SOCKET_EVENTS.GAME_WINNER_WINDOW_JOINED,
         SOCKET_EVENTS.GAME_BINGO_VALID,
-        SOCKET_EVENTS.GAME_BINGO_CLAIMED,
       ].map((eventName) =>
         socketService.on(eventName, (payload) => {
           const event = parseClaimEvent(payload);

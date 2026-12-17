@@ -334,6 +334,50 @@ test("claim: timeout → status 404 → re-send with the SAME attempt id", async
   }
 });
 
+test("claim: an outcome unknown past the whole backoff stays 'checking' with the same attempt id", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const checkedIds: string[] = [];
+    let mode: "offline" | "pending" | "valid" = "offline";
+    const transport: ClaimTransport = {
+      submit: async () => {
+        throw new DOMException("timeout", "AbortError");
+      },
+      status: async (_s, id) => {
+        checkedIds.push(id);
+        if (mode === "offline") throw new TypeError("network");
+        return outcome(mode === "pending" ? "PENDING" : "VALID");
+      },
+    };
+    const store = new ClaimStore("sess", transport, memoryStorage());
+    const resolved: string[] = [];
+    store.onResolved((r) => resolved.push(r.phase));
+    store.claim("gc1");
+    await flush();
+    const attemptId = store.get("gc1").claimAttemptId;
+    const last = RECHECK_BACKOFF_MS[RECHECK_BACKOFF_MS.length - 1];
+    for (const ms of [...RECHECK_BACKOFF_MS, last]) {
+      mock.timers.tick(ms);
+      await flush();
+    }
+    mode = "pending";
+    mock.timers.tick(last);
+    await flush();
+    assert.equal(checkedIds.length, RECHECK_BACKOFF_MS.length + 2);
+    assert.equal(store.get("gc1").phase, "checking");
+    assert.deepEqual(resolved, []);
+
+    mode = "valid";
+    mock.timers.tick(last);
+    await flush();
+    assert.deepEqual(resolved, ["valid"]);
+    assert.deepEqual([...new Set(checkedIds)], [attemptId]);
+    store.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("claim: a definitive 4xx is a retryable failure; socket results match by attempt id", async () => {
   const transport: ClaimTransport = {
     submit: async () => {

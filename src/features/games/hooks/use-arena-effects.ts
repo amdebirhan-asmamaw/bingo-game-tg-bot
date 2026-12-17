@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/features/auth/use-auth";
 import { useFeatureSettingsQuery } from "@/features/settings";
 import { useClaimResolutions } from "@/features/claims/use-bingo-claims";
+import { isQuietAutoBingoFailure } from "@/features/claims/claim-eligibility";
 import type { ClaimResolution } from "@/features/claims/claim-store";
 import { soundEffects } from "@/lib/audio/sound-effects";
 import { fireConfetti } from "@/lib/effects/confetti";
@@ -106,6 +107,7 @@ export function useClaimFeedback(sessionId: string | undefined): void {
         const key = r.reasonCode === "INVALID_LATE_CLAIM" || r.reasonCode === "INVALID_PATTERN" ? r.reasonCode : "UNKNOWN";
         toast.error(t(`blockReason.${key}`));
       } else if (r.phase === "failed") {
+        if (isQuietAutoBingoFailure(r.reasonCode)) return;
         haptics.notification("warning");
         // Chain round not open yet (pause / no new ball): not a false claim, just early.
         toast.error(t(r.reasonCode === "CHAIN_ROUND_NOT_STARTED" ? "claimWaitRoundBall" : "claimFailedRetry"));

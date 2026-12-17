@@ -1,6 +1,6 @@
 import type { CartelaStatus } from "@/features/cartelas/cartelas.types";
 import type { GameStatus } from "@/features/games/games.types";
-import type { CardClaimPhase } from "./claims.types";
+import type { CardClaimPhase, CardClaimState } from "./claims.types";
 
 export interface ClaimEligibilityInput {
   gameStatus: GameStatus | null | undefined;
@@ -45,6 +45,16 @@ export function getClaimBlocker(input: ClaimEligibilityInput): ClaimBlocker {
     if (Number.isFinite(endsAt) && input.nowMs >= endsAt) return "windowClosed";
   }
   return null;
+}
+
+/** Auto-Bingo may (re)submit a card: never tried, or failed in a way the server says can be retried. */
+export function canAutoClaim(claim: Pick<CardClaimState, "phase" | "retryAllowed">): boolean {
+  return claim.phase === "idle" || (claim.phase === "failed" && claim.retryAllowed);
+}
+
+/** Expected Auto-Bingo refusal (feature off for this account): stay quiet, like mobile. */
+export function isQuietAutoBingoFailure(reasonCode: string | null | undefined): boolean {
+  return reasonCode === "AUTO_BINGO_NOT_ALLOWED";
 }
 
 export function canClaim(input: ClaimEligibilityInput): boolean {

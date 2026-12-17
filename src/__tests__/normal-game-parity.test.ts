@@ -6,7 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NextIntlClientProvider } from "next-intl";
 import enMessages from "../messages/en.json";
 import amMessages from "../messages/am.json";
-import { resolveRegDisplayCount } from "../features/games/games.mappers";
+import { mapSession, mergeSessionViews, resolveRegDisplayCount } from "../features/games/games.mappers";
+import { canAutoClaim, isQuietAutoBingoFailure } from "../features/claims/claim-eligibility";
 import { gameKeys } from "../features/games/games.queries";
 import { applyMetricsToSessionAndRegState } from "../features/games/hooks/use-arena-socket-sync";
 import { resolveLivePresentationPhase } from "../features/games/live-presentation-phase";
@@ -380,5 +381,29 @@ describe("Normal Game & Missed-Round Mobile Parity", () => {
       "en",
     );
     assert.match(gridNoMatchHtml, /No cartela with that number\./);
+  });
+});
+
+describe("Normal game next-ball timing and Auto-Bingo retries", () => {
+  const at = "2026-11-23T10:00:18.000Z";
+  const ops = mapSession({ sessionId: "s1", slotId: "slot-1", rawStatus: "PLAYING", nextAutoCallAt: at });
+
+  it("keeps the operations call time when the session detail omits it", () => {
+    const detail = mapSession({ id: "s1", sessionId: "s1", status: "PLAYING" });
+    assert.equal(mergeSessionViews(ops, detail)?.nextAutoCallAt, at);
+  });
+
+  it("clears the call time on an explicit null (calling paused)", () => {
+    const paused = mapSession({ id: "s1", sessionId: "s1", status: "PLAYING", nextAutoCallAt: null });
+    assert.equal(mergeSessionViews(ops, paused)?.nextAutoCallAt, null);
+  });
+
+  it("auto-claims only untried cards and retryable failures", () => {
+    assert.equal(canAutoClaim({ phase: "idle", retryAllowed: false }), true);
+    assert.equal(canAutoClaim({ phase: "failed", retryAllowed: true }), true);
+    assert.equal(canAutoClaim({ phase: "failed", retryAllowed: false }), false);
+    assert.equal(canAutoClaim({ phase: "checking", retryAllowed: false }), false);
+    assert.equal(isQuietAutoBingoFailure("AUTO_BINGO_NOT_ALLOWED"), true);
+    assert.equal(isQuietAutoBingoFailure("CLAIM_NOT_ELIGIBLE"), false);
   });
 });

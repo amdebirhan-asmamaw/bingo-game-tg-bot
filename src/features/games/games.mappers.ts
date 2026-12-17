@@ -173,7 +173,9 @@ export function mapSession(input: unknown): GameSession | null {
     winnerWindowStartedAt: toIso(raw.winnerWindowStartedAt),
     winnerWindowEndsAt: toIso(raw.winnerWindowEndsAt),
     noWinnerGraceEndsAt: toIso(raw.noWinnerGraceEndsAt),
-    nextAutoCallAt: toIso(raw.nextAutoCallAt),
+    // Only operations items carry it. Absent (session detail, status events) must stay
+    // `undefined` so merging keeps the known time; an explicit null means "paused".
+    nextAutoCallAt: raw.nextAutoCallAt === undefined ? undefined : toIso(raw.nextAutoCallAt),
     cancelledReason: (raw.cancelledReason as string | null | undefined) ?? null,
     startedAt: toIso(raw.startedAt),
     finishedAt: toIso(raw.finishedAt),
